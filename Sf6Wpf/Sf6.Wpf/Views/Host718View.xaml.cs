@@ -950,8 +950,8 @@ namespace Sf6.Wpf.Views
                 await Task.Run(() =>
                 {
                     Client.QuietLog = !force;
-                    /* 全量快照含 50ppm 红外温度 0x1003，快读没有该字段 */
-                    map = Client.PollChannels(Channels, false);
+                    /* 全量含 IR 温度等；快读覆盖 raw/conc/peak/temp/bat/warn */
+                    map = Client.PollChannelsMerged(Channels);
                     Client.QuietLog = false;
                 });
                 if ((map != null) && (map.Count > 0))
@@ -988,7 +988,9 @@ namespace Sf6.Wpf.Views
                     for (i = 0; i < Channels.Count; i++)
                     {
                         id = Channels[i].Id;
-                        switch (Channels[i].CanChart && !map.ContainsKey(id) && LastMap.TryGetValue(id, out v) ? 1 : 0)
+                        /* Do not carry forward fast-read-only fields (e.g. raw). */
+                        switch (Channels[i].CanChart && Channels[i].SnapIndex >= 0
+                            && !map.ContainsKey(id) && LastMap.TryGetValue(id, out v) ? 1 : 0)
                         {
                             case 1:
                                 map[id] = v;

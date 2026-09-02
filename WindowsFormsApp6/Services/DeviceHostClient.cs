@@ -273,6 +273,17 @@ namespace ModbusASCIIClient.Services
             return PollChannels(channels, false);
         }
 
+        public Dictionary<string, double> PollChannelsMerged(IEnumerable<t_HostChannel> channels)
+        {
+            Dictionary<string, double> map = PollChannels(channels, false);
+            Dictionary<string, double> fast = PollChannels(channels, true);
+            foreach (KeyValuePair<string, double> kv in fast)
+            {
+                map[kv.Key] = kv.Value;
+            }
+            return map;
+        }
+
         public bool SetUplink(bool on, int periodMs)
         {
             bool ok = false;

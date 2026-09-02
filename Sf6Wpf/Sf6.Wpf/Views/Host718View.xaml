@@ -27,8 +27,8 @@
             <Button Content="测量开" Style="{StaticResource PrimaryBtn}" Click="BtnMeasOn_Click"/>
             <Button Content="测量关" Style="{StaticResource DangerBtn}" Click="BtnMeasOff_Click"/>
             <Button Content="零点" Style="{StaticResource OkBtn}" Click="BtnZero_Click"/>
-            <Button Content="50ppm" Style="{StaticResource NeutralBtn}" Click="BtnR50_Click"/>
-            <Button Content="1000ppm" Style="{StaticResource NeutralBtn}" Click="BtnR1000_Click"/>
+            <Button Content="50ppm" Style="{StaticResource NeutralBtn}" Click="BtnR50_Click" Visibility="Collapsed"/>
+            <Button Content="1000ppm" Style="{StaticResource NeutralBtn}" Click="BtnR1000_Click" Visibility="Collapsed"/>
             <Button Content="锁触控" Style="{StaticResource NeutralBtn}" Click="BtnLock_Click"/>
             <Label Content="告警阈"/>
             <TextBox x:Name="TxtAlarm" Width="60" Text="10"/>
@@ -47,7 +47,7 @@
             <Label Content="空速"/>
             <ComboBox x:Name="CmbAir" Width="80"/>
             <CheckBox x:Name="ChkFast" Content="快读上报" IsChecked="True" VerticalAlignment="Center" Margin="8,0"
-                      ToolTip="主动上报用短帧。轮询始终读全量，含50ppm红外温度。"/>
+                      ToolTip="主动上报用短帧。轮询为全量+快读合并，含50ppm红外温度与原始浓度。"/>
             <CheckBox x:Name="ChkUp" Content="主动上报" VerticalAlignment="Center" Margin="8,0"/>
             <ComboBox x:Name="CmbUpMs" Width="80"/>
             <Button Content="填对称" Style="{StaticResource NeutralBtn}" Click="BtnFill_Click"/>
@@ -126,8 +126,8 @@
                         <UniformGrid Columns="2">
                             <Button Content="测量开" Style="{StaticResource PrimaryBtn}" Click="BtnMeasOn_Click"/>
                             <Button Content="测量关" Style="{StaticResource DangerBtn}" Click="BtnMeasOff_Click"/>
-                            <Button Content="50ppm" Style="{StaticResource NeutralBtn}" Click="BtnR50_Click"/>
-                            <Button Content="1000ppm" Style="{StaticResource NeutralBtn}" Click="BtnR1000_Click"/>
+                            <Button Content="50ppm" Style="{StaticResource NeutralBtn}" Click="BtnR50_Click" Visibility="Collapsed"/>
+                            <Button Content="1000ppm" Style="{StaticResource NeutralBtn}" Click="BtnR1000_Click" Visibility="Collapsed"/>
                             <Button Content="零点" Style="{StaticResource OkBtn}" Click="BtnZero_Click"/>
                             <Button Content="清峰值" Style="{StaticResource NeutralBtn}" Click="BtnClrPeak_Click"/>
                             <Button Content="锁触控" Style="{StaticResource NeutralBtn}" Click="BtnLock_Click"/>
