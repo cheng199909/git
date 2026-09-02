@@ -2050,6 +2050,7 @@ namespace Sf6.Wpf.Views
         {
             PutOneCorr(IdCorrTec, "TEC修正", TecEn);
             PutOneCorr(IdCorrIr, "红外修正", IrEn);
+            PutOneVirt(IdIrLl, "红外温度补偿", 1);
         }
 
         private void PutOneCorr(string id, string name, bool en)
@@ -2065,6 +2066,39 @@ namespace Sf6.Wpf.Views
                     {
                         case 1:
                             Live.Ch_Put(id, name, SeriesT, ys, 0);
+                            on = 1;
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                default:
+                    break;
+            }
+            switch (on)
+            {
+                case 1:
+                    break;
+                default:
+                    Live.Ch_Show(id, false);
+                    break;
+            }
+        }
+
+        /* 虚拟温度通道（不在 Channels 列表里，须单独上图） */
+        private void PutOneVirt(string id, string name, int axis)
+        {
+            CheckBox chk = null;
+            RingBuffer<double> ys = null;
+            int on;
+            on = 0;
+            switch (ChkChart.TryGetValue(id, out chk) && (chk.IsChecked == true) ? 1 : 0)
+            {
+                case 1:
+                    switch (SeriesY.TryGetValue(id, out ys) && (ys.Count >= 2) ? 1 : 0)
+                    {
+                        case 1:
+                            Live.Ch_Put(id, name, SeriesT, ys, axis);
                             on = 1;
                             break;
                         default:
@@ -2927,10 +2961,11 @@ namespace Sf6.Wpf.Views
                                 break;
                         }
                     }
-                    switch ((s.Length == 0) && ((id == IdCorrTec) || (id == IdCorrIr)) ? 1 : 0)
+                    switch ((s.Length == 0) && ((id == IdCorrTec) || (id == IdCorrIr) || (id == IdIrLl)) ? 1 : 0)
                     {
                         case 1:
-                            s = ((id == IdCorrTec) ? "TEC修正" : "红外修正") + " 现=" + last.ToString("0.00")
+                            s = ((id == IdCorrTec) ? "TEC修正" : ((id == IdCorrIr) ? "红外修正" : "红外温度补偿"))
+                                + " 现=" + last.ToString("0.00")
                                 + " 最大=" + mx.ToString("0.00")
                                 + " 最小=" + mn.ToString("0.00")
                                 + " n=" + ys.Count;
