@@ -630,21 +630,38 @@ static IR_Handler_t *HostIrGet(void)
     return Ir;
 }
 
-/* 界面显示浓度（线性/滤波后） */
+/* 界面显示浓度：直读算法结果，后台页不依赖测量页 set_cur_mval_share */
 static int16_t ConcDispGet(void)
 {
     float Val;
     char *Txt;
+    mval_t *Mval;
     int16_t Raw;
+    char Buff[32];
 
-    Txt = get_cur_mval_share();
     Val = 0.0f;
-    switch ((Txt != RT_NULL) ? 1U : 0U)
+    /* GAS_COMPENSATION==0，与主界面 ui_screen2 一致 */
+    Mval = get_auto_gas_reading(RT_FALSE, get_unit());
+    switch ((Mval != RT_NULL) ? 1U : 0U)
     {
         case 1U:
-            Val = (float)atof(Txt);
+            Val = (float)Mval->con_res;
+            (void)memset(Buff, 0, sizeof(Buff));
+            (void)snprintf(Buff, sizeof(Buff),
+                           (Mval->rang == 50) ? "%.2f" : "%.1f",
+                           (double)Val);
+            set_cur_mval_share(Buff);
             break;
         default:
+            Txt = get_cur_mval_share();
+            switch ((Txt != RT_NULL) ? 1U : 0U)
+            {
+                case 1U:
+                    Val = (float)atof(Txt);
+                    break;
+                default:
+                    break;
+            }
             break;
     }
     Raw = (int16_t)(Val * 100.0f);
@@ -677,8 +694,9 @@ static int16_t TempRawGet(void)
     float Val;
     int16_t Raw;
 
+    /* ×100：两位小数，上位机 Scale=100 */
     Val = get_current_temp();
-    Raw = (int16_t)(Val * 10.0f);
+    Raw = (int16_t)(Val * 100.0f);
     return Raw;
 }
 
