@@ -355,6 +355,7 @@ namespace Sf6.Wpf
             PutSkin("u3", 1, "#6D4C41");
             PutSkin("raw", 1, "#90A4AE");
             PutSkin("corr", 1, "#2E7D57");
+            PutSkin("corr_ir_ll", 1, "#9C27B0");
             PutSkin("conc", 1, "#1E88E5");
             PutSkin("temp", 1, "#FB8C00");
             PutSkin("ir1c", 1, "#43A047");
