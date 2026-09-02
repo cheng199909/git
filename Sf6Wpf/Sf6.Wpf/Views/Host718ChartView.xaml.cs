@@ -117,6 +117,30 @@ namespace Sf6.Wpf.Views
             }
         }
 
+        private void BtnIrLlApply_Click(object sender, RoutedEventArgs e)
+        {
+            switch (Host == null ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    Host.Host_IrLlApply();
+                    break;
+            }
+        }
+
+        private void BtnIrLlReset_Click(object sender, RoutedEventArgs e)
+        {
+            switch (Host == null ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    Host.Host_IrLlReset();
+                    break;
+            }
+        }
+
         private void CmbCap_Changed(object sender, SelectionChangedEventArgs e)
         {
             switch (Host == null ? 1 : 0)

@@ -359,6 +359,7 @@ namespace Sf6.Wpf
             PutSkin("temp", 1, "#FB8C00");
             PutSkin("ir1c", 1, "#43A047");
             PutSkin("ir1t", 1, "#8E24AA");
+            PutSkin("ir1t_ll", 1, "#CE93D8");
             PutSkin("ir1z", 1, "#00ACC1");
             PutSkin("ir1s", 1, "#6D4C41");
             PutSkin("ir2c", 1, "#E53935");

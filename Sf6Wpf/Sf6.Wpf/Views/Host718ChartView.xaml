@@ -93,6 +93,22 @@
                         </WrapPanel>
                         <TextBlock x:Name="LblIrFit" Text="用 50ppm 红外温度拟合 k" TextWrapping="Wrap"
                                    Foreground="{StaticResource Muted}" Margin="0,4,0,10" FontSize="11"/>
+                        <TextBlock Text="红外温度超前/滞后（新通道）" FontWeight="Bold" Foreground="{StaticResource Accent}" Margin="0,4,0,4"/>
+                        <TextBlock Text="原「50ppm红外温度」不变。G=(τz·s+1)/(τp·s+1)：τz&gt;τp 超前补偿滞后，τz&lt;τp 滞后平滑。"
+                                   TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,0,0,6"/>
+                        <DockPanel Margin="0,0,0,0">
+                            <Label Content="τz" Width="28" Padding="0" ToolTip="超前时间常数(秒)"/>
+                            <TextBox x:Name="TxtIrLlTz" Width="56" Text="5"/>
+                            <Label Content="τp" Width="28" Padding="0" Margin="8,0,0,0" ToolTip="滞后时间常数(秒)"/>
+                            <TextBox x:Name="TxtIrLlTp" Width="56" Text="2"/>
+                            <Label Content="s" Width="16" Padding="0"/>
+                        </DockPanel>
+                        <WrapPanel Margin="0,6,0,10">
+                            <Button Content="应用并重建" Style="{StaticResource PrimaryBtn}" Click="BtnIrLlApply_Click"/>
+                            <Button Content="复位状态" Style="{StaticResource NeutralBtn}" Click="BtnIrLlReset_Click"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="LblIrLl" Text="通道：红外温度补偿" TextWrapping="Wrap"
+                                   Foreground="{StaticResource Muted}" Margin="0,0,0,10" FontSize="11"/>
                         <TextBlock Text="上图通道（点色块改颜色）" FontWeight="Bold" Foreground="{StaticResource Accent}" Margin="0,4,0,6"/>
                         <WrapPanel x:Name="ChartToggles" Orientation="Vertical"/>
                     </StackPanel>

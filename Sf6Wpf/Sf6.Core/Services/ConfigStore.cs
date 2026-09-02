@@ -351,6 +351,9 @@ namespace ModbusASCIIClient.Services
         public bool IrCorrOn;
         public double IrK = -0.3;
         public double IrT0 = 25.0;
+        /* 红外温度超前/滞后补偿通道 ir1t_ll；原 ir1t 不变 */
+        public double IrLlTauZ = 5.0;
+        public double IrLlTauP = 2.0;
         /* 718 图表缓冲点数：400/800/2000/5000 */
         public int ChartCap = 800;
         /* 通道 Id -> #RRGGBB */

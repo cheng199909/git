@@ -80,6 +80,11 @@ namespace Sf6.Wpf.Views
         private bool IrCaught;
         private const string IdCorrTec = "corr_tec";
         private const string IdCorrIr = "corr_ir";
+        private const string IdIrLl = "ir1t_ll";
+        private readonly LeadLagFilter IrLl = new LeadLagFilter();
+        private double IrLlTauZ = 5.0;
+        private double IrLlTauP = 2.0;
+        private DateTime IrLlLastT = DateTime.MinValue;
         private double LastSett = 40.0;
         private int DbgSett;
 
@@ -141,6 +146,22 @@ namespace Sf6.Wpf.Views
             FitIr();
         }
 
+        public void Host_IrLlApply()
+        {
+            TecSync();
+            RebuildIrLl();
+            PaintLive();
+            RefreshChart(1);
+            OnLog("红外温度补偿 τz=" + IrLlTauZ.ToString("0.###") + "s τp=" + IrLlTauP.ToString("0.###") + "s");
+        }
+
+        public void Host_IrLlReset()
+        {
+            IrLl.Reset();
+            IrLlLastT = DateTime.MinValue;
+            OnLog("红外温度补偿滤波器已复位");
+        }
+
         public void Host_Paint()
         {
             PaintLive();
@@ -178,6 +199,7 @@ namespace Sf6.Wpf.Views
             FillCombos();
             BuildDash();
             AddCorrChan();
+            AddIrLlChan();
             Client.LogMessage += OnLog;
             Client.RawFrame += OnRaw;
             Client.UplinkSample += map => Dispatcher.BeginInvoke(new Action(() => ApplySamples(map, true)));
@@ -899,6 +921,16 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
+            switch (SeriesY.ContainsKey(IdIrLl) ? 1 : 0)
+            {
+                case 1:
+                    SeriesY[IdIrLl].Clear();
+                    break;
+                default:
+                    break;
+            }
+            IrLl.Reset();
+            IrLlLastT = DateTime.MinValue;
             switch (Live != null ? 1 : 0)
             {
                 case 1:
@@ -1035,6 +1067,7 @@ namespace Sf6.Wpf.Views
                 }
             }
             PushCorr(map);
+            PushIrLl(map, now);
             double alarm = ParseDouble(TxtAlarm.Text, 10);
             double src = map.ContainsKey("raw") ? map["raw"] : (map.ContainsKey("conc") ? map["conc"] : double.NaN);
             if (!double.IsNaN(src))
@@ -1277,6 +1310,22 @@ namespace Sf6.Wpf.Views
             AddOneCorr(IdCorrTec, "TEC修正", 46, 125, 87);
         }
 
+        private void AddIrLlChan()
+        {
+            AddOneCorr(IdIrLl, "红外温度补偿", 206, 147, 216);
+            switch (ChkChart.ContainsKey(IdIrLl) ? 1 : 0)
+            {
+                case 1:
+                    ChkChart[IdIrLl].IsChecked = true;
+                    break;
+                default:
+                    break;
+            }
+            IrLl.TauZSec = IrLlTauZ;
+            IrLl.TauPSec = IrLlTauP;
+            IrLl.Reset();
+        }
+
         private void AddOneCorr(string id, string name, byte r, byte g, byte b)
         {
             CheckBox chk;
@@ -1314,6 +1363,7 @@ namespace Sf6.Wpf.Views
                     ColBtn.Clear();
                     PutOneToggle(p, IdCorrTec);
                     PutOneToggle(p, IdCorrIr);
+                    PutOneToggle(p, IdIrLl);
                     for (i = 0; i < Channels.Count; i++)
                     {
                         switch (Channels[i].CanChart ? 1 : 0)
@@ -1464,6 +1514,9 @@ namespace Sf6.Wpf.Views
                     break;
                 case "ir1t":
                     h = "#8E24AA";
+                    break;
+                case "ir1t_ll":
+                    h = "#CE93D8";
                     break;
                 case "ir1z":
                     h = "#00ACC1";
@@ -1649,6 +1702,10 @@ namespace Sf6.Wpf.Views
                     FillBox(Chart.TxtIrK, IrK.ToString("G4", CultureInfo.InvariantCulture));
                     FillBox(Chart.TxtIrT0, IrT0.ToString("0.00", CultureInfo.InvariantCulture));
                     Chart.ChkIrCorr.IsChecked = IrEn;
+                    FillBox(Chart.TxtIrLlTz, IrLlTauZ.ToString("0.###", CultureInfo.InvariantCulture));
+                    FillBox(Chart.TxtIrLlTp, IrLlTauP.ToString("0.###", CultureInfo.InvariantCulture));
+                    Chart.LblIrLl.Text = "通道「红外温度补偿」 τz=" + IrLlTauZ.ToString("0.###")
+                        + "s τp=" + IrLlTauP.ToString("0.###") + "s（原红外温度不变）";
                     break;
                 default:
                     break;
@@ -1681,6 +1738,12 @@ namespace Sf6.Wpf.Views
                     IrEn = Chart.ChkIrCorr.IsChecked == true;
                     IrK = ParseDouble(Chart.TxtIrK.Text, IrK);
                     IrT0 = ParseDouble(Chart.TxtIrT0.Text, IrT0);
+                    IrLlTauZ = ParseDouble(Chart.TxtIrLlTz.Text, IrLlTauZ);
+                    IrLlTauP = ParseDouble(Chart.TxtIrLlTp.Text, IrLlTauP);
+                    if (IrLlTauZ < 0.0) { IrLlTauZ = 0.0; }
+                    if (IrLlTauP < 0.0) { IrLlTauP = 0.0; }
+                    IrLl.TauZSec = IrLlTauZ;
+                    IrLl.TauPSec = IrLlTauP;
                     break;
                 default:
                     break;
@@ -1763,6 +1826,120 @@ namespace Sf6.Wpf.Views
             }
             PushOne(IdCorrTec, CorrOne(map, 0));
             PushOne(IdCorrIr, CorrOne(map, 1));
+        }
+
+        private void PushIrLl(Dictionary<string, double> map, DateTime now)
+        {
+            double ir;
+            double y;
+            double dt;
+            TextBlock tb;
+
+            y = double.NaN;
+            switch ((map != null) && map.ContainsKey("ir1t") ? 1 : 0)
+            {
+                case 0:
+                    switch (LastMap.TryGetValue(IdIrLl, out y) ? 1 : 0)
+                    {
+                        case 1:
+                            PushOne(IdIrLl, y);
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                default:
+                    ir = map["ir1t"];
+                    dt = 0.2;
+                    switch (IrLlLastT == DateTime.MinValue ? 1 : 0)
+                    {
+                        case 1:
+                            break;
+                        default:
+                            dt = (now - IrLlLastT).TotalSeconds;
+                            if (dt < 0.02) { dt = 0.02; }
+                            if (dt > 5.0) { dt = 5.0; }
+                            break;
+                    }
+                    IrLl.TauZSec = IrLlTauZ;
+                    IrLl.TauPSec = IrLlTauP;
+                    y = IrLl.Step(ir, dt);
+                    IrLlLastT = now;
+                    map[IdIrLl] = y;
+                    LastMap[IdIrLl] = y;
+                    PushOne(IdIrLl, y);
+                    switch (ValLabels.TryGetValue(IdIrLl, out tb) ? 1 : 0)
+                    {
+                        case 1:
+                            tb.Text = y.ToString("0.00");
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        /* 用历史 ir1t 按当前 τ 重建补偿曲线 */
+        private void RebuildIrLl()
+        {
+            RingBuffer<double> src;
+            RingBuffer<double> dst;
+            int i;
+            int n;
+            double dt;
+            double y;
+
+            src = null;
+            dst = null;
+            IrLl.Reset();
+            IrLl.TauZSec = IrLlTauZ;
+            IrLl.TauPSec = IrLlTauP;
+            IrLlLastT = DateTime.MinValue;
+            switch (SeriesY.TryGetValue("ir1t", out src) && SeriesY.TryGetValue(IdIrLl, out dst) ? 1 : 0)
+            {
+                case 0:
+                    break;
+                default:
+                    dst.Clear();
+                    n = src.Count;
+                    n = (SeriesT.Count < n) ? SeriesT.Count : n;
+                    for (i = 0; i < n; i++)
+                    {
+                        dt = 0.2;
+                        switch (i == 0 ? 1 : 0)
+                        {
+                            case 1:
+                                break;
+                            default:
+                                dt = (SeriesT[i] - SeriesT[i - 1]).TotalSeconds;
+                                if (dt < 0.02) { dt = 0.02; }
+                                if (dt > 5.0) { dt = 5.0; }
+                                break;
+                        }
+                        y = IrLl.Step(src[i], dt);
+                        dst.Add(y);
+                    }
+                    switch (n > 0 ? 1 : 0)
+                    {
+                        case 1:
+                            IrLlLastT = SeriesT[n - 1];
+                            LastMap[IdIrLl] = dst[n - 1];
+                            break;
+                        default:
+                            break;
+                    }
+                    switch ((Chart != null) && (Chart.LblIrLl != null) ? 1 : 0)
+                    {
+                        case 1:
+                            Chart.LblIrLl.Text = "通道「红外温度补偿」 τz=" + IrLlTauZ.ToString("0.###")
+                                + "s τp=" + IrLlTauP.ToString("0.###") + "s（原红外温度不变）";
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
         }
 
         private void PushOne(string id, double c)
@@ -2087,6 +2264,8 @@ namespace Sf6.Wpf.Views
             cfg.Host.IrCorrOn = IrEn;
             cfg.Host.IrK = IrK;
             cfg.Host.IrT0 = IrT0;
+            cfg.Host.IrLlTauZ = IrLlTauZ;
+            cfg.Host.IrLlTauP = IrLlTauP;
             cfg.Host.ChartCap = CapPts;
             cfg.Host.ChartHex = new Dictionary<string, string>(LineHex);
             Store.App_Save(cfg);
@@ -2116,6 +2295,10 @@ namespace Sf6.Wpf.Views
             IrK = host.IrK;
             IrT0 = (host.IrT0 > 0) ? host.IrT0 : 25.0;
             IrCaught = host.IrT0 > 0;
+            IrLlTauZ = (host.IrLlTauZ >= 0) ? host.IrLlTauZ : 5.0;
+            IrLlTauP = (host.IrLlTauP >= 0) ? host.IrLlTauP : 2.0;
+            IrLl.TauZSec = IrLlTauZ;
+            IrLl.TauPSec = IrLlTauP;
             LineHex.Clear();
             switch (host.ChartHex != null ? 1 : 0)
             {
