@@ -1,0 +1,38 @@
+# Keil Generated output files in the sub-directories .\Listings and .\Objects
+*.lst
+*.o
+*.d
+*.crf
+*.lnp
+*.axf
+*.htm
+*.build_log.htm
+*.dep
+*.iex
+*.i
+*_2i
+*.l2p
+*.fed
+*.map
+*.hex
+*.bin
+*.Bak
+
+# Local build logs, serial captures, and generated Keil text listings.
+**/build*.log
+**/com*_*.txt
+**/IMXRT1052-norSPI/
+**/all.dis
+*.out
+**/_docx_build/
+bsp.zip
+**/keil_build.txt
+**/keil_h1v6.txt
+
+#Keil Project screen layout file
+*.uvguix.*
+*.uvgui.*
+
+#JLINK file
+JLinkLog.txt
+*.dbgconf

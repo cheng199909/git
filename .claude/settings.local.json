@@ -1,0 +1,29 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git -C \"c:\\\\Users\\\\91383\\\\Desktop\\\\718app-20260528\" diff --name-only HEAD -- \"PJ718/bsp/imxrt/PJ718/applications/lora/\")",
+      "Bash(git -C \"c:\\\\Users\\\\91383\\\\Desktop\\\\718app-20260528\" show HEAD:\"PJ718/bsp/imxrt/PJ718/applications/lora/A39-T433A21S1a.c\")",
+      "Bash(git -C \"c:\\\\Users\\\\91383\\\\Desktop\\\\718app-20260528\" diff HEAD -- \"PJ718/bsp/imxrt/PJ718/applications/lora/A39-T433A21S1a.h\")",
+      "Bash(python3)",
+      "Bash(python3 -c ' *)",
+      "Bash(git -C \"c:\\\\Users\\\\91383\\\\Desktop\\\\718app-20260528\" show HEAD:\"PJ718/bsp/imxrt/PJ718/applications/lora/A39-T433A21S1a.h\")",
+      "Bash(git -C \"c:\\\\Users\\\\91383\\\\Desktop\\\\718app-20260528\" cat-file -p HEAD:\"PJ718/bsp/imxrt/PJ718/applications/lora/A39-T433A21S1a.h\")",
+      "Bash(xxd)",
+      "Bash(git -C \"c:\\\\Users\\\\91383\\\\Desktop\\\\718app-20260528\" log --oneline --all -- \"PJ718/bsp/imxrt/PJ718/applications/lora/A39-T433A21S1a.h\")",
+      "Bash(git -C \"c:\\\\Users\\\\91383\\\\Desktop\\\\718app-20260528\" cat-file -p \"7acb9b1:PJ718/bsp/imxrt/PJ718/applications/lora/A39-T433A21S1a.h\")",
+      "Bash(git -C \"c:\\\\Users\\\\91383\\\\Desktop\\\\718app-20260528\" diff \"7acb9b1\" \"6e1c3c2\" -- \"PJ718/bsp/imxrt/PJ718/applications/lora/A39-T433A21S1a.h\")",
+      "Bash(git -C \"c:\\\\Users\\\\91383\\\\Desktop\\\\718app-20260528\" cat-file -p \"6e1c3c2:PJ718/bsp/imxrt/PJ718/applications/lora/A39-T433A21S1a.h\")",
+      "Bash(grep -v \"^[-+]$\")",
+      "Bash(grep -v \"^[-+]//\\\\|^[-+]/\\\\*\\\\|\\\\|^[-+]#\\\\|^[-+]#define\\\\|^[-+]}$\\\\|^[-+]{\")",
+      "Bash(git -C \"c:\\\\Users\\\\91383\\\\Desktop\\\\718app-20260528\" show \"7acb9b1:PJ718/bsp/imxrt/PJ718/applications/lora/A39-T433A21S1a.h\")",
+      "Bash(pip install *)",
+      "Bash(pip list *)",
+      "Bash(findstr -i \"pdf miner mu fitz pymupdf\")",
+      "Bash(npm --version)",
+      "Read(//c/Program Files/**)",
+      "Read(//c/Program Files \\(x86\\)/**)",
+      "Bash(cmd //c \"where node 2>nul & node --version 2>nul\")",
+      "Bash(cmd //c \"winget --version 2>nul || choco --version 2>nul || echo no package manager\")"
+    ]
+  }
+}

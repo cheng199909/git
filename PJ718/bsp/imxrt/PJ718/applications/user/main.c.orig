@@ -1,0 +1,71 @@
+/*
+ * Copyright (c) 2006-2018, RT-Thread Development Team
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Change Logs:
+ * Date           Author       Notes
+ * 2017-10-10     Tanek        first version
+ */
+ 
+/*
+注意：
+生成bin文件时 优化等级使用level0 (-O0),不要其他优化等级
+*/ 
+#include "i2c_devices.h"
+#include <stdint.h>
+#include <rthw.h>
+#include <rtthread.h>
+#include <dfs_file.h>
+#include <rtdevice.h>
+#include "eeprom.h"
+#include "drv_pwm.h"
+#include <board.h>
+#include "led.h"
+#include "drv_flexspi.h"
+#include "lcd_emwin_app.h"
+
+#define HARDWARE_VERSION   "P/N:230803V05"
+ 
+extern rt_bool_t get_ocotp_val(void);
+extern void rtc_task(void);
+extern int IR_task(void);
+extern void lcd_pwm(void); 
+extern int fatfs_init(void);
+extern void usb_msc(void);
+extern void IO_TASK(void);
+extern void vibration_task(void);
+extern void warning_task(void);
+extern void i2c_devices_task(void);
+extern int wdt_task(void);
+extern void pid_board_task(void);
+extern void lora_module_task(void);
+extern int btn_task(void);
+extern void ADC_task(void);	  
+
+
+int main(void)
+{
+	    if(get_ocotp_val())
+			{
+            //wdt_task();
+						IO_TASK();
+						btn_task();
+						i2c_eeprom();
+//					fatfs_init();
+//					usb_msc();
+						lcd_pwm();
+//					i2c_devices_task(); 
+//					IR_task();
+//					vibration_task();
+//					warning_task();
+//					lora_module_task(); 
+//					ADC_task();	 
+			}
+      else
+			{
+					rt_kprintf("Invalid device!\n");
+			}
+	  	return 0;
+}
+

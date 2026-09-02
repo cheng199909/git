@@ -1,0 +1,12 @@
+*** Using Compiler 'V5.06 update 7 (build 960)', folder: 'D:\Keil_v5\ARM\ARM_Compiler_5.06u7\Bin'
+Build target 'RT-Thread IMXRT1052-norSPI'
+compiling lora_host_link.c...
+linking...
+C:\Users\cheng\AppData\Local\Temp\p5a10-3(369): warning: L6312W: Empty Execution region description for region RTT_HEAP
+Program Size: Code=439192 RO-data=2269076 RW-data=13604 ZI-data=12204388  
+Finished: 0 information, 1 warning and 0 error messages.
+FromELF: creating hex file...
+After Build - User command #1: D:\Keil_v5\\ARM\ARMCC\bin\fromelf.exe --bincombined --output=.\DebugInFlash\PJ718.bin .\IMXRT1052-norSPI\PJ718.axf
+After Build - User command #2: fromelf --text -a -x -c --output=all.dis .\IMXRT1052-norSPI\PJ718.axf
+".\IMXRT1052-norSPI\PJ718.axf" - 0 Error(s), 1 Warning(s).
+Build Time Elapsed:  00:00:26

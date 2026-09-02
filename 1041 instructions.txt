@@ -1,0 +1,83 @@
+TC1:TCADJTEMP		第1通道温控>温度设置>调节温度		数据类型: NUM
+TC1:TCACTTEMP		第1通道温控>温度设置>实际温度		数据类型: NUM
+TC1:TCSETTEMP		第1通道温控>温度选项>设定温度		数据类型: NUM
+TC1:TCRAMPSPEED		第1通道温控>温度选项>温度限速		数据类型: NUM
+TC1:TCMAXTEMP		第1通道温控>温度选项>最高设定温度		数据类型: NUM
+TC1:TCMINTEMP		第1通道温控>温度选项>最低设定温度		数据类型: NUM
+TC1:TCSTEPTEMP		第1通道温控>温度选项>温度调节步进值		数据类型: NUM
+TC1:TCDECIMALDIGITS		第1通道温控>温度选项>温度显示小数位数		数据类型: NUM
+TC1:TCMAXV		第1通道温控>输出设置及状态>最大输出电压		数据类型: NUM
+TC1:TCCOOLVRATIO		第1通道温控>输出设置及状态>冷热电压比值		数据类型: NUM
+TC1:TCMODE		第1通道温控>输出设置及状态>输出模式		可选值: 0 (致冷模式); 1 (加热模式); 2 (双向模式); 
+TC1:TCSW		第1通道温控>输出设置及状态>开关		可选值: 0 (已关闭); 1 (已打开); 
+TC1:TCOE		第1通道温控>输出设置及状态>功率输出状态		可选值: 0 (已关闭); 1 (已打开); 
+TC1:TCSETVOL		第1通道温控>输出设置及状态>预计输出电压		数据类型: NUM
+TC1:TCACTVOL		第1通道温控>输出设置及状态>实际输出电压		数据类型: NUM
+TC1:TCSENSOR		第1通道温控>传感器设置>传感器类型		可选值: 0 (NTC热敏电阻); 1 (PT铂电阻); 
+TC1:TCOFFSET		第1通道温控>传感器设置>传感器偏差		数据类型: NUM
+TC1:TCRS		第1通道温控>传感器设置>传感器参考电阻		数据类型: NUM
+TC1:TCRT		第1通道温控>传感器设置>传感器电阻		数据类型: NUM
+TC1:TCNTCR0		第1通道温控>传感器设置>NTC 25℃阻值		数据类型: NUM
+TC1:TCNTCFORMULA		第1通道温控>传感器设置>NTC热敏电阻计算公式		可选值: 0 (指数方程); 1 (S&H方程); 
+TC1:TCNTCBETA		第1通道温控>传感器设置>NTC热敏电阻指数公式系数		数据类型: NUM
+TC1:TCNTCC1		第1通道温控>传感器设置>NTC热敏电阻S&H方程系数1		数据类型: NUM
+TC1:TCNTCC2		第1通道温控>传感器设置>NTC热敏电阻S&H方程系数2		数据类型: NUM
+TC1:TCNTCC3		第1通道温控>传感器设置>NTC热敏电阻S&H方程系数3		数据类型: NUM
+TC1:TCPTR0		第1通道温控>传感器设置>PT 0℃阻值		数据类型: NUM
+TC1:TCPTC1		第1通道温控>传感器设置>PT电阻系数1		数据类型: NUM
+TC1:TCPTC2		第1通道温控>传感器设置>PT电阻系数2		数据类型: NUM
+TC1:TCPTC3		第1通道温控>传感器设置>PT电阻系数3		数据类型: NUM
+TC1:TCRTOCPSTATUS		第1通道温控>传感器开路保护>传感器开路保护结果		可选值: 0 (发现错误); 1 (正常); 2 (功能关闭); 
+TC1:TCRTOCPLT		第1通道温控>传感器开路保护>传感器开路保护低阈值		数据类型: NUM
+TC1:TCRTOCPHT		第1通道温控>传感器开路保护>传感器开路保护高阈值		数据类型: NUM
+TC1:TCPIDTYPE		第1通道温控>PID设置>PID类型		可选值: 0 (P); 1 (PI); 2 (PID); 
+TC1:TCPIDP		第1通道温控>PID设置>PID的比例系数		数据类型: NUM
+TC1:TCPIDTI		第1通道温控>PID设置>PID的积分时间		数据类型: NUM
+TC1:TCPIDTD		第1通道温控>PID设置>PID的微分时间		数据类型: NUM
+TC1:TCCTRLINTERVAL		第1通道温控>PID设置>PID控制间隔		数据类型: NUM
+TC1:TCPIDALGO		第1通道温控>PID设置>PID公式		可选值: 0 (位置式); 1 (增量式); 2 (最大正向输出); 3 (最大负向输出); 4 (自动整定); 5 (从模式); 
+TC1:TCTUNESTATUS		第1通道温控>PID设置>自动整定进度		数据类型: NUM
+TC1:TCPIDWINDOW		第1通道温控>PID设置>开关控制窗口		数据类型: NUM
+TC1:TCPIDACCWINDOW		第1通道温控>PID设置>动态加速窗口		数据类型: NUM
+TC1:TCOVPADJTHR		第1通道温控>过压保护>过压保护阈值调节		数据类型: NUM
+TC1:TCOVPACTTHR		第1通道温控>过压保护>实际的过压保护阈值		数据类型: NUM
+TC1:TCOVPSTATUS		第1通道温控>过压保护>过压保护结果		可选值: 0 (发现错误); 1 (正常); 2 (功能关闭); 
+TC1:TCOTPMODE		第1通道温控>过温保护>过温保护模式		可选值: 0 (位置); 1 (距离); 2 (低位高距); 3 (低距高位); 
+TC1:TCOTPLT		第1通道温控>过温保护>过温保护低阈值		数据类型: NUM
+TC1:TCOTPHT		第1通道温控>过温保护>过温保护高阈值		数据类型: NUM
+TC1:TCOTPSTATUS		第1通道温控>过温保护>过温保护结果		可选值: 0 (发现错误); 1 (正常); 2 (功能关闭); 
+TC1:TCOTPHHYS		第1通道温控>过温保护>过温保护滞回值		数据类型: NUM
+TC1:TCTOKPOL		第1通道温控>过温保护>TOK输出极性		可选值: 0 (负); 1 (正); 
+TC1:TCEXTSTATUS		第1通道温控>外部状态>外部状态		可选值: 0 (发现错误); 1 (正常); 2 (功能关闭); 
+TC1:TCEXTCTRL		第1通道温控>外部状态>外部控制		数据类型: NUM
+TC1:TCAR		第1通道温控>错误状态及自动恢复>自动恢复		数据类型: NUM
+TC1:TCARCNT		第1通道温控>错误状态及自动恢复>已自动恢复次数		数据类型: NUM
+TC1:TCARDELAY		第1通道温控>错误状态及自动恢复>自动恢复延迟		数据类型: NUM
+TC1:TCEXTSTATUS		第1通道温控>错误状态及自动恢复>外部状态		可选值: 0 (发现错误); 1 (正常); 2 (功能关闭); 
+TC1:TCERRORLOG		第1通道温控>错误状态及自动恢复>错误日志		数据类型: BINARYCODE
+TC1:TCERRORSTATUS		第1通道温控>错误状态及自动恢复>错误状态		数据类型: BINARYCODE
+TC1:TCERRORMASK		第1通道温控>错误状态及自动恢复>错误掩码		数据类型: BINARYCODE
+SYSTEM:SYSSN		系统>常规信息>序列号		数据类型: STR
+SYSTEM:SYSPVIN		系统>常规信息>电源电压		数据类型: NUM
+SYSTEM:SYSTIME		系统>常规信息>运行时间		数据类型: NUM
+SYSTEM:SYSMODEL		系统>常规信息>型号		数据类型: STR
+SYSTEM:SYSVERSION		系统>常规信息>软件版本		数据类型: STR
+SYSTEM:SYSCOMPANY		系统>常规信息>公司		数据类型: STR
+SYSTEM:SYSWEBSITE		系统>常规信息>网址		数据类型: STR
+SYS:RESET		系统>常规信息>重启下位机		数据类型: BTN
+PCRS232:COMADDR		系统>串口>PC串口地址		数据类型: NUM
+PCRS232:COMBAUDRATE		系统>串口>PC串口波特率		数据类型: NUM
+PCRS232:COMMODBUS		系统>串口>PC串口Modbus支持		数据类型: NUM
+MEMORY:MEMWP		系统>参数与存储>存储内容保护		可选值: 0 (已关闭); 1 (已打开); 
+PARAM:BATCH		系统>参数与存储>批量处理		可选值: 0 (已关闭); 1 (已打开); 
+PARAM:BATCHDEFAULT		系统>参数与存储>批量恢复默认值		数据类型: BTN
+PARAM:BATCHSAVE		系统>参数与存储>批量保存参数值		数据类型: BTN
+PCB:TMACTTEMP		系统>下位机自身温度>实际温度		数据类型: NUM
+PCB:TMOTPSTATUS		系统>下位机自身温度>过温保护结果		可选值: 0 (发现错误); 1 (正常); 2 (功能关闭); 
+PCB:TMOTPLT		系统>下位机自身温度>过温保护低阈值		数据类型: NUM
+PCB:TMOTPHT		系统>下位机自身温度>过温保护高阈值		数据类型: NUM
+PCB:TMOTPHHYS		系统>下位机自身温度>过温保护滞回值		数据类型: NUM
+PCB:TMDTPSTATUS		系统>下位机自身温度>危险温度保护结果		可选值: 0 (发现错误); 1 (正常); 2 (功能关闭); 
+PCB:TMDTPLT		系统>下位机自身温度>危险温度低阈值		数据类型: NUM
+PCB:TMDTPHT		系统>下位机自身温度>危险温度高阈值		数据类型: NUM
+PCB:TMDTPHHYS		系统>下位机自身温度>危温保护滞回值		数据类型: NUM

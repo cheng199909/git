@@ -1,0 +1,12 @@
+from building import *
+
+cwd = GetCurrentDir()
+src = Split("""
+rs232_protocol.c
+""")
+
+CPPPATH = [cwd]
+
+group = DefineGroup('RS232_Protocol', src, depend = [''], CPPPATH = CPPPATH)
+
+Return('group')

@@ -1,0 +1,2 @@
+1. language.c文件和FramewinDLG.c文件必须以UTF-8 BOM格式保存，否则将导致中文无法正常显示
+2. 新增字体和文字时需要使用FontCvtDemo V616重新生成字体文件，如LANGUAGE_YAHEI_20.c之类的文件 

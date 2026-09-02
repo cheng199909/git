@@ -1,0 +1,28 @@
+{
+	"Calibration": {
+		"STD1": 0.0,
+		"STD2": 2.0,
+		"STD3": 5.0,
+		"STD4": 10.0,
+		"STD5": 20.0,
+		"STD6": 50.0,
+		"STD7": 60.0,
+		"REAL1": 0.0,
+		"REAL2": 1.5,
+		"REAL3": 4.7,
+		"REAL4": 9.7,
+		"REAL5": 19.7,
+		"REAL6": 50.0,
+		"REAL7": 60.0,
+		"X0": 0.2,
+		"Y0": 0.0,
+		"X1": 50.0,
+		"Y1": 50.0
+	},
+	"Setting": {
+		"Project_No.":"001",
+		"Device_ID": "DEV0001",
+		"location": "shanghai",
+		"inspector": "joe"
+	}
+}
