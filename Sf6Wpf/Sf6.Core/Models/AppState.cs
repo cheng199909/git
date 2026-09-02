@@ -1,0 +1,144 @@
+using System;
+using System.Collections.Generic;
+
+namespace ModbusASCIIClient.Models
+{
+    // ==================== 区域：类型定义 ====================
+
+    public class t_MonitorBuf
+    {
+        public RingBuffer<double> Concentration;
+        public RingBuffer<double> Temperature;
+        public RingBuffer<double> CorrectedConc;
+        public RingBuffer<short> ConcRaw;
+        public RingBuffer<short> TempRaw;
+        public RingBuffer<DateTime> TimeStamps;
+        public double LastTemperature = 25.0;
+        public double PendingConc = double.NaN;
+        public double PendingTemp = double.NaN;
+        public short PendingConcRaw;
+        public short PendingTempRaw;
+        public volatile bool HasPendingSample;
+        public int ChartSyncedCount;
+        public int MaxPoints = ModbusRegisterMap.DefaultMaxPoints;
+
+        public t_MonitorBuf(int maxPoints)
+        {
+            MaxPoints = maxPoints;
+            Concentration = new RingBuffer<double>(maxPoints);
+            Temperature = new RingBuffer<double>(maxPoints);
+            CorrectedConc = new RingBuffer<double>(maxPoints);
+            ConcRaw = new RingBuffer<short>(maxPoints);
+            TempRaw = new RingBuffer<short>(maxPoints);
+            TimeStamps = new RingBuffer<DateTime>(maxPoints);
+            ChartSyncedCount = 0;
+            HasPendingSample = false;
+        }
+
+        public void Clear()
+        {
+            Concentration.Clear();
+            Temperature.Clear();
+            CorrectedConc.Clear();
+            ConcRaw.Clear();
+            TempRaw.Clear();
+            TimeStamps.Clear();
+            ChartSyncedCount = 0;
+            HasPendingSample = false;
+            PendingConc = double.NaN;
+            PendingTemp = double.NaN;
+        }
+    }
+
+    /* 滤波曲线缓冲：满员后环形覆盖，避免 List.RemoveAt(0)。 */
+    public class t_FilterBuf
+    {
+        public RingBuffer<double> Raw;
+        public RingBuffer<double> MedianExp;
+        public RingBuffer<double> Kalman;
+        public RingBuffer<double> MedianKalman;
+        public RingBuffer<double> Std718;
+        public RingBuffer<DateTime> TimeStamps;
+        public RingBuffer<double> SimFiltered;
+        public int ChartSyncedCount;
+        public const int MaxPoints = ModbusRegisterMap.DefaultMaxPoints;
+
+        public t_FilterBuf()
+        {
+            Raw = new RingBuffer<double>(MaxPoints);
+            MedianExp = new RingBuffer<double>(MaxPoints);
+            Kalman = new RingBuffer<double>(MaxPoints);
+            MedianKalman = new RingBuffer<double>(MaxPoints);
+            Std718 = new RingBuffer<double>(MaxPoints);
+            TimeStamps = new RingBuffer<DateTime>(MaxPoints);
+            SimFiltered = new RingBuffer<double>(MaxPoints);
+        }
+
+        public void Clear()
+        {
+            Raw.Clear();
+            MedianExp.Clear();
+            Kalman.Clear();
+            MedianKalman.Clear();
+            Std718.Clear();
+            TimeStamps.Clear();
+            SimFiltered.Clear();
+            ChartSyncedCount = 0;
+        }
+    }
+
+    public class t_ChartFlags
+    {
+        public bool ShowTemperature;
+        public bool ShowStatistics;
+        public bool HighlightAbnormal;
+        public double AbnormalThreshold = 50.0;
+        public bool EnableTempCorrection;
+        public double RefTemperature = 25.0;
+        public double TempCoefficient = -0.3;
+        public double TempCoefficient2;
+        public int TempCorrMode;
+        public int TempCorrSrc;
+        public bool SimulateFilter;
+    }
+
+    public class t_MonitorFlags
+    {
+        public bool IsMonitoring;
+        public int IntervalMs = 500;
+        public int ErrorCount;
+        public const int MaxErrorCount = 3;
+    }
+
+    public class t_ProbeLive
+    {
+        public ushort Flag;
+        public int FiltMode;
+        public DateTime At = DateTime.MinValue;
+        public string Text = "";
+    }
+
+    // ==================== 区域：全局应用状态 ====================
+    /* 单机监控/滤波/图表/自定义通道/多传感器列表收纳于此。 */
+    public class t_AppState
+    {
+        public t_MonitorBuf Monitor;
+        public t_FilterBuf Filter;
+        public t_ChartFlags Chart;
+        public t_MonitorFlags Run;
+        public t_ProbeLive Probe;
+        public readonly object DataLock = new object();
+        public List<SensorConfig> Sensors = new List<SensorConfig>();
+        public bool IsMultiMode;
+        public CustomRegChannel[] CustomChannels = new CustomRegChannel[4];
+
+        public t_AppState()
+        {
+            Monitor = new t_MonitorBuf(ModbusRegisterMap.DefaultMaxPoints);
+            Filter = new t_FilterBuf();
+            Chart = new t_ChartFlags();
+            Run = new t_MonitorFlags();
+            Probe = new t_ProbeLive();
+        }
+    }
+}

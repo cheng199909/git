@@ -1,0 +1,324 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using ModbusASCIIClient.Models;
+
+namespace ModbusASCIIClient.Services
+{
+    // ==================== 区域：单机监控服务 ====================
+    /* 后台循环读浓度/温度；断线走 LinkWatch 重连，采样写入环形缓冲。 */
+    public sealed class MonitorService
+    {
+        #region 字段
+
+        private readonly t_AppState _state;
+        private readonly Func<ModbusASCIIProtocol> _getProtocol;
+        private readonly FilterPipeline _filter;
+        private readonly RateLimitedLog _log;
+        private readonly Func<bool> _enMed;
+        private readonly Func<bool> _enKal;
+        private readonly Func<bool> _enMk;
+        private readonly Func<bool> _enStd;
+        private readonly Func<double, double, double> _tempCorrect;
+        private readonly Func<bool> _tryReconnect;
+        private Action<double, double> _onSample;
+        private CancellationTokenSource _cts;
+        private Task _task;
+        private DateTime NextFlag = DateTime.MinValue;
+
+        #endregion
+
+        #region 构造
+
+        public MonitorService(
+            t_AppState state,
+            Func<ModbusASCIIProtocol> getProtocol,
+            FilterPipeline filter,
+            RateLimitedLog log,
+            Func<bool> enMed,
+            Func<bool> enKal,
+            Func<bool> enMk,
+            Func<bool> enStd,
+            Func<double, double, double> tempCorrect,
+            Action<double, double> onSample = null,
+            Func<bool> tryReconnect = null)
+        {
+            _state = state;
+            _getProtocol = getProtocol;
+            _filter = filter;
+            _log = log;
+            _enMed = enMed;
+            _enKal = enKal;
+            _enMk = enMk;
+            _enStd = enStd;
+            _tempCorrect = tempCorrect;
+            _onSample = onSample;
+            _tryReconnect = tryReconnect;
+        }
+
+        #endregion
+
+        #region 对外方法 Mon_
+
+        public bool Mon_IsRunning
+        {
+            get { return _state.Run.IsMonitoring; }
+        }
+
+        public void Mon_Start(int intervalMs)
+        {
+            ModbusASCIIProtocol proto = _getProtocol();
+            if ((proto == null) || !proto.IsConnected)
+            {
+                return;
+            }
+            if (_state.Run.IsMonitoring)
+            {
+                return;
+            }
+            _state.Run.IntervalMs = intervalMs;
+            _state.Run.ErrorCount = 0;
+            _state.Run.IsMonitoring = true;
+            _cts = new CancellationTokenSource();
+            CancellationToken token = _cts.Token;
+            _task = Task.Run(() => Loop(token), token);
+            _log.Log("开始自动监控浓度和温度");
+        }
+
+        public void Mon_Stop()
+        {
+            _state.Run.IsMonitoring = false;
+            if (_cts != null)
+            {
+                try
+                {
+                    _cts.Cancel();
+                }
+                catch
+                {
+                }
+            }
+            if (_task != null)
+            {
+                try
+                {
+                    _task.Wait(2000);
+                }
+                catch
+                {
+                }
+            }
+            _cts?.Dispose();
+            _cts = null;
+            _task = null;
+            _log.Log("停止自动监控");
+        }
+
+        #endregion
+
+        #region 内部方法
+
+        private bool TryBringLinkBack()
+        {
+            bool back = false;
+            if (_tryReconnect != null)
+            {
+                try
+                {
+                    back = _tryReconnect();
+                }
+                catch (Exception ex)
+                {
+                    _log.LogThrottled("mon_re", "重连异常: " + ex.Message);
+                }
+            }
+            return back;
+        }
+
+        private void Loop(CancellationToken token)
+        {
+            while (_state.Run.IsMonitoring && !token.IsCancellationRequested)
+            {
+                ModbusASCIIProtocol proto = _getProtocol();
+                if ((proto == null) || !proto.IsConnected)
+                {
+                    bool back = TryBringLinkBack();
+                    if (!back)
+                    {
+                        SleepCancel(t_LinkWatch.RetryMs, token);
+                    }
+                    continue;
+                }
+
+                DateTime start = DateTime.Now;
+                bool ok = ReadOnce(proto);
+                if (!ok)
+                {
+                    _state.Run.ErrorCount++;
+                    _log.LogThrottled("mon_err",
+                        $"监控读取失败 ({_state.Run.ErrorCount}/{t_MonitorFlags.MaxErrorCount})");
+                    switch (proto.IsConnected ? 1 : 0)
+                    {
+                        case 0:
+                            TryBringLinkBack();
+                            break;
+                        default:
+                            break;
+                    }
+                    SleepCancel(500, token);
+                    continue;
+                }
+
+                _state.Run.ErrorCount = 0;
+                int elapsed = (int)(DateTime.Now - start).TotalMilliseconds;
+                int wait = Math.Max(0, _state.Run.IntervalMs - elapsed);
+                SleepCancel(wait, token);
+            }
+        }
+
+        private bool ReadOnce(ModbusASCIIProtocol proto)
+        {
+            bool result = false;
+            short cr;
+            short tr;
+            double ck;
+            double tk;
+            try
+            {
+                cr = proto.ReadRawAt(ModbusRegisterMap.ConcAddr);
+                tr = proto.ReadRawAt(ModbusRegisterMap.TempAddr);
+                ck = (proto.ConcK > 0) ? proto.ConcK : ModbusRegisterMap.ConcUnit;
+                tk = (proto.TempK > 0) ? proto.TempK : ModbusRegisterMap.TempUnit;
+                PushSample(cr * ck, tr * tk, cr, tr);
+                PullFlag(proto);
+                ReadCustomChannels(proto);
+                result = true;
+            }
+            catch (Exception ex)
+            {
+                _log.LogThrottled("mon_ex", $"监控读取失败: {ex.Message}");
+            }
+            return result;
+        }
+
+        private void PullFlag(ModbusASCIIProtocol proto)
+        {
+            DateTime now;
+            now = DateTime.Now;
+            switch (now >= NextFlag ? 1 : 0)
+            {
+                case 1:
+                    try
+                    {
+                        _state.Probe.Flag = (ushort)proto.ReadRawAt(ModbusRegisterMap.FlagAddr);
+                        _state.Probe.FiltMode = ProbeReg.Pr_FiltMode(proto.ReadRawAt(ModbusRegisterMap.ConcFiltAddr));
+                        _state.Probe.Text = ProbeReg.Pr_Flag(_state.Probe.Flag);
+                        _state.Probe.At = now;
+                    }
+                    catch (Exception ex)
+                    {
+                        _log.LogThrottled("flag", "读FLAGS失败: " + ex.Message);
+                    }
+                    NextFlag = now.AddMilliseconds(ModbusRegisterMap.FlagMs);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void PushSample(double concentration, double temperature, short concRaw, short tempRaw)
+        {
+            DateTime now;
+            lock (_state.DataLock)
+            {
+                t_MonitorBuf mon = _state.Monitor;
+                now = DateTime.Now;
+                mon.TimeStamps.Add(now);
+                mon.Concentration.Add(concentration);
+                mon.Temperature.Add(temperature);
+                mon.CorrectedConc.Add(_tempCorrect(concentration, temperature));
+                mon.ConcRaw.Add(concRaw);
+                mon.TempRaw.Add(tempRaw);
+                mon.LastTemperature = temperature;
+                mon.PendingConc = concentration;
+                mon.PendingTemp = temperature;
+                mon.PendingConcRaw = concRaw;
+                mon.PendingTempRaw = tempRaw;
+                mon.HasPendingSample = true;
+                _filter.Flt_Process(concentration, _enMed(), _enKal(), _enMk(),
+                    (_enStd != null) && _enStd(), now);
+            }
+            switch (_onSample != null ? 1 : 0)
+            {
+                case 1:
+                    try
+                    {
+                        _onSample(concentration, temperature);
+                    }
+                    catch
+                    {
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void ReadCustomChannels(ModbusASCIIProtocol proto)
+        {
+            CustomRegChannel[] channels = _state.CustomChannels;
+            if (channels == null)
+            {
+                return;
+            }
+            int i;
+            int skip;
+            for (i = 0; i < channels.Length; i++)
+            {
+                CustomRegChannel ch = channels[i];
+                skip = ((ch == null) || !ch.IsEnabled || !ch.HasCachedAddr || !ch.ShowCurve) ? 1 : 0;
+                switch (skip)
+                {
+                    case 1:
+                        break;
+                    default:
+                        PullCustom(proto, ch, i);
+                        break;
+                }
+            }
+        }
+
+        private void PullCustom(ModbusASCIIProtocol proto, CustomRegChannel ch, int i)
+        {
+            try
+            {
+                int raw = proto.ReadHoldingRegister(ch.CachedAddr);
+                double display = raw * ModbusRegisterMap.CustomRegScale;
+                DateTime now = DateTime.Now;
+                lock (ch)
+                {
+                    ch.Data.Add(display);
+                    ch.TimeStamps.Add(now);
+                    ch.LatestValue = display;
+                }
+            }
+            catch (Exception ex)
+            {
+                _log.LogThrottled($"ch_{i}", $"读取自定义寄存器{i + 1}失败: {ex.Message}");
+            }
+        }
+
+        private static void SleepCancel(int ms, CancellationToken token)
+        {
+            int left = ms;
+            while ((left > 0) && !token.IsCancellationRequested)
+            {
+                int slice = Math.Min(50, left);
+                Thread.Sleep(slice);
+                left -= slice;
+            }
+        }
+
+        #endregion
+    }
+}

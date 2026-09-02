@@ -1,0 +1,4 @@
+<Solution>
+  <Project DefaultStartup="true" Path="Sf6.Wpf/Sf6.Wpf.csproj" />
+  <Project Path="Sf6.Core/Sf6.Core.csproj" />
+</Solution>

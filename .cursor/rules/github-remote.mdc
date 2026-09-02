@@ -1,0 +1,13 @@
+---
+description: Commit and push every change to the private GitHub repo
+alwaysApply: true
+---
+
+# GitHub remote
+
+After any code change in this project:
+
+1. Create a git commit in this repo.
+2. Push to `origin` at `git@github.com:cheng199909/git.git` on branch `main`.
+3. Keep the repository private. Never commit secrets (`app_config.json`, API keys, tokens, passwords).
+4. Do not force-push unless the user explicitly asks.

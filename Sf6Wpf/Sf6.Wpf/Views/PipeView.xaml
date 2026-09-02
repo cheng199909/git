@@ -1,0 +1,29 @@
+<UserControl x:Class="Sf6.Wpf.Views.PipeView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Margin="8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="40"/>
+            <RowDefinition Height="1.4*"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <DockPanel Grid.Row="0">
+            <Button x:Name="BtnAn" Content="分析数据链路" Style="{StaticResource PrimaryBtn}"
+                    Width="140" Click="BtnAn_Click"/>
+            <TextBlock x:Name="LblAn" VerticalAlignment="Center" Margin="12,0,0,0"
+                       Foreground="{StaticResource Muted}"
+                       Text="未分析：只保持快读/上报小包。问AI请到「AI诊断」页。"/>
+        </DockPanel>
+        <Border Grid.Row="1" Background="White" BorderBrush="{StaticResource Border}" BorderThickness="1" Margin="0,4">
+            <Canvas x:Name="Canvas" SizeChanged="Canvas_SizeChanged"/>
+        </Border>
+        <DataGrid x:Name="Grid" Grid.Row="2" Margin="0,4,0,0">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="序号" Binding="{Binding Idx}" Width="60"/>
+                <DataGridTextColumn Header="线性灌窗" Binding="{Binding Lin}" Width="*"/>
+                <DataGridTextColumn Header="中值历史" Binding="{Binding Med}" Width="*"/>
+                <DataGridTextColumn Header="本拍排序窗" Binding="{Binding Sort}" Width="*"/>
+            </DataGrid.Columns>
+        </DataGrid>
+    </Grid>
+</UserControl>

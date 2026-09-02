@@ -1,0 +1,8 @@
+{
+  "profiles": {
+    "Sf6.Wpf": {
+      "commandName": "Project",
+      "workingDirectory": "$(ProjectDir)"
+    }
+  }
+}

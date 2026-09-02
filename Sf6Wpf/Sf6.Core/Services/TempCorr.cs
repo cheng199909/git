@@ -1,0 +1,805 @@
+using System;
+
+namespace ModbusASCIIClient.Services
+{
+    // ==================== 区域：类型定义 ====================
+    /* 单传感器上位机温补：一阶/二阶/比例；T0 由开机或零点快照，不写探头。 */
+
+    public sealed class t_CorrOpt
+    {
+        /* En: 是否启用显示修正；Mode: 0一阶 1二阶 2比例；Src: 0开机 1零点 2手动 */
+        public bool En;
+        public int Mode;
+        public int Src;
+        public double RefT = 25.0;
+        public double K1 = -0.3;
+        public double K2;
+        public double[] K1s = new double[] { -0.3, -0.3, 0.0 };
+        public double[] K2s = new double[] { 0.0, 0.0, 0.0 };
+        public bool Caught;
+        public bool DirtyUi;
+        public bool NeedRebuild;
+    }
+
+    public sealed class t_FitAns
+    {
+        public int Ok;
+        public double K1;
+        public double K2;
+        public double Rmse;
+        public double Span;
+        public int N;
+        public string Msg = "";
+    }
+
+    public sealed class t_RelPack
+    {
+        public double[] Dt = new double[0];
+        public double[] Dc = new double[0];
+        public double[] Dk = new double[0];
+        public double[] Mx = new double[0];
+        public double[] My = new double[0];
+        public int N;
+        public int Mn;
+        public double T0;
+        public double C0;
+        public double Slope;
+        public string Msg = "";
+    }
+
+    // ==================== 区域：温补计算 ====================
+    public static class TempCorr
+    {
+        #region 常量
+
+        public const int ModeLin = 0;
+        public const int ModeQuad = 1;
+        public const int ModeRat = 2;
+        public const int SrcBoot = 0;
+        public const int SrcZero = 1;
+        public const int SrcHand = 2;
+        private const double DenEps = 1.0e-4;
+        private const double FitEps = 1.0e-12;
+
+        #endregion
+
+        #region 对外 Apply / Fit / SrcName
+
+        public static double Apply(int mode, double c, double t, double t0, double k1, double k2)
+        {
+            double d;
+            double den;
+            double r;
+            d = t - t0;
+            r = c;
+            switch (mode)
+            {
+                case ModeLin:
+                    r = c + (k1 * d);
+                    break;
+                case ModeQuad:
+                    r = c + (k1 * d) + (k2 * d * d);
+                    break;
+                default:
+                    den = 1.0 + (k1 * d) + (k2 * d * d);
+                    r = (Math.Abs(den) < DenEps) ? c : (c / den);
+                    break;
+            }
+            return r;
+        }
+
+        public static string SrcName(int src)
+        {
+            string s;
+            s = "手动";
+            switch (src)
+            {
+                case SrcBoot:
+                    s = "开机首次";
+                    break;
+                case SrcZero:
+                    s = "零点校准";
+                    break;
+                default:
+                    break;
+            }
+            return s;
+        }
+
+        public static t_FitAns Fit(int mode, double t0, double[] c, double[] t, int n)
+        {
+            t_FitAns a;
+            a = NewAns(n);
+            RunFit(PreChk(mode, t, n, a), mode, t0, c, t, n, a);
+            return a;
+        }
+
+        public static t_RelPack RelPack(int kind, double t0, int mode, double k1, double k2,
+            double[] c, double[] t, double[] corr, int n)
+        {
+            t_RelPack p;
+            int m;
+            p = new t_RelPack();
+            p.T0 = t0;
+            m = ClampN(c, t, n);
+            switch (m < 2 ? 1 : 0)
+            {
+                case 1:
+                    p.Msg = "点数不足，请先监控采集一段数据";
+                    break;
+                default:
+                    FillPts(p, kind, t0, c, t, corr, m);
+                    p.Slope = FitSlope(p.Dt, p.Dc, p.N);
+                    FillModel(p, mode, k1, k2);
+                    p.Msg = RelMsg(kind, p);
+                    break;
+            }
+            return p;
+        }
+
+        #endregion
+
+        #region 内部：拟合调度
+
+        private static t_FitAns NewAns(int n)
+        {
+            t_FitAns a;
+            a = new t_FitAns();
+            a.Ok = 0;
+            a.N = n;
+            a.Msg = "点数不足";
+            return a;
+        }
+
+        private static int PreChk(int mode, double[] t, int n, t_FitAns a)
+        {
+            int needN;
+            double needS;
+            int ok;
+            needN = (mode == ModeLin) ? 3 : 4;
+            needS = 1.0;
+            a.N = n;
+            a.Span = SpanOf(t, n);
+            ok = 1;
+            switch ((n < needN) ? 0 : ((a.Span <= needS) ? 1 : 2))
+            {
+                case 0:
+                    a.Msg = "点数不足 (" + n.ToString() + "/" + needN.ToString() + ")";
+                    ok = 0;
+                    break;
+                case 1:
+                    a.Msg = "温度跨度不足 (" + a.Span.ToString("F2") + "℃，需大于 "
+                        + needS.ToString("F0") + "℃)";
+                    ok = 0;
+                    break;
+                default:
+                    a.Msg = "";
+                    break;
+            }
+            return ok;
+        }
+
+        private static void RunFit(int pass, int mode, double t0, double[] c, double[] t, int n, t_FitAns a)
+        {
+            switch (pass)
+            {
+                case 0:
+                    break;
+                default:
+                    RunMode(mode, t0, c, t, n, a);
+                    break;
+            }
+        }
+
+        private static void RunMode(int mode, double t0, double[] c, double[] t, int n, t_FitAns a)
+        {
+            switch (mode)
+            {
+                case ModeLin:
+                    FitLin(t0, c, t, n, a);
+                    break;
+                case ModeQuad:
+                    FitQuad(t0, c, t, n, a);
+                    break;
+                default:
+                    FitRat(t0, c, t, n, a);
+                    break;
+            }
+        }
+
+        #endregion
+
+        #region 内部：一阶 / 二阶 / 比例
+
+        /* 在平均温度处回归，再换算到 T0，避免 T0 不在数据中间时病态。 */
+        private static void FitLin(double t0, double[] c, double[] t, int n, t_FitAns a)
+        {
+            double tm;
+            double[] b;
+            double a0;
+            double a1;
+            tm = MeanOf(t, n);
+            b = new double[3];
+            switch (SolveLin(Acc(tm, c, t, n), b) ? 1 : 0)
+            {
+                case 0:
+                    a.Msg = "一阶拟合奇异";
+                    break;
+                default:
+                    ShiftToT0(b, tm, t0, out a0, out a1);
+                    a.K1 = -a1;
+                    a.K2 = 0.0;
+                    a.Rmse = RmseLin(t0, c, t, n, a0, a1);
+                    a.Ok = 1;
+                    a.Msg = PackMsg("一阶", a);
+                    break;
+            }
+        }
+
+        private static void FitQuad(double t0, double[] c, double[] t, int n, t_FitAns a)
+        {
+            double tm;
+            double[] b;
+            double a0;
+            double a1;
+            double a2;
+            tm = MeanOf(t, n);
+            b = new double[3];
+            switch (SolveQuad(Acc(tm, c, t, n), b))
+            {
+                case 0:
+                    FitLin(t0, c, t, n, a);
+                    switch (a.Ok)
+                    {
+                        case 1:
+                            a.Msg = a.Msg + "（二阶退化为一阶）";
+                            break;
+                        default:
+                            a.Msg = "二阶拟合奇异";
+                            break;
+                    }
+                    break;
+                default:
+                    ShiftToT0(b, tm, t0, out a0, out a1);
+                    a2 = b[2];
+                    a.K1 = -a1;
+                    a.K2 = -a2;
+                    a.Rmse = RmseQuad(t0, c, t, n, a0, a1, a2);
+                    a.Ok = 1;
+                    a.Msg = PackMsg("二阶", a);
+                    break;
+            }
+        }
+
+        /* C ≈ a0*(1+k1*ΔT+k2*ΔT^2)，k=a/a0；a0 必须是换算到 T0 后的截距。 */
+        private static void FitRat(double t0, double[] c, double[] t, int n, t_FitAns a)
+        {
+            double tm;
+            double[] b;
+            double a0;
+            double a1;
+            double a2;
+            double meanC;
+            int ok;
+            tm = MeanOf(t, n);
+            meanC = MeanOf(c, n);
+            b = new double[3];
+            ok = SolveQuad(Acc(tm, c, t, n), b);
+            switch ((ok == 0) || (Math.Abs(meanC) < 1.0) ? 0 : 1)
+            {
+                case 0:
+                    a.Msg = (Math.Abs(meanC) < 1.0)
+                        ? "比例拟合需要浓度明显不为 0（宜用一阶/二阶）"
+                        : "比例拟合奇异";
+                    break;
+                default:
+                    ShiftToT0(b, tm, t0, out a0, out a1);
+                    a2 = b[2];
+                    switch (Math.Abs(a0) < Math.Max(0.5, 0.02 * Math.Abs(meanC)) ? 1 : 0)
+                    {
+                        case 1:
+                            a.Msg = "比例拟合失败（换算到 T0 后基准过小）";
+                            break;
+                        default:
+                            a.K1 = a1 / a0;
+                            a.K2 = a2 / a0;
+                            a.Rmse = RmseRat(t0, c, t, n, a.K1, a.K2, a0);
+                            a.Ok = 1;
+                            a.Msg = PackMsg("比例", a);
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        #endregion
+
+        #region 内部：中心化换算 / 求解
+
+        /* u=T-Tm → ΔT=T-T0 时，u=ΔT+(T0-Tm)。一阶 a1=b1；二阶 a1=b1+2*b2*d。 */
+        private static void ShiftToT0(double[] b, double tm, double t0, out double a0, out double a1)
+        {
+            double d;
+            d = t0 - tm;
+            a0 = b[0] + (b[1] * d) + (b[2] * d * d);
+            a1 = b[1] + (2.0 * b[2] * d);
+        }
+
+        private static bool SolveLin(double[] s, double[] b)
+        {
+            double den;
+            int ok;
+            den = (s[0] * s[2]) - (s[1] * s[1]);
+            ok = (Math.Abs(den) < (FitEps * (1.0 + Math.Abs(s[0] * s[2])))) ? 0 : 1;
+            switch (ok)
+            {
+                case 0:
+                    b[0] = 0.0;
+                    b[1] = 0.0;
+                    b[2] = 0.0;
+                    break;
+                default:
+                    b[1] = ((s[0] * s[6]) - (s[1] * s[5])) / den;
+                    b[0] = (s[5] - (b[1] * s[1])) / s[0];
+                    b[2] = 0.0;
+                    break;
+            }
+            return ok != 0;
+        }
+
+        /* 法方程 3×3，列主元消去。 */
+        private static int SolveQuad(double[] s, double[] b)
+        {
+            double[,] m;
+            int ok;
+            m = new double[3, 4];
+            m[0, 0] = s[0];
+            m[0, 1] = s[1];
+            m[0, 2] = s[2];
+            m[0, 3] = s[5];
+            m[1, 0] = s[1];
+            m[1, 1] = s[2];
+            m[1, 2] = s[3];
+            m[1, 3] = s[6];
+            m[2, 0] = s[2];
+            m[2, 1] = s[3];
+            m[2, 2] = s[4];
+            m[2, 3] = s[7];
+            ok = Gauss3(m, b);
+            return ok;
+        }
+
+        private static int Gauss3(double[,] m, double[] x)
+        {
+            int ok;
+            ok = DoCol(m, 0);
+            ok = (ok == 0) ? 0 : DoCol(m, 1);
+            ok = (ok == 0) ? 0 : DoCol(m, 2);
+            switch (ok)
+            {
+                case 1:
+                    Back(m, x);
+                    break;
+                default:
+                    x[0] = 0.0;
+                    x[1] = 0.0;
+                    x[2] = 0.0;
+                    break;
+            }
+            return ok;
+        }
+
+        private static int DoCol(double[,] m, int col)
+        {
+            int ok;
+            ok = Pivot(m, col);
+            switch (ok)
+            {
+                case 1:
+                    Elim(m, col);
+                    break;
+                default:
+                    break;
+            }
+            return ok;
+        }
+
+        private static int Pivot(double[,] m, int col)
+        {
+            int r;
+            int p;
+            int ok;
+            double max;
+            double t;
+            p = col;
+            max = Math.Abs(m[col, col]);
+            for (r = col + 1; r < 3; r++)
+            {
+                t = Math.Abs(m[r, col]);
+                p = (t > max) ? r : p;
+                max = (t > max) ? t : max;
+            }
+            ok = (max < FitEps) ? 0 : 1;
+            switch ((ok == 1) && (p != col) ? 1 : 0)
+            {
+                case 1:
+                    SwapRow(m, col, p);
+                    break;
+                default:
+                    break;
+            }
+            return ok;
+        }
+
+        private static void Elim(double[,] m, int col)
+        {
+            int r;
+            int j;
+            double f;
+            for (r = col + 1; r < 3; r++)
+            {
+                f = m[r, col] / m[col, col];
+                for (j = col; j < 4; j++)
+                {
+                    m[r, j] -= f * m[col, j];
+                }
+            }
+        }
+
+        private static void Back(double[,] m, double[] x)
+        {
+            x[2] = m[2, 3] / m[2, 2];
+            x[1] = (m[1, 3] - (m[1, 2] * x[2])) / m[1, 1];
+            x[0] = (m[0, 3] - (m[0, 1] * x[1]) - (m[0, 2] * x[2])) / m[0, 0];
+        }
+
+        private static void SwapRow(double[,] m, int i, int j)
+        {
+            int k;
+            double t;
+            for (k = 0; k < 4; k++)
+            {
+                t = m[i, k];
+                m[i, k] = m[j, k];
+                m[j, k] = t;
+            }
+        }
+
+        #endregion
+
+        #region 内部：统计
+
+        /* s0=n s1=sx s2=sx2 s3=sx3 s4=sx4 s5=sy s6=sxy s7=sx2y，x=T-tc */
+        private static double[] Acc(double tc, double[] c, double[] t, int n)
+        {
+            double[] s;
+            int i;
+            double x;
+            double x2;
+            s = new double[8];
+            s[0] = n;
+            for (i = 0; i < n; i++)
+            {
+                x = t[i] - tc;
+                x2 = x * x;
+                s[1] += x;
+                s[2] += x2;
+                s[3] += x2 * x;
+                s[4] += x2 * x2;
+                s[5] += c[i];
+                s[6] += x * c[i];
+                s[7] += x2 * c[i];
+            }
+            return s;
+        }
+
+        private static double MeanOf(double[] v, int n)
+        {
+            int i;
+            double s;
+            s = 0.0;
+            for (i = 0; i < n; i++)
+            {
+                s += v[i];
+            }
+            return (n > 0) ? (s / n) : 0.0;
+        }
+
+        private static double SpanOf(double[] t, int n)
+        {
+            int i;
+            double mn;
+            double mx;
+            double r;
+            r = 0.0;
+            switch ((t == null) || (n < 1) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    mn = t[0];
+                    mx = t[0];
+                    for (i = 1; i < n; i++)
+                    {
+                        mn = (t[i] < mn) ? t[i] : mn;
+                        mx = (t[i] > mx) ? t[i] : mx;
+                    }
+                    r = mx - mn;
+                    break;
+            }
+            return r;
+        }
+
+        private static double RmseLin(double t0, double[] c, double[] t, int n, double a0, double a1)
+        {
+            int i;
+            double e;
+            double s;
+            s = 0.0;
+            for (i = 0; i < n; i++)
+            {
+                e = c[i] - (a0 + (a1 * (t[i] - t0)));
+                s += e * e;
+            }
+            return Math.Sqrt(s / n);
+        }
+
+        private static double RmseQuad(double t0, double[] c, double[] t, int n,
+            double a0, double a1, double a2)
+        {
+            int i;
+            double d;
+            double e;
+            double s;
+            s = 0.0;
+            for (i = 0; i < n; i++)
+            {
+                d = t[i] - t0;
+                e = c[i] - (a0 + (a1 * d) + (a2 * d * d));
+                s += e * e;
+            }
+            return Math.Sqrt(s / n);
+        }
+
+        private static double RmseRat(double t0, double[] c, double[] t, int n,
+            double k1, double k2, double a0)
+        {
+            int i;
+            double e;
+            double s;
+            s = 0.0;
+            for (i = 0; i < n; i++)
+            {
+                e = Apply(ModeRat, c[i], t[i], t0, k1, k2) - a0;
+                s += e * e;
+            }
+            return Math.Sqrt(s / n);
+        }
+
+        private static string PackMsg(string name, t_FitAns a)
+        {
+            return name + " k1=" + a.K1.ToString("G4") + " k2=" + a.K2.ToString("G4")
+                + " RMSE=" + a.Rmse.ToString("F3") + " 跨度=" + a.Span.ToString("F2") + "℃ n=" + a.N.ToString();
+        }
+
+        #endregion
+
+        #region 内部：温差关系
+
+        private static int ClampN(double[] c, double[] t, int n)
+        {
+            int m;
+            m = n;
+            m = ((c == null) || (t == null)) ? 0 : m;
+            m = (m < 0) ? 0 : m;
+            m = ((c != null) && (m > c.Length)) ? c.Length : m;
+            m = ((t != null) && (m > t.Length)) ? t.Length : m;
+            return m;
+        }
+
+        private static void FillPts(t_RelPack p, int kind, double t0,
+            double[] c, double[] t, double[] corr, int m)
+        {
+            int has;
+            has = ((corr != null) && (corr.Length >= m)) ? 1 : 0;
+            switch (kind == 2 ? 1 : 0)
+            {
+                case 1:
+                    FillAdj(p, c, t, corr, m, has);
+                    break;
+                default:
+                    FillBase(p, kind, t0, c, t, corr, m, has);
+                    break;
+            }
+        }
+
+        private static void FillAdj(t_RelPack p, double[] c, double[] t, double[] corr, int m, int has)
+        {
+            int i;
+            int n;
+            n = m - 1;
+            p.N = n;
+            p.C0 = c[0];
+            p.Dt = new double[n];
+            p.Dc = new double[n];
+            p.Dk = new double[n];
+            for (i = 1; i < m; i++)
+            {
+                p.Dt[i - 1] = t[i] - t[i - 1];
+                p.Dc[i - 1] = c[i] - c[i - 1];
+                p.Dk[i - 1] = (has == 1) ? (corr[i] - corr[i - 1]) : double.NaN;
+            }
+        }
+
+        private static void FillBase(t_RelPack p, int kind, double t0,
+            double[] c, double[] t, double[] corr, int m, int has)
+        {
+            int i;
+            double c0;
+            c0 = (kind == 1) ? MeanOf(c, m) : c[0];
+            p.N = m;
+            p.C0 = c0;
+            p.Dt = new double[m];
+            p.Dc = new double[m];
+            p.Dk = new double[m];
+            for (i = 0; i < m; i++)
+            {
+                p.Dt[i] = t[i] - t0;
+                p.Dc[i] = c[i] - c0;
+                p.Dk[i] = (has == 1) ? (corr[i] - c0) : double.NaN;
+            }
+        }
+
+        private static double FitSlope(double[] x, double[] y, int n)
+        {
+            int i;
+            int k;
+            double sx;
+            double sy;
+            double sxx;
+            double sxy;
+            double den;
+            double sl;
+            k = 0;
+            sx = 0.0;
+            sy = 0.0;
+            sxx = 0.0;
+            sxy = 0.0;
+            sl = 0.0;
+            for (i = 0; i < n; i++)
+            {
+                switch (double.IsNaN(x[i]) || double.IsNaN(y[i]) ? 1 : 0)
+                {
+                    case 1:
+                        break;
+                    default:
+                        k++;
+                        sx += x[i];
+                        sy += y[i];
+                        sxx += x[i] * x[i];
+                        sxy += x[i] * y[i];
+                        break;
+                }
+            }
+            den = (k * sxx) - (sx * sx);
+            switch ((k >= 2) && (Math.Abs(den) > FitEps) ? 1 : 0)
+            {
+                case 1:
+                    sl = ((k * sxy) - (sx * sy)) / den;
+                    break;
+                default:
+                    break;
+            }
+            return sl;
+        }
+
+        private static void FillModel(t_RelPack p, int mode, double k1, double k2)
+        {
+            int i;
+            int k;
+            double lo;
+            double hi;
+            double step;
+            double x;
+            k = 64;
+            lo = MinOf(p.Dt, p.N);
+            hi = MaxOf(p.Dt, p.N);
+            switch ((hi - lo) < 1.0e-12 ? 1 : 0)
+            {
+                case 1:
+                    p.Mn = 0;
+                    break;
+                default:
+                    p.Mn = k;
+                    p.Mx = new double[k];
+                    p.My = new double[k];
+                    step = (hi - lo) / (k - 1);
+                    for (i = 0; i < k; i++)
+                    {
+                        x = lo + (i * step);
+                        p.Mx[i] = x;
+                        p.My[i] = ModelDc(mode, k1, k2, x, p.C0);
+                    }
+                    break;
+            }
+        }
+
+        private static double ModelDc(int mode, double k1, double k2, double d, double c0)
+        {
+            double y;
+            y = 0.0;
+            switch (mode)
+            {
+                case ModeLin:
+                    y = -k1 * d;
+                    break;
+                case ModeQuad:
+                    y = (-k1 * d) - (k2 * d * d);
+                    break;
+                default:
+                    y = c0 * ((k1 * d) + (k2 * d * d));
+                    break;
+            }
+            return y;
+        }
+
+        private static double MinOf(double[] xs, int n)
+        {
+            int i;
+            double v;
+            v = 0.0;
+            switch (n > 0 ? 1 : 0)
+            {
+                case 1:
+                    v = xs[0];
+                    for (i = 1; i < n; i++)
+                    {
+                        v = (xs[i] < v) ? xs[i] : v;
+                    }
+                    break;
+                default:
+                    break;
+            }
+            return v;
+        }
+
+        private static double MaxOf(double[] xs, int n)
+        {
+            int i;
+            double v;
+            v = 0.0;
+            switch (n > 0 ? 1 : 0)
+            {
+                case 1:
+                    v = xs[0];
+                    for (i = 1; i < n; i++)
+                    {
+                        v = (xs[i] > v) ? xs[i] : v;
+                    }
+                    break;
+                default:
+                    break;
+            }
+            return v;
+        }
+
+        private static string RelMsg(int kind, t_RelPack p)
+        {
+            string s;
+            s = "n=" + p.N.ToString() + "  斜率 ΔC/ΔT=" + p.Slope.ToString("F4") + " ppm/℃";
+            switch (kind == 2 ? 1 : 0)
+            {
+                case 1:
+                    s = "相邻采样差  " + s;
+                    break;
+                default:
+                    s = "T0=" + p.T0.ToString("F2") + "℃  C0=" + p.C0.ToString("F2")
+                        + " ppm  " + s;
+                    break;
+            }
+            return s;
+        }
+
+        #endregion
+    }
+}

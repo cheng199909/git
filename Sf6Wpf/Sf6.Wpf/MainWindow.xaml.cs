@@ -1,0 +1,4050 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.IO.Ports;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using ModbusASCIIClient;
+using ModbusASCIIClient.Models;
+using ModbusASCIIClient.Services;
+using Sf6.Wpf.Views;
+
+namespace Sf6.Wpf
+{
+    public sealed class t_RecRow
+    {
+        public string Time { get; set; }
+        public string Conc { get; set; }
+        public string Temp { get; set; }
+        public string Corr { get; set; }
+    }
+
+    public sealed class t_AiBox
+    {
+        public List<t_AiTurn> Hist = new List<t_AiTurn>();
+        public List<t_AiAct> Acts = new List<t_AiAct>();
+        public string Mark = "";
+        public DateTime MarkAt = DateTime.MinValue;
+        public bool Busy;
+    }
+
+    public sealed class t_RegBox
+    {
+        public ushort Addr;
+        public TextBox Box;
+        public int Kind;
+    }
+
+    public sealed class t_RegW
+    {
+        public ushort Addr;
+        public ushort Val;
+        public string Name;
+    }
+
+    public sealed class t_RegSnap
+    {
+        public string[] Text;
+        public string FlagHint = "";
+        public string Sn = "";
+        public string Ver = "";
+        public int Filt;
+    }
+
+    // ==================== 区域：主窗口 ====================
+    /* 工作模式首页互斥 Tab；UI 定时器只刷新当前页；图表走 ChartLive 尾部增量。 */
+    public partial class MainWindow : Window
+    {
+        #region 字段
+
+        private readonly AppHub Hub = new AppHub();
+        private readonly DispatcherTimer UiTimer = new DispatcherTimer();
+        private readonly t_AiBox Ai = new t_AiBox();
+        private ChartLive TrendLive;
+        private ChartLive FltLive;
+        private ChartLive RelLive;
+        private ChartLive SigTime;
+        private ChartLive SigFft;
+        private t_SigPack LastSig = new t_SigPack();
+        private bool SigForce;
+        private DateTime NextSig = DateTime.MinValue;
+        private Host718View Host;
+        private Host718ChartView HostChart;
+        private PipeView Pipe;
+        private MultiView Multi;
+        private int WorkMode;
+        private string SingleHeldPort = "";
+        private bool WantSingle;
+        private string SavedPort = "";
+        private int SavedBaud = 115200;
+        private Parity SavedParity = Parity.None;
+        private int SavedDataBits = 8;
+        private StopBits SavedStopBits = StopBits.One;
+        private int SavedSlave = 248;
+        private volatile bool UiDirty;
+        private double AbnTh = 50;
+        private bool Ready;
+        private bool EnMed = true;
+        private bool EnKal;
+        private bool EnMk;
+        private bool EnStd;
+        private readonly t_CorrOpt Corr = new t_CorrOpt();
+        private int SetPage = -1;
+        private double LastCk = 0.01;
+        private double LastTk = 0.1;
+        private bool BeepOn;
+
+        #endregion
+
+        public MainWindow()
+        {
+            InitializeComponent();
+            Loaded += Window_Loaded;
+        }
+
+        /* 窗口先显示，再挂图表与子页，避免构造期异常导致进程直接退出。 */
+        private void Window_Loaded(object sender, RoutedEventArgs e)
+        {
+            switch (Ready ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    try
+                    {
+                        Boot();
+                        Ready = true;
+                    }
+                    catch (Exception ex)
+                    {
+                        try
+                        {
+                            File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "crash.log"),
+                                DateTime.Now + "\r\n" + ex, Encoding.UTF8);
+                        }
+                        catch
+                        {
+                        }
+                        MessageBox.Show(ex.ToString(), "窗口初始化失败");
+                    }
+                    break;
+            }
+        }
+
+        private void Boot()
+        {
+            Hub.Hub_Init(Log, () => EnMed, () => EnKal, () => EnMk, () => EnStd,
+                TempCorrect, OnSample, TryReconnectSingle);
+            Hub.Proto.LogMessage += Log;
+            Hub.Proto.ConnectionChanged += on => Dispatcher.BeginInvoke(new Action(() => SetConnUi(on)));
+            Hub.Sensors.UiRefreshNeeded += () => { UiDirty = true; };
+            Hub.Sensors.ConflictDetected += msg => Dispatcher.BeginInvoke(new Action(() => MessageBox.Show(msg, "多传感器冲突")));
+            Hub.Alarms.Raised += OnAiAlarm;
+            FillCombos();
+            LoadPorts();
+            try
+            {
+                TrendLive = new ChartLive(PlotTrend);
+                FltLive = new ChartLive(PlotFlt);
+                RelLive = new ChartLive(PlotRel, 1);
+                SigTime = new ChartLive(PlotSigTime);
+                SigFft = new ChartLive(PlotSigFft, 1);
+                TrendLive.Ch_AxisName("ppm", "℃");
+                FltLive.Ch_AxisName("滤波值", "");
+                RelLive.Ch_Xy("温度差 ΔT (℃)", "浓度差 ΔC (ppm)");
+                RelLive.Ch_Skin("dt", 2, "#1E88E5");
+                RelLive.Ch_Skin("dk", 2, "#8E24AA");
+                RelLive.Ch_Skin("mdl", 1, "#E53935");
+                SigTime.Ch_AxisName("ppm", "残差 ppm");
+                SigTime.Ch_Cap(512);
+                SigTime.Ch_Skin("src", 1, "#1E88E5");
+                SigTime.Ch_Skin("low", 1, "#2E7D57");
+                SigTime.Ch_Skin("hi", 1, "#E53935");
+                SigFft.Ch_Xy("频率 Hz", "幅值 ppm");
+                SigFft.Ch_Skin("fft", 1, "#5E35B1");
+            }
+            catch (Exception ex)
+            {
+                Log("图表初始化: " + ex.Message);
+            }
+            LoadAppCfg();
+            Hub.Sensors.Sns_LoadConfig();
+            try
+            {
+                Pipe = new PipeView();
+                TabPipe.Content = Pipe;
+            }
+            catch (Exception ex)
+            {
+                Log("链路页初始化: " + ex.Message);
+            }
+            LoadAiCfg();
+            SyncMonOpt();
+            UiTimer.Interval = TimeSpan.FromMilliseconds(ModbusRegisterMap.UiRefreshMs);
+            UiTimer.Tick += UiTick;
+            UiTimer.Start();
+            SetConnUi(false);
+            RefreshStatus();
+            ApplyMode(0, false);
+            WindowState = WindowState.Normal;
+            Activate();
+            Topmost = true;
+            Topmost = false;
+        }
+
+        #region 连接
+
+        private void FillCombos()
+        {
+            CmbBaud.ItemsSource = new[] { "9600", "19200", "38400", "57600", "115200" };
+            CmbBaud.SelectedItem = "115200";
+            CmbParity.ItemsSource = new[] { "None", "Odd", "Even" };
+            CmbParity.SelectedItem = "None";
+            CmbDataBits.ItemsSource = new[] { "8", "7" };
+            CmbDataBits.SelectedItem = "8";
+            CmbStopBits.ItemsSource = new[] { "One", "Two" };
+            CmbStopBits.SelectedItem = "One";
+        }
+
+        private void LoadPorts()
+        {
+            string cur = CmbPort.Text;
+            string[] ports = ModbusASCIIProtocol.GetAvailablePorts();
+            Array.Sort(ports);
+            CmbPort.ItemsSource = ports;
+            if (!string.IsNullOrEmpty(cur)) { CmbPort.Text = cur; }
+            else if (ports.Length > 0) { CmbPort.SelectedIndex = 0; }
+        }
+
+        private void BtnRefreshPorts_Click(object sender, RoutedEventArgs e) { LoadPorts(); }
+
+        private void BtnConnect_Click(object sender, RoutedEventArgs e)
+        {
+            if (Hub.Proto.IsConnected)
+            {
+                WantSingle = false;
+                LinkWatch.Lw_Reset(Hub.SingleWatch);
+                Hub.Monitor.Mon_Stop();
+                Hub.Proto.Disconnect();
+                Hub.Ports.Release(SingleHeldPort, t_PortOwner.Single);
+                SingleHeldPort = "";
+                SetConnUi(false);
+                Hub.Hub_RecOp("断开", "单传感器", CurTab());
+            }
+            else
+            {
+                string port = CmbPort.Text;
+                if (string.IsNullOrWhiteSpace(port))
+                {
+                    MessageBox.Show("请选择有效的串口");
+                    return;
+                }
+                string reason;
+                if (!Hub.Ports.TryAcquire(port, t_PortOwner.Single, out reason))
+                {
+                    MessageBox.Show(reason, "串口占用");
+                    return;
+                }
+                int baud = ParseInt(CmbBaud.Text, 115200);
+                Parity par = ParseEnum(CmbParity.Text, Parity.None);
+                int bits = ParseInt(CmbDataBits.Text, 8);
+                StopBits stop = ParseEnum(CmbStopBits.Text, StopBits.One);
+                int slave = ParseInt(TxtSlave.Text, 248);
+                if (Hub.Proto.Connect(port, baud, par, bits, stop, slave))
+                {
+                    SingleHeldPort = port;
+                    WantSingle = true;
+                    SavedPort = port;
+                    SavedBaud = baud;
+                    SavedParity = par;
+                    SavedDataBits = bits;
+                    SavedStopBits = stop;
+                    SavedSlave = slave;
+                    LinkWatch.Lw_NoteOk(Hub.SingleWatch);
+                    SetConnUi(true);
+                    SaveAppCfg();
+                    TryBootT0();
+                    Hub.Hub_RecOp("连接", "单传感器 " + port + " @" + slave, CurTab());
+                }
+                else
+                {
+                    Hub.Ports.Release(port, t_PortOwner.Single);
+                }
+            }
+            RefreshStatus();
+        }
+
+        private bool TryReconnectSingle()
+        {
+            bool ok = false;
+            if (!WantSingle || !LinkWatch.Lw_CanRetry(Hub.SingleWatch)) { return ok; }
+            LinkWatch.Lw_BeginRetry(Hub.SingleWatch);
+            string reason;
+            if (!Hub.Ports.TryAcquire(SavedPort, t_PortOwner.Single, out reason))
+            {
+                LinkWatch.Lw_NoteRetryFail(Hub.SingleWatch);
+                return ok;
+            }
+            ok = Hub.Proto.Connect(SavedPort, SavedBaud, SavedParity, SavedDataBits, SavedStopBits, SavedSlave);
+            if (ok)
+            {
+                SingleHeldPort = SavedPort;
+                LinkWatch.Lw_NoteRetryOk(Hub.SingleWatch);
+                Dispatcher.BeginInvoke(new Action(() => { SetConnUi(true); RefreshStatus(); TryBootT0(); }));
+            }
+            else
+            {
+                LinkWatch.Lw_NoteRetryFail(Hub.SingleWatch);
+            }
+            return ok;
+        }
+
+        private void SetConnUi(bool on)
+        {
+            BtnConnect.Content = on ? "断开连接" : "连接";
+            LblConn.Text = on ? "● 已连接" : "○ 未连接";
+            LblConn.Foreground = on ? new SolidColorBrush(Color.FromRgb(46, 125, 87)) : new SolidColorBrush(Color.FromRgb(196, 58, 52));
+            LblConnBig.Text = on ? "已连接" : "未连接";
+            LblConnBig.Foreground = LblConn.Foreground;
+            BtnStartMon.IsEnabled = on;
+            BtnStopMon.IsEnabled = on && Hub.Monitor.Mon_IsRunning;
+        }
+
+        private async void BtnScan_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (!Hub.Proto.IsConnected)
+                {
+                    Tip("请先连接串口");
+                    return;
+                }
+                int? found = await Task.Run(() => Hub.Proto.ScanDeviceAddress());
+                if (found.HasValue)
+                {
+                    TxtSlave.Text = found.Value.ToString(CultureInfo.InvariantCulture);
+                    Hub.Proto.SetSlaveId(found.Value);
+                    SavedSlave = found.Value;
+                    TxtRegAdr.Text = TxtSlave.Text;
+                    Tip("找到地址 " + found.Value);
+                }
+                else
+                {
+                    Tip("未扫描到设备");
+                }
+            }
+            catch (Exception ex)
+            {
+                Tip("扫描失败: " + ex.Message);
+            }
+        }
+
+        private void BtnAdrRead_Click(object sender, RoutedEventArgs e)
+        {
+            ushort v;
+            switch (NeedLink() ? 1 : 0)
+            {
+                case 1:
+                    v = ReadU16(ModbusRegisterMap.AdrAddr);
+                    ApplyAdr(v);
+                    Tip("探头地址 " + v.ToString(CultureInfo.InvariantCulture));
+                    Hub.Hub_RecOp("读地址", v.ToString(CultureInfo.InvariantCulture), CurTab());
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void BtnAdrWrite_Click(object sender, RoutedEventArgs e)
+        {
+            switch (NeedLink() ? 1 : 0)
+            {
+                case 1:
+                    AskAdrWrite();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void AskAdrWrite()
+        {
+            ushort adr;
+            MessageBoxResult ask;
+            adr = ProbeReg.Pr_ClampAdr(ParseInt(TxtSlave.Text, 248));
+            ask = MessageBox.Show(
+                "把探头地址写成 " + adr.ToString(CultureInfo.InvariantCulture) + " ？掉电保存，之后用新地址通信。",
+                "写设备地址",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+            switch (ask == MessageBoxResult.Yes ? 1 : 0)
+            {
+                case 1:
+                    PutAdr(adr);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void PutAdr(ushort adr)
+        {
+            int ok;
+            ok = PutReg(new t_RegW
+            {
+                Addr = ModbusRegisterMap.AdrAddr,
+                Val = adr,
+                Name = "从站"
+            });
+            switch (ok)
+            {
+                case 1:
+                    ApplyAdr(adr);
+                    SaveAppCfg();
+                    Tip("已写入探头地址 " + adr.ToString(CultureInfo.InvariantCulture));
+                    break;
+                default:
+                    Tip("写地址失败");
+                    break;
+            }
+        }
+
+        private void ApplyAdr(ushort adr)
+        {
+            TxtSlave.Text = adr.ToString(CultureInfo.InvariantCulture);
+            TxtRegAdr.Text = TxtSlave.Text;
+            SavedSlave = adr;
+            Hub.Proto.SetSlaveId(adr);
+        }
+
+        #endregion
+
+        #region 读写与监控
+
+        private void BtnReadConc_Click(object sender, RoutedEventArgs e) { ReadConc(); }
+        private void BtnReadTemp_Click(object sender, RoutedEventArgs e) { ReadTemp(); }
+        private void BtnReadZero_Click(object sender, RoutedEventArgs e) { ReadZero(); }
+        private void BtnReadFull_Click(object sender, RoutedEventArgs e) { ReadFull(); }
+
+        private void ReadConc()
+        {
+            short cr;
+            double v;
+            switch (Hub.Proto.IsConnected ? 1 : 0)
+            {
+                case 1:
+                    cr = Hub.Proto.ReadRawAt(ModbusRegisterMap.ConcAddr);
+                    v = cr * Hub.Proto.ConcK;
+                    FillConcUi(v, cr);
+                    PushManual(v, Hub.State.Monitor.LastTemperature, cr, Hub.State.Monitor.PendingTempRaw);
+                    PaintCorrBox(v, Hub.State.Monitor.LastTemperature);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void ReadTemp()
+        {
+            short tr;
+            double v;
+            switch (Hub.Proto.IsConnected ? 1 : 0)
+            {
+                case 1:
+                    tr = Hub.Proto.ReadRawAt(ModbusRegisterMap.TempAddr);
+                    v = tr * Hub.Proto.TempK;
+                    FillTempUi(v, tr);
+                    Hub.State.Monitor.LastTemperature = v;
+                    Hub.State.Monitor.PendingTempRaw = tr;
+                    switch ((Corr.Src == TempCorr.SrcBoot) && !Corr.Caught ? 1 : 0)
+                    {
+                        case 1:
+                            CatchT0(TempCorr.SrcBoot, v);
+                            Log("基准温度已用开机温度 " + v.ToString("F2"));
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void ReadZero()
+        {
+            if (!Hub.Proto.IsConnected) { return; }
+            var z = Hub.Proto.ReadZeroPointIntensity();
+            TxtZeroDec.Text = z.rawValue.ToString(CultureInfo.InvariantCulture);
+            TxtZeroHex.Text = z.hexValue;
+        }
+
+        private void ReadFull()
+        {
+            if (!Hub.Proto.IsConnected) { return; }
+            var z = Hub.Proto.ReadFullScaleIntensity();
+            TxtFullDec.Text = z.rawValue.ToString(CultureInfo.InvariantCulture);
+            TxtFullHex.Text = z.hexValue;
+        }
+
+        private void BtnCalZero_Click(object sender, RoutedEventArgs e)
+        {
+            if (!Hub.Proto.IsConnected) { return; }
+            if (MessageBox.Show("确认零点校准？", "校准", MessageBoxButton.YesNo) != MessageBoxResult.Yes) { return; }
+            bool ok = Hub.Proto.CalibrateZeroPoint();
+            MessageBox.Show(ok ? "成功" : "失败");
+            Hub.Hub_RecOp("校准", "零点 " + (ok ? "OK" : "失败"), CurTab());
+            switch (ok ? 1 : 0)
+            {
+                case 1:
+                    ReadZero();
+                    GrabZeroT();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void BtnCalFull_Click(object sender, RoutedEventArgs e)
+        {
+            if (!Hub.Proto.IsConnected) { return; }
+            double ppm = ParseDouble(TxtCalGas.Text, 1000);
+            if (MessageBox.Show("确认满量程校准 标气=" + ppm + " ?", "校准", MessageBoxButton.YesNo) != MessageBoxResult.Yes) { return; }
+            bool ok = Hub.Proto.CalibrateFullScale(ppm);
+            MessageBox.Show(ok ? "成功" : "失败");
+            Hub.Hub_RecOp("校准", "满量程 " + ppm, CurTab());
+            if (ok) { ReadFull(); }
+        }
+
+        private void BtnStartMon_Click(object sender, RoutedEventArgs e)
+        {
+            SyncMonOpt();
+            switch (Corr.Src)
+            {
+                case TempCorr.SrcBoot:
+                    Corr.Caught = false;
+                    break;
+                default:
+                    break;
+            }
+            Hub.Monitor.Mon_Start(ParseInt(TxtInterval.Text, 500));
+            switch (Hub.Monitor.Mon_IsRunning ? 1 : 0)
+            {
+                case 0:
+                    Tip("请先连接串口");
+                    break;
+                default:
+                    BtnStopMon.IsEnabled = true;
+                    Hub.Hub_RecOp("监控", "开始", CurTab());
+                    RefreshStatus();
+                    break;
+            }
+        }
+
+        private void BtnStopMon_Click(object sender, RoutedEventArgs e)
+        {
+            Hub.Monitor.Mon_Stop();
+            BtnStopMon.IsEnabled = false;
+            Hub.Hub_RecOp("监控", "停止", CurTab());
+            RefreshStatus();
+        }
+
+        /* 后台线程禁止碰 WPF 控件，只写脏标记与落盘。 */
+        private void OnSample(double c, double t)
+        {
+            Hub.Sess.Log_Samp("单传感器", "conc", c, t, "");
+            Hub.Alarms.Alm_Feed("单传感器", c, AbnTh, BeepOn);
+            UiDirty = true;
+        }
+
+        private void PushManual(double c, double t, short cr, short tr)
+        {
+            DateTime now;
+            now = DateTime.Now;
+            lock (Hub.State.DataLock)
+            {
+                t_MonitorBuf m = Hub.State.Monitor;
+                m.TimeStamps.Add(now);
+                m.Concentration.Add(c);
+                m.Temperature.Add(t);
+                m.CorrectedConc.Add(TempCorrect(c, t));
+                m.ConcRaw.Add(cr);
+                m.TempRaw.Add(tr);
+                m.PendingConc = c;
+                m.PendingTemp = t;
+                m.PendingConcRaw = cr;
+                m.PendingTempRaw = tr;
+                m.HasPendingSample = true;
+            }
+            Hub.Filter.Flt_Process(c, EnMed, EnKal, EnMk, EnStd, now);
+            UiDirty = true;
+        }
+
+        /* 温度修正只读缓存字段，监控线程可安全调用。 */
+        private double TempCorrect(double c, double t)
+        {
+            BootCatch(t);
+            return CorrAt(c, t);
+        }
+
+        private void BootCatch(double t)
+        {
+            switch ((Corr.Src == TempCorr.SrcBoot) && !Corr.Caught ? 1 : 0)
+            {
+                case 1:
+                    CatchT0(TempCorr.SrcBoot, t);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private double CorrAt(double c, double t)
+        {
+            double r;
+            r = c;
+            switch (Corr.En ? 1 : 0)
+            {
+                case 1:
+                    r = TempCorr.Apply(Corr.Mode, c, t, Corr.RefT, Corr.K1, Corr.K2);
+                    break;
+                default:
+                    break;
+            }
+            return r;
+        }
+
+        private void SyncMonOpt()
+        {
+            int mode;
+            int src;
+            double k1;
+            double k2;
+            double t0;
+            bool en;
+            SyncFltChk();
+            AbnTh = ParseDouble(TxtAbn.Text, 50);
+            BeepOn = ChkBeep.IsChecked == true;
+            Hub.Proto.SetUnit(ParseDouble(TxtConcK.Text, 0.01), ParseDouble(TxtTempK.Text, 0.1));
+            ApplyUnit();
+            en = ChkTempCorr.IsChecked == true;
+            FlushT0();
+            mode = ClampIdx(CmbCorrMode.SelectedIndex, 2);
+            src = CmbT0Src.SelectedIndex;
+            src = (src < 0) ? TempCorr.SrcBoot : src;
+            TakeModeK(mode, out k1, out k2);
+            t0 = (src == TempCorr.SrcHand) ? ParseDouble(TxtRefT.Text, Corr.RefT) : Corr.RefT;
+            TxtRefT.IsReadOnly = (src != TempCorr.SrcHand);
+            NoteSrcChg(src);
+            switch (DiffCorr(en, mode, src, t0, k1, k2))
+            {
+                case 0:
+                    break;
+                default:
+                    Corr.NeedRebuild = true;
+                    break;
+            }
+            Corr.En = en;
+            Corr.Mode = mode;
+            Corr.Src = src;
+            Corr.RefT = t0;
+            Corr.K1 = k1;
+            Corr.K2 = k2;
+            Hub.State.Chart.EnableTempCorrection = en;
+            Hub.State.Chart.RefTemperature = t0;
+            Hub.State.Chart.TempCoefficient = k1;
+            Hub.State.Chart.TempCoefficient2 = k2;
+            Hub.State.Chart.TempCorrMode = mode;
+            Hub.State.Chart.TempCorrSrc = src;
+        }
+
+        private void ApplyUnit()
+        {
+            double ck;
+            double tk;
+            int chg;
+            ck = Hub.Proto.ConcK;
+            tk = Hub.Proto.TempK;
+            chg = ((Math.Abs(ck - LastCk) > 1e-12) || (Math.Abs(tk - LastTk) > 1e-12)) ? 1 : 0;
+            switch (chg)
+            {
+                case 1:
+                    RescaleBuf(ck, tk);
+                    LastCk = ck;
+                    LastTk = tk;
+                    UiDirty = true;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void BtnConcK001_Click(object sender, RoutedEventArgs e)
+        {
+            TxtConcK.Text = "0.01";
+        }
+
+        private void BtnConcK01_Click(object sender, RoutedEventArgs e)
+        {
+            TxtConcK.Text = "0.1";
+        }
+
+        private void BtnTempK01_Click(object sender, RoutedEventArgs e)
+        {
+            TxtTempK.Text = "0.1";
+        }
+
+        private bool FltPanelOn()
+        {
+            bool on;
+            on = (SetPage == 3) && (BoxSet.Visibility == Visibility.Visible);
+            return on;
+        }
+
+        private void SyncFltChk()
+        {
+            switch (FltPanelOn() ? 1 : 0)
+            {
+                case 1:
+                    EnMed = ChkFltMed.IsChecked == true;
+                    EnKal = ChkFltKal.IsChecked == true;
+                    EnMk = ChkFltMk.IsChecked == true;
+                    EnStd = ChkFltStd.IsChecked == true;
+                    ChkMed.IsChecked = EnMed;
+                    ChkKal.IsChecked = EnKal;
+                    ChkMk.IsChecked = EnMk;
+                    ChkStd.IsChecked = EnStd;
+                    break;
+                default:
+                    EnMed = ChkMed.IsChecked == true;
+                    EnKal = ChkKal.IsChecked == true;
+                    EnMk = ChkMk.IsChecked == true;
+                    EnStd = ChkStd.IsChecked == true;
+                    ChkFltMed.IsChecked = EnMed;
+                    ChkFltKal.IsChecked = EnKal;
+                    ChkFltMk.IsChecked = EnMk;
+                    ChkFltStd.IsChecked = EnStd;
+                    break;
+            }
+        }
+
+        private t_FltPar TakeFltPar()
+        {
+            t_FltPar p;
+            p = new t_FltPar();
+            p.EnMed = EnMed;
+            p.EnKal = EnKal;
+            p.EnMk = EnMk;
+            p.EnStd = EnStd;
+            switch (FltPanelOn() ? 1 : 0)
+            {
+                case 1:
+                    p.MedWin = ParseInt(TxtFltMedWin.Text, 3);
+                    p.Alpha = ParseDouble(TxtFltAlpha.Text, 0.2);
+                    p.Kq = ParseDouble(TxtFltQ.Text, 1e-4);
+                    p.Kr = ParseDouble(TxtFltR.Text, 0.06);
+                    p.MkWin = ParseInt(TxtFltMkWin.Text, 3);
+                    p.MkQ = ParseDouble(TxtFltMkQ.Text, 1e-4);
+                    p.MkR = ParseDouble(TxtFltMkR.Text, 0.1);
+                    p.StdWin = ParseInt(TxtFltStdWin.Text, 7);
+                    p.StdA = ParseDouble(TxtFltStdA.Text, 0.70);
+                    p.StdThr = ParseDouble(TxtFltStdThr.Text, 0.5);
+                    p.StdN = ParseInt(TxtFltStdN.Text, 3);
+                    break;
+                default:
+                    p.MedWin = ParseInt(TxtMedWin.Text, 3);
+                    p.Alpha = ParseDouble(TxtAlpha.Text, 0.2);
+                    p.Kq = ParseDouble(TxtQ.Text, 1e-4);
+                    p.Kr = ParseDouble(TxtR.Text, 0.06);
+                    p.MkWin = ParseInt(TxtMkWin.Text, 3);
+                    p.MkQ = ParseDouble(TxtMkQ.Text, 1e-4);
+                    p.MkR = ParseDouble(TxtMkR.Text, 0.1);
+                    p.StdWin = ParseInt(TxtStdWin.Text, 7);
+                    p.StdA = ParseDouble(TxtStdA.Text, 0.70);
+                    p.StdThr = ParseDouble(TxtStdThr.Text, 0.5);
+                    p.StdN = ParseInt(TxtStdN.Text, 3);
+                    break;
+            }
+            return p;
+        }
+
+        private void CopyFltTxt(int dir)
+        {
+            switch (dir)
+            {
+                case 1:
+                    TxtMedWin.Text = TxtFltMedWin.Text;
+                    TxtAlpha.Text = TxtFltAlpha.Text;
+                    TxtQ.Text = TxtFltQ.Text;
+                    TxtR.Text = TxtFltR.Text;
+                    TxtMkWin.Text = TxtFltMkWin.Text;
+                    TxtMkQ.Text = TxtFltMkQ.Text;
+                    TxtMkR.Text = TxtFltMkR.Text;
+                    TxtStdWin.Text = TxtFltStdWin.Text;
+                    TxtStdA.Text = TxtFltStdA.Text;
+                    TxtStdThr.Text = TxtFltStdThr.Text;
+                    TxtStdN.Text = TxtFltStdN.Text;
+                    break;
+                default:
+                    TxtFltMedWin.Text = TxtMedWin.Text;
+                    TxtFltAlpha.Text = TxtAlpha.Text;
+                    TxtFltQ.Text = TxtQ.Text;
+                    TxtFltR.Text = TxtR.Text;
+                    TxtFltMkWin.Text = TxtMkWin.Text;
+                    TxtFltMkQ.Text = TxtMkQ.Text;
+                    TxtFltMkR.Text = TxtMkR.Text;
+                    TxtFltStdWin.Text = TxtStdWin.Text;
+                    TxtFltStdA.Text = TxtStdA.Text;
+                    TxtFltStdThr.Text = TxtStdThr.Text;
+                    TxtFltStdN.Text = TxtStdN.Text;
+                    break;
+            }
+        }
+
+        private void TakeModeK(int mode, out double k1, out double k2)
+        {
+            switch (mode == Corr.Mode ? 1 : 0)
+            {
+                case 0:
+                    SaveModeK(Corr.Mode, Corr.K1, Corr.K2);
+                    PullModeK(mode);
+                    k1 = Corr.K1s[mode];
+                    k2 = Corr.K2s[mode];
+                    break;
+                default:
+                    k1 = ParseDouble(TxtCoeff.Text, Corr.K1);
+                    k2 = ParseDouble(TxtCoeff2.Text, Corr.K2);
+                    SaveModeK(mode, k1, k2);
+                    break;
+            }
+        }
+
+        private void SaveModeK(int mode, double k1, double k2)
+        {
+            int i;
+            i = ClampIdx(mode, 2);
+            Corr.K1s[i] = k1;
+            Corr.K2s[i] = k2;
+        }
+
+        private void PullModeK(int mode)
+        {
+            int i;
+            i = ClampIdx(mode, 2);
+            TxtCoeff.Text = Corr.K1s[i].ToString("G5", CultureInfo.InvariantCulture);
+            TxtCoeff2.Text = Corr.K2s[i].ToString("G5", CultureInfo.InvariantCulture);
+        }
+
+        private void FlushT0()
+        {
+            switch (Corr.DirtyUi ? 1 : 0)
+            {
+                case 1:
+                    TxtRefT.Text = Corr.RefT.ToString("F2", CultureInfo.InvariantCulture);
+                    switch (CmbT0Src.SelectedIndex == Corr.Src ? 1 : 0)
+                    {
+                        case 0:
+                            CmbT0Src.SelectedIndex = Corr.Src;
+                            break;
+                        default:
+                            break;
+                    }
+                    Corr.DirtyUi = false;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void NoteSrcChg(int src)
+        {
+            switch ((src == Corr.Src) ? 1 : 0)
+            {
+                case 0:
+                    switch (src)
+                    {
+                        case TempCorr.SrcBoot:
+                            Corr.Caught = false;
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private int DiffCorr(bool en, int mode, int src, double t0, double k1, double k2)
+        {
+            int d;
+            d = 0;
+            d |= (en == Corr.En) ? 0 : 1;
+            d |= (mode == Corr.Mode) ? 0 : 1;
+            d |= (src == Corr.Src) ? 0 : 1;
+            d |= (Math.Abs(t0 - Corr.RefT) < 1.0e-9) ? 0 : 1;
+            d |= (Math.Abs(k1 - Corr.K1) < 1.0e-12) ? 0 : 1;
+            d |= (Math.Abs(k2 - Corr.K2) < 1.0e-12) ? 0 : 1;
+            return d;
+        }
+
+        private void CatchT0(int src, double t)
+        {
+            Corr.RefT = t;
+            Corr.Src = src;
+            Corr.Caught = true;
+            Corr.DirtyUi = true;
+            Corr.NeedRebuild = true;
+        }
+
+        private void TryBootT0()
+        {
+            double t;
+            switch ((Corr.Src == TempCorr.SrcBoot) && Hub.Proto.IsConnected ? 1 : 0)
+            {
+                case 1:
+                    try
+                    {
+                        t = Hub.Proto.ReadTemperature();
+                        CatchT0(TempCorr.SrcBoot, t);
+                        Hub.State.Monitor.LastTemperature = t;
+                        Log("基准温度已用开机温度 " + t.ToString("F2"));
+                    }
+                    catch
+                    {
+                        Corr.Caught = false;
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void GrabZeroT()
+        {
+            double t;
+            t = Hub.State.Monitor.LastTemperature;
+            try
+            {
+                t = Hub.Proto.ReadTemperature();
+                Hub.State.Monitor.LastTemperature = t;
+            }
+            catch
+            {
+            }
+            CatchT0(TempCorr.SrcZero, t);
+            Log("基准温度已用零点温度 " + t.ToString("F2") + "℃");
+        }
+
+        private void RebuildCorr()
+        {
+            t_MonitorBuf m;
+            int i;
+            int n;
+            lock (Hub.State.DataLock)
+            {
+                m = Hub.State.Monitor;
+                n = m.Concentration.Count;
+                if (m.Temperature.Count < n) { n = m.Temperature.Count; }
+                if (m.CorrectedConc.Count < n) { n = m.CorrectedConc.Count; }
+                for (i = 0; i < n; i++)
+                {
+                    m.CorrectedConc[i] = CorrAt(m.Concentration[i], m.Temperature[i]);
+                }
+            }
+        }
+
+        private void RescaleBuf(double ck, double tk)
+        {
+            t_MonitorBuf m;
+            int n;
+            int i;
+            int wipe;
+            wipe = 0;
+            lock (Hub.State.DataLock)
+            {
+                m = Hub.State.Monitor;
+                n = Min3(m.ConcRaw.Count, m.TempRaw.Count, m.Concentration.Count);
+                n = Min3(n, m.Temperature.Count, m.CorrectedConc.Count);
+                n = Min3(n, m.TimeStamps.Count, n);
+                switch ((n > 0) ? 1 : 0)
+                {
+                    case 1:
+                        for (i = 0; i < n; i++)
+                        {
+                            m.Concentration[i] = m.ConcRaw[i] * ck;
+                            m.Temperature[i] = m.TempRaw[i] * tk;
+                            m.CorrectedConc[i] = CorrAt(m.Concentration[i], m.Temperature[i]);
+                        }
+                        Hub.Filter.Flt_Replay(TakeFltPar(), m.Concentration, m.TimeStamps, n);
+                        m.ChartSyncedCount = 0;
+                        break;
+                    default:
+                        wipe = (m.Concentration.Count > 0) ? 1 : 0;
+                        switch (wipe)
+                        {
+                            case 1:
+                                m.Clear();
+                                Hub.State.Filter.Clear();
+                                break;
+                            default:
+                                break;
+                        }
+                        break;
+                }
+            }
+            switch (wipe)
+            {
+                case 1:
+                    switch (TrendLive != null ? 1 : 0)
+                    {
+                        case 1:
+                            TrendLive.Ch_Reset();
+                            break;
+                        default:
+                            break;
+                    }
+                    switch (FltLive != null ? 1 : 0)
+                    {
+                        case 1:
+                            FltLive.Ch_Reset();
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private static int Min3(int a, int b, int c)
+        {
+            int n;
+            n = a;
+            n = (b < n) ? b : n;
+            n = (c < n) ? c : n;
+            return n;
+        }
+
+        private void BtnCorrFit_Click(object sender, RoutedEventArgs e)
+        {
+            t_FitAns ans;
+            double[] c;
+            double[] t;
+            int n;
+            int i;
+            t_MonitorBuf m;
+            SyncMonOpt();
+            m = Hub.State.Monitor;
+            lock (Hub.State.DataLock)
+            {
+                n = m.Concentration.Count;
+                if (m.Temperature.Count < n) { n = m.Temperature.Count; }
+                c = new double[n];
+                t = new double[n];
+                for (i = 0; i < n; i++)
+                {
+                    c[i] = m.Concentration[i];
+                    t[i] = m.Temperature[i];
+                }
+            }
+            ans = TempCorr.Fit(Corr.Mode, Corr.RefT, c, t, n);
+            switch (ans.Ok)
+            {
+                case 1:
+                    TxtCoeff.Text = ans.K1.ToString("G5", CultureInfo.InvariantCulture);
+                    switch (Corr.Mode)
+                    {
+                        case TempCorr.ModeLin:
+                            break;
+                        default:
+                            TxtCoeff2.Text = ans.K2.ToString("G5", CultureInfo.InvariantCulture);
+                            break;
+                    }
+                    SaveModeK(Corr.Mode, ParseDouble(TxtCoeff.Text, ans.K1),
+                        ParseDouble(TxtCoeff2.Text, Corr.K2));
+                    ChkTempCorr.IsChecked = true;
+                    LblCorrFit.Text = ans.Msg;
+                    Log("温补拟合 " + ans.Msg);
+                    Corr.NeedRebuild = true;
+                    break;
+                default:
+                    LblCorrFit.Text = ans.Msg;
+                    Tip(ans.Msg);
+                    break;
+            }
+        }
+
+        #endregion
+
+        #region UI 刷新
+
+        private void UiTick(object sender, EventArgs e)
+        {
+            string tab;
+            t_MonitorBuf m;
+            if (!Ready)
+            {
+                return;
+            }
+            SyncMonOpt();
+            m = Hub.State.Monitor;
+            switch (Corr.NeedRebuild ? 1 : 0)
+            {
+                case 1:
+                    RebuildCorr();
+                    Corr.NeedRebuild = false;
+                    UiDirty = true;
+                    PaintCorrBox(m.PendingConc, m.PendingTemp);
+                    break;
+                default:
+                    break;
+            }
+            tab = CurTab();
+            switch ((UiDirty || m.HasPendingSample || Hub.Monitor.Mon_IsRunning) ? 1 : 0)
+            {
+                case 0:
+                    RefreshStatus();
+                    break;
+                default:
+                    UiDirty = false;
+                    PaintPending(m);
+                    switch (tab)
+                    {
+                        case "通信设置":
+                            break;
+                        case "数据趋势":
+                            RefreshTrend();
+                            SyncCustomBoxes();
+                            break;
+                        case "滤波分析":
+                            RefreshFlt();
+                            break;
+                        case "温差关系":
+                            RefreshRel();
+                            break;
+                        case "信号分析":
+                            RefreshSig();
+                            break;
+                        case "数据记录":
+                            RefreshGrid();
+                            break;
+                        case "多传感器":
+                            if (Multi != null) { Multi.Mv_Live(); }
+                            break;
+                        default:
+                            break;
+                    }
+                    RefreshStatus();
+                    break;
+            }
+        }
+
+        private void PaintPending(t_MonitorBuf m)
+        {
+            double conc;
+            double temp;
+            conc = m.PendingConc;
+            temp = m.PendingTemp;
+            switch (m.HasPendingSample || !double.IsNaN(conc) ? 1 : 0)
+            {
+                case 1:
+                    switch (double.IsNaN(conc) ? 1 : 0)
+                    {
+                        case 0:
+                            FillConcUi(conc, m.PendingConcRaw);
+                            PaintCorrBox(conc, temp);
+                            PaintFltBox();
+                            break;
+                        default:
+                            break;
+                    }
+                    switch (double.IsNaN(temp) ? 1 : 0)
+                    {
+                        case 0:
+                            FillTempUi(temp, m.PendingTempRaw);
+                            break;
+                        default:
+                            break;
+                    }
+                    m.HasPendingSample = false;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void FillConcUi(double c, short raw)
+        {
+            TxtConc.Text = c.ToString("F2");
+            TxtConc2.Text = TxtConc.Text;
+            TxtConcDec.Text = raw.ToString(CultureInfo.InvariantCulture);
+            TxtConcHex.Text = ((ushort)raw).ToString("X4");
+        }
+
+        private void FillTempUi(double t, short raw)
+        {
+            TxtTemp.Text = t.ToString("F2");
+            TxtTemp2.Text = TxtTemp.Text;
+            TxtTempDec.Text = raw.ToString(CultureInfo.InvariantCulture);
+            TxtTempHex.Text = ((ushort)raw).ToString("X4");
+        }
+
+        private void PaintCorrBox(double c, double t)
+        {
+            switch (Corr.En && !double.IsNaN(c) && !double.IsNaN(t) ? 1 : 0)
+            {
+                case 1:
+                    TxtCorr2.Text = CorrAt(c, t).ToString("F2");
+                    break;
+                default:
+                    TxtCorr2.Text = "—";
+                    break;
+            }
+        }
+
+        private void PaintFltBox()
+        {
+            double v;
+            v = PickFltLast();
+            TxtFlt2.Text = double.IsNaN(v) ? "—" : v.ToString("F2");
+        }
+
+        private double PickFltLast()
+        {
+            t_FilterBuf f;
+            double v;
+            f = Hub.State.Filter;
+            v = EnStd ? LastOf(f.Std718) : double.NaN;
+            v = (double.IsNaN(v) && EnMed) ? LastOf(f.MedianExp) : v;
+            v = (double.IsNaN(v) && EnKal) ? LastOf(f.Kalman) : v;
+            v = (double.IsNaN(v) && EnMk) ? LastOf(f.MedianKalman) : v;
+            return v;
+        }
+
+        private double PickFltAt(int i)
+        {
+            t_FilterBuf f;
+            double v;
+            f = Hub.State.Filter;
+            v = AtOf(f.Std718, i, EnStd);
+            v = double.IsNaN(v) ? AtOf(f.MedianExp, i, EnMed) : v;
+            v = double.IsNaN(v) ? AtOf(f.Kalman, i, EnKal) : v;
+            v = double.IsNaN(v) ? AtOf(f.MedianKalman, i, EnMk) : v;
+            return v;
+        }
+
+        private static double AtOf(RingBuffer<double> xs, int i, bool on)
+        {
+            double v;
+            v = double.NaN;
+            switch (on && (xs != null) && (i >= 0) && (i < xs.Count) ? 1 : 0)
+            {
+                case 1:
+                    v = xs[i];
+                    break;
+                default:
+                    break;
+            }
+            return v;
+        }
+
+        private static double LastOf(RingBuffer<double> xs)
+        {
+            double v;
+            v = double.NaN;
+            switch ((xs != null) && (xs.Count > 0) ? 1 : 0)
+            {
+                case 1:
+                    v = xs[xs.Count - 1];
+                    break;
+                default:
+                    break;
+            }
+            return v;
+        }
+
+        /* 趋势图按图表设置的点数画尾部。 */
+        private void RefreshTrend()
+        {
+            t_MonitorBuf m = Hub.State.Monitor;
+            lock (Hub.State.DataLock)
+            {
+                if ((TrendLive != null) && (m.TimeStamps.Count >= 2))
+                {
+                    TrendLive.Ch_Put("c", "浓度", m.TimeStamps, m.Concentration, 0);
+                    switch (Corr.En ? 1 : 0)
+                    {
+                        case 1:
+                            TrendLive.Ch_Put("k", "修正", m.TimeStamps, m.CorrectedConc, 0);
+                            break;
+                        default:
+                            TrendLive.Ch_Show("k", false);
+                            break;
+                    }
+                    switch (ChkShowTemp.IsChecked == true ? 1 : 0)
+                    {
+                        case 1:
+                            TrendLive.Ch_Put("t", "温度", m.TimeStamps, m.Temperature, 1);
+                            break;
+                        default:
+                            TrendLive.Ch_Show("t", false);
+                            break;
+                    }
+                    AddCustom();
+                    AddFltOnTrend();
+                }
+            }
+            if (TrendLive != null)
+            {
+                TrendLive.Ch_Refresh();
+            }
+        }
+
+        private void RefreshFlt()
+        {
+            t_FilterBuf f = Hub.State.Filter;
+            lock (Hub.State.DataLock)
+            {
+                switch ((FltLive != null) && (f.TimeStamps.Count >= 2) ? 1 : 0)
+                {
+                    case 1:
+                        FltLive.Ch_Put("raw", "原始", f.TimeStamps, f.Raw);
+                        PutFltLine(FltLive, "med", "中值+一阶", EnMed, f.TimeStamps, f.MedianExp);
+                        PutFltLine(FltLive, "kal", "卡尔曼", EnKal, f.TimeStamps, f.Kalman);
+                        PutFltLine(FltLive, "mk", "中值+卡尔曼", EnMk, f.TimeStamps, f.MedianKalman);
+                        PutFltLine(FltLive, "std", "718标准", EnStd, f.TimeStamps, f.Std718);
+                        break;
+                    default:
+                        break;
+                }
+            }
+            if (FltLive != null)
+            {
+                FltLive.Ch_Refresh();
+            }
+        }
+
+        private void RelKind_Changed(object sender, RoutedEventArgs e)
+        {
+            switch (Ready ? 1 : 0)
+            {
+                case 1:
+                    UiDirty = true;
+                    RefreshRel();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void RefreshRel()
+        {
+            t_RelPack p;
+            t_MonitorBuf m;
+            double[] c;
+            double[] t;
+            double[] k;
+            int n;
+            int cap;
+            int onRaw;
+            int onCorr;
+            int onMod;
+            switch (RelLive == null ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    cap = RelLive.Cap;
+                    c = new double[cap];
+                    t = new double[cap];
+                    k = new double[cap];
+                    lock (Hub.State.DataLock)
+                    {
+                        m = Hub.State.Monitor;
+                        n = CopyTail(m.Concentration, c, cap);
+                        n = Min3(n, CopyTail(m.Temperature, t, cap), CopyTail(m.CorrectedConc, k, cap));
+                    }
+                    p = TempCorr.RelPack(ClampIdx(CmbRelKind.SelectedIndex, 2),
+                        Corr.RefT, Corr.Mode, Corr.K1, Corr.K2, c, t, k, n);
+                    onRaw = (ChkRelRaw.IsChecked == true) ? 1 : 0;
+                    onCorr = (ChkRelCorr.IsChecked == true) ? 1 : 0;
+                    onMod = (ChkRelMod.IsChecked == true) ? 1 : 0;
+                    PutRel("dt", "原始 ΔC", p.Dt, p.Dc, p.N, onRaw);
+                    PutRel("dk", "修正 ΔC", p.Dt, p.Dk, p.N, onCorr);
+                    PutRel("mdl", "温补模型", p.Mx, p.My, p.Mn, onMod);
+                    LblRel.Text = p.Msg;
+                    RelLive.Ch_Flush();
+                    break;
+            }
+        }
+
+        private void SigOpt_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            SigOpt_Changed(sender, (RoutedEventArgs)e);
+        }
+
+        private void SigOpt_Changed(object sender, RoutedEventArgs e)
+        {
+            switch (Ready ? 1 : 0)
+            {
+                case 1:
+                    UiDirty = true;
+                    SigForce = true;
+                    RefreshSig();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void BtnSigGo_Click(object sender, RoutedEventArgs e)
+        {
+            SigForce = true;
+            RefreshSig();
+        }
+
+        private void BtnSigCsv_Click(object sender, RoutedEventArgs e)
+        {
+            SaveFileDialog dlg;
+            StringBuilder sb;
+            int i;
+            t_SigPack p;
+            dlg = new SaveFileDialog { Filter = "CSV|*.csv", FileName = "sig.csv" };
+            p = LastSig ?? new t_SigPack();
+            switch (dlg.ShowDialog() == true ? 1 : 0)
+            {
+                case 1:
+                    sb = new StringBuilder();
+                    sb.AppendLine("# " + SigAnal.Sig_Line(p));
+                    sb.AppendLine("t,src,low,hi");
+                    for (i = 0; i < p.Used; i++)
+                    {
+                        sb.AppendLine(p.Ts[i].ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture)
+                            + "," + p.Y[i].ToString("G7", CultureInfo.InvariantCulture)
+                            + "," + p.Low[i].ToString("G7", CultureInfo.InvariantCulture)
+                            + "," + p.Hi[i].ToString("G7", CultureInfo.InvariantCulture));
+                    }
+                    sb.AppendLine("Hz,Amp");
+                    for (i = 0; i < p.Fn; i++)
+                    {
+                        sb.AppendLine(p.Hz[i].ToString("G7", CultureInfo.InvariantCulture)
+                            + "," + p.Amp[i].ToString("G7", CultureInfo.InvariantCulture));
+                    }
+                    File.WriteAllText(dlg.FileName, sb.ToString(), Encoding.UTF8);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void RefreshSig()
+        {
+            t_SigPack p;
+            t_SigIn x;
+            int hold;
+            DateTime now;
+            hold = ((ChkSigHold.IsChecked == true) && !SigForce) ? 1 : 0;
+            now = DateTime.Now;
+            switch (((hold == 1) || ((SigForce == false) && (now < NextSig))) ? 1 : 0)
+            {
+                case 1:
+                    SigForce = false;
+                    break;
+                default:
+                    SigForce = false;
+                    NextSig = now.AddMilliseconds(1000);
+                    switch ((SigTime == null) || (SigFft == null) ? 1 : 0)
+                    {
+                        case 1:
+                            break;
+                        default:
+                            x = TakeSig();
+                            p = SigAnal.Sig_Pack(x);
+                            LastSig = p;
+                            PutSigTxt(p);
+                            PaintSig(p);
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        private t_SigIn TakeSig()
+        {
+            t_SigIn x;
+            t_MonitorBuf m;
+            t_FilterBuf f;
+            int cap;
+            int n;
+            int src;
+            ComboBoxItem it;
+            x = new t_SigIn();
+            cap = 512;
+            x.Y = new double[cap];
+            x.T = new DateTime[cap];
+            x.NomHz = 1000.0 / Math.Max(50, ParseInt(TxtInterval.Text, 500));
+            it = CmbSigWin.SelectedItem as ComboBoxItem;
+            x.Win = ParseInt((it != null) ? (it.Content as string) : "256", 256);
+            src = CmbSigSrc.SelectedIndex;
+            switch ((src == 2) && !(EnMed || EnKal || EnMk || EnStd) ? 1 : 0)
+            {
+                case 1:
+                    src = 0;
+                    x.Note = "未开上位机滤波，残差无效，已改用原始浓度。";
+                    break;
+                default:
+                    break;
+            }
+            lock (Hub.State.DataLock)
+            {
+                m = Hub.State.Monitor;
+                f = Hub.State.Filter;
+                n = FillSigY(src, m, f, x.Y, cap);
+                n = Min2(n, CopyTailT((src == 2) ? f.TimeStamps : m.TimeStamps, x.T, cap));
+            }
+            x.N = n;
+            return x;
+        }
+
+        private int FillSigY(int src, t_MonitorBuf m, t_FilterBuf f, double[] dst, int cap)
+        {
+            int n;
+            int i;
+            double[] tmp;
+            n = 0;
+            switch (src)
+            {
+                case 1:
+                    n = CopyTail(m.CorrectedConc, dst, cap);
+                    break;
+                case 2:
+                    tmp = new double[cap];
+                    n = CopyTail(f.Raw, dst, cap);
+                    n = Min2(n, CopyTail(PickFlt(f), tmp, cap));
+                    for (i = 0; i < n; i++)
+                    {
+                        dst[i] = dst[i] - tmp[i];
+                    }
+                    break;
+                default:
+                    n = CopyTail(m.Concentration, dst, cap);
+                    break;
+            }
+            return n;
+        }
+
+        private RingBuffer<double> PickFlt(t_FilterBuf f)
+        {
+            RingBuffer<double> r;
+            int k;
+            k = 0;
+            k = EnStd ? 4 : k;
+            k = EnMk ? 3 : k;
+            k = EnKal ? 2 : k;
+            k = EnMed ? 1 : k;
+            r = f.Raw;
+            switch (k)
+            {
+                case 1:
+                    r = f.MedianExp;
+                    break;
+                case 2:
+                    r = f.Kalman;
+                    break;
+                case 3:
+                    r = f.MedianKalman;
+                    break;
+                case 4:
+                    r = f.Std718;
+                    break;
+                default:
+                    break;
+            }
+            return r;
+        }
+
+        private void PutSigTxt(t_SigPack p)
+        {
+            t_SigTxt t;
+            t = SigAnal.Sig_Text(p);
+            LblSigAcq.Text = t.Acq;
+            LblSigBand.Text = t.Band;
+            LblSigJudge.Text = t.Judge;
+        }
+
+        private void PaintSig(t_SigPack p)
+        {
+            int onLow;
+            int onHi;
+            int g;
+            int i;
+            double[] hs;
+            string hname;
+            onLow = (ChkSigLow.IsChecked == true) ? 1 : 0;
+            onHi = (ChkSigHi.IsChecked == true) ? 1 : 0;
+            switch ((p != null) && (p.Ok == 1) && (p.Used >= 2) ? 1 : 0)
+            {
+                case 1:
+                    SigTime.Ch_PutArr("src", "源", p.Ts, p.Y, p.Used, 0);
+                    switch (onLow)
+                    {
+                        case 1:
+                            SigTime.Ch_PutArr("low", "低频", p.Ts, p.Low, p.Used, 0);
+                            break;
+                        default:
+                            SigTime.Ch_Show("low", false);
+                            break;
+                    }
+                    switch (onHi)
+                    {
+                        case 1:
+                            g = HiGain(p);
+                            hs = new double[p.Used];
+                            for (i = 0; i < p.Used; i++)
+                            {
+                                hs[i] = p.Hi[i] * g;
+                            }
+                            hname = (g > 1) ? ("高频残差 ×" + g) : "高频残差";
+                            SigTime.Ch_PutArr("hi", hname, p.Ts, hs, p.Used, 1);
+                            break;
+                        default:
+                            SigTime.Ch_Show("hi", false);
+                            break;
+                    }
+                    SigFft.Ch_PutXy("fft", "频谱", p.Hz, p.Amp, p.Fn);
+                    SigFft.Ch_VLine("lo", Math.Min(SigAnal.LoHz, p.Nyq), "#E67E22", "低 0.05Hz≈20s");
+                    SigFft.Ch_VLine("mid", Math.Min(SigAnal.MidHz, p.Nyq), "#8E24AA", "中 0.3Hz≈3s");
+                    SigTime.Ch_Flush();
+                    SigFft.Ch_Flush();
+                    break;
+                default:
+                    PutSigTxt(p);
+                    break;
+            }
+        }
+
+        private static int HiGain(t_SigPack p)
+        {
+            int i;
+            double hmax;
+            double g;
+            int r;
+            hmax = 0;
+            r = 1;
+            switch ((p != null) && (p.Hi != null) ? 1 : 0)
+            {
+                case 1:
+                    for (i = 0; i < p.Hi.Length; i++)
+                    {
+                        hmax = (Math.Abs(p.Hi[i]) > hmax) ? Math.Abs(p.Hi[i]) : hmax;
+                    }
+                    switch ((p.P2p > 1.0e-6) && (hmax > 1.0e-9) ? 1 : 0)
+                    {
+                        case 1:
+                            g = p.P2p / hmax;
+                            r = (g >= 20) ? 20 : ((g >= 8) ? 10 : 1);
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                default:
+                    break;
+            }
+            return r;
+        }
+
+        private static int Min2(int a, int b)
+        {
+            return (a < b) ? a : b;
+        }
+
+        private static int CopyTailT(RingBuffer<DateTime> src, DateTime[] dst, int take)
+        {
+            int i;
+            int n;
+            int start;
+            n = 0;
+            switch ((src != null) && (dst != null) ? 1 : 0)
+            {
+                case 1:
+                    n = src.Count;
+                    n = (n > take) ? take : n;
+                    n = (n > dst.Length) ? dst.Length : n;
+                    start = src.Count - n;
+                    for (i = 0; i < n; i++)
+                    {
+                        dst[i] = src[start + i];
+                    }
+                    break;
+                default:
+                    break;
+            }
+            return n;
+        }
+
+        private void PutRel(string id, string name, double[] xs, double[] ys, int n, int on)
+        {
+            switch ((RelLive != null) && (on == 1) && (n >= 2) ? 1 : 0)
+            {
+                case 1:
+                    RelLive.Ch_PutXy(id, name, xs, ys, n);
+                    break;
+                default:
+                    switch (RelLive != null ? 1 : 0)
+                    {
+                        case 1:
+                            RelLive.Ch_Show(id, false);
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        private static int CopyTail(RingBuffer<double> src, double[] dst, int take)
+        {
+            int i;
+            int n;
+            int start;
+            n = 0;
+            switch ((src != null) && (dst != null) ? 1 : 0)
+            {
+                case 1:
+                    n = src.Count;
+                    n = (n > take) ? take : n;
+                    n = (n > dst.Length) ? dst.Length : n;
+                    start = src.Count - n;
+                    for (i = 0; i < n; i++)
+                    {
+                        dst[i] = src[start + i];
+                    }
+                    break;
+                default:
+                    break;
+            }
+            return n;
+        }
+
+        private void AddFltOnTrend()
+        {
+            t_FilterBuf f;
+            f = Hub.State.Filter;
+            PutFltLine(TrendLive, "med", "中值+一阶", EnMed, f.TimeStamps, f.MedianExp);
+            PutFltLine(TrendLive, "kal", "卡尔曼", EnKal, f.TimeStamps, f.Kalman);
+            PutFltLine(TrendLive, "mk", "中值+卡尔曼", EnMk, f.TimeStamps, f.MedianKalman);
+            PutFltLine(TrendLive, "std", "718标准", EnStd, f.TimeStamps, f.Std718);
+        }
+
+        private static void PutFltLine(ChartLive live, string id, string name, bool on,
+            RingBuffer<DateTime> ts, RingBuffer<double> ys)
+        {
+            switch ((live != null) && on && (ts != null) && (ys != null) && (ys.Count >= 2) ? 1 : 0)
+            {
+                case 1:
+                    live.Ch_Put(id, name, ts, ys, 0);
+                    break;
+                default:
+                    if (live != null) { live.Ch_Show(id, false); }
+                    break;
+            }
+        }
+
+        private void AddCustom()
+        {
+            CheckBox[] chks = { ChkC1, ChkC2, ChkC3, ChkC4 };
+            CustomRegChannel ch;
+            string id;
+            int i;
+            for (i = 0; i < 4; i++)
+            {
+                ch = Hub.State.CustomChannels[i];
+                id = "u" + i;
+                switch ((ch != null) && (chks[i].IsChecked == true) && (ch.Data.Count >= 2) ? 1 : 0)
+                {
+                    case 1:
+                        TrendLive.Ch_Put(id, "自定义" + (i + 1), ch.TimeStamps, ch.Data, 0);
+                        break;
+                    default:
+                        TrendLive.Ch_Show(id, false);
+                        break;
+                }
+            }
+        }
+
+        private void RefreshGrid()
+        {
+            t_MonitorBuf m = Hub.State.Monitor;
+            List<t_RecRow> rows = new List<t_RecRow>();
+            int from = Math.Max(0, m.TimeStamps.Count - 400);
+            int i;
+            for (i = from; i < m.TimeStamps.Count; i++)
+            {
+                rows.Add(new t_RecRow
+                {
+                    Time = m.TimeStamps[i].ToString("HH:mm:ss.fff"),
+                    Conc = m.Concentration[i].ToString("0.00"),
+                    Temp = m.Temperature[i].ToString("0.00"),
+                    Corr = m.CorrectedConc[i].ToString("0.00")
+                });
+            }
+            GridRec.ItemsSource = rows;
+        }
+
+        private void SyncCustomBoxes()
+        {
+            TextBox[] addr = { TxtA1, TxtA2, TxtA3, TxtA4 };
+            TextBox[] val = { TxtB1, TxtB2, TxtB3, TxtB4 };
+            CheckBox[] show = { ChkC1, ChkC2, ChkC3, ChkC4 };
+            int i;
+            for (i = 0; i < 4; i++)
+            {
+                CustomRegChannel ch = Hub.State.CustomChannels[i];
+                ch.AddressText = addr[i].Text;
+                ushort u;
+                ch.HasCachedAddr = ushort.TryParse(ch.AddressText, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out u);
+                ch.CachedAddr = u;
+                ch.ShowCurve = show[i].IsChecked == true;
+                ch.IsEnabled = ch.HasCachedAddr && ch.ShowCurve;
+                if (!double.IsNaN(ch.LatestValue))
+                {
+                    val[i].Text = ch.LatestValue.ToString("0.00");
+                }
+            }
+        }
+
+        private void RefreshStatus()
+        {
+            string mode = "空闲";
+            if ((Host != null) && Host.Host_IsConnected) { mode = "718设备"; }
+            else if (ChkMultiMode.IsChecked == true) { mode = "多传感器"; }
+            else if (Hub.Proto.IsConnected) { mode = "单传感器"; }
+            string extra = Hub.State.Run.IsMonitoring ? "  |  监控中" : "";
+            string rec = LinkWatch.Lw_Text(Hub.SingleWatch);
+            if (!string.IsNullOrEmpty(rec) && (Hub.SingleWatch.Phase != t_LinkPhase.Idle) && (Hub.SingleWatch.Phase != t_LinkPhase.Ok))
+            {
+                extra += "  |  " + rec;
+            }
+            if ((Host != null) && Host.Host_IsWantLink && !Host.Host_IsConnected)
+            {
+                extra += "  |  718" + Host.Host_LinkText;
+            }
+            extra += "  |  告警" + Hub.Alarms.Alm_Count;
+            extra += "  |  记录S" + Hub.Sess.Log_SampCount + "/O" + Hub.Sess.Log_OpCount;
+            extra += "  |  模式" + ModeName(WorkMode);
+            LblStatus.Text = mode + "  |  " + Hub.Ports.Describe() + extra;
+            PaintFlag();
+            PaintDual();
+        }
+
+        private void PaintFlag()
+        {
+            t_ProbeLive p;
+            string s;
+            p = Hub.State.Probe;
+            s = "";
+            switch ((p != null) && (p.At != DateTime.MinValue) ? 1 : 0)
+            {
+                case 1:
+                    s = "FLAGS 0x" + p.Flag.ToString("X4") + "  " + p.Text;
+                    break;
+                default:
+                    break;
+            }
+            LblFlag.Text = s;
+        }
+
+        private void PaintDual()
+        {
+            int host;
+            int dev;
+            string s;
+            host = (EnMed || EnKal || EnMk || EnStd) ? 1 : 0;
+            dev = Hub.State.Probe.FiltMode;
+            s = ((host == 1) && (dev == 1)) ? "注意：探头 0x0065=滤波 且上位机滤波已开，会滤两遍" : "";
+            LblDual.Text = s;
+            LblDualFlt.Text = s;
+        }
+
+        private void Tip(string msg)
+        {
+            if (LblTip != null)
+            {
+                LblTip.Text = msg ?? "";
+            }
+            if (!string.IsNullOrEmpty(msg))
+            {
+                Log(msg);
+            }
+        }
+
+        private static string ModeName(int m)
+        {
+            string s;
+            switch (m)
+            {
+                case 1:
+                    s = "单机";
+                    break;
+                case 2:
+                    s = "多机";
+                    break;
+                case 3:
+                    s = "718";
+                    break;
+                default:
+                    s = "未选";
+                    break;
+            }
+            return s;
+        }
+
+        private void ApplyMode(int mode, bool save)
+        {
+            int i;
+            int found;
+            TabItem tab;
+
+            WorkMode = mode;
+            Hub.Cfg.WorkMode = mode;
+            Hub.State.IsMultiMode = (mode == 2);
+            switch (mode)
+            {
+                case 2:
+                    EnsureMulti();
+                    Mode_LeaveSingle();
+                    break;
+                case 3:
+                    EnsureHost();
+                    break;
+                default:
+                    break;
+            }
+            ModeMask.Visibility = (mode == 0) ? Visibility.Visible : Visibility.Collapsed;
+            switch (mode)
+            {
+                case 0:
+                    ModeMask.IsHitTestVisible = true;
+                    Panel.SetZIndex(ModeMask, 100);
+                    break;
+                default:
+                    ModeMask.IsHitTestVisible = false;
+                    break;
+            }
+            SetTab(TabComm, (mode == 1) || (mode == 0));
+            SetTab(TabTrend, mode == 1);
+            SetTab(TabRec, mode == 1);
+            SetTab(TabDbg, mode == 1);
+            SetTab(TabFlt, mode == 1);
+            SetTab(TabRel, mode == 1);
+            SetTab(TabSig, mode == 1);
+            SetTab(TabMulti, mode == 2);
+            SetTab(TabHost, mode == 3);
+            SetTab(TabHostChart, mode == 3);
+            SetTab(TabPipe, mode == 3);
+            SetTab(TabLog, mode != 0);
+            SetTab(TabAi, mode != 0);
+            found = -1;
+            for (i = 0; i < Tabs.Items.Count; i++)
+            {
+                tab = Tabs.Items[i] as TabItem;
+                switch ((found < 0) && (tab != null) && (tab.Visibility == Visibility.Visible) ? 1 : 0)
+                {
+                    case 1:
+                        found = i;
+                        break;
+                    default:
+                        break;
+                }
+            }
+            switch (found >= 0 ? 1 : 0)
+            {
+                case 1:
+                    Tabs.SelectedIndex = found;
+                    break;
+                default:
+                    break;
+            }
+            switch (save ? 1 : 0)
+            {
+                case 1:
+                    SaveAppCfg();
+                    break;
+                default:
+                    break;
+            }
+            RefreshStatus();
+        }
+
+        private void Mode_LeaveSingle()
+        {
+            WantSingle = false;
+            switch (Hub.Monitor != null ? 1 : 0)
+            {
+                case 1:
+                    Hub.Monitor.Mon_Stop();
+                    break;
+                default:
+                    break;
+            }
+            switch ((Hub.Proto != null) && Hub.Proto.IsConnected ? 1 : 0)
+            {
+                case 1:
+                    Hub.Proto.Disconnect();
+                    Hub.Ports.ReleaseOwner(t_PortOwner.Single);
+                    SetConnUi(false);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private static void SetTab(TabItem tab, bool on)
+        {
+            if (tab != null)
+            {
+                tab.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
+        private void EnsureHost()
+        {
+            switch (Host != null ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    try
+                    {
+                        Host = new Host718View(Log, Hub.Ports, Hub.Store, Hub.Alarms, Hub.Sess);
+                        HostChart = new Host718ChartView();
+                        Host.Host_BindChart(HostChart);
+                        TabHost.Content = Host;
+                        TabHostChart.Content = HostChart;
+                        switch (Pipe != null ? 1 : 0)
+                        {
+                            case 1:
+                                Pipe.AnalyzeWanted += on => Host.Host_PipeAn(on);
+                                Host.PipeReady += snap => Dispatcher.BeginInvoke(new Action(() => Pipe.Pv_Apply(snap)));
+                                Host.PipeHint += t => Dispatcher.BeginInvoke(new Action(() => Pipe.Pv_Hint(t)));
+                                break;
+                            default:
+                                break;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Tip("718页打开失败: " + ex.Message);
+                    }
+                    break;
+            }
+        }
+
+        private void EnsureMulti()
+        {
+            switch (Multi != null ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    try
+                    {
+                        Multi = new MultiView(Hub.State, Hub.Sensors);
+                        TabMulti.Content = Multi;
+                        Multi.WantRefresh += () => Multi.Mv_Refresh();
+                        Multi.Mv_Refresh();
+                    }
+                    catch (Exception ex)
+                    {
+                        Tip("多传感器页打开失败: " + ex.Message);
+                    }
+                    break;
+            }
+        }
+
+        private void BtnModePick_Click(object sender, RoutedEventArgs e) { ApplyMode(0, true); }
+        private void BtnModeSingle_Click(object sender, RoutedEventArgs e) { ApplyMode(1, true); }
+        private void BtnModeMulti_Click(object sender, RoutedEventArgs e) { ApplyMode(2, true); }
+        private void BtnModeHost_Click(object sender, RoutedEventArgs e) { ApplyMode(3, true); }
+
+        #endregion
+
+        #region 探头寄存器 / 调试 / 日志
+
+        private bool NeedLink()
+        {
+            bool ok;
+            ok = Hub.Proto.IsConnected;
+            switch (ok ? 1 : 0)
+            {
+                case 0:
+                    MessageBox.Show("请先连接");
+                    break;
+                default:
+                    break;
+            }
+            return ok;
+        }
+
+        private async void BtnRegRead_Click(object sender, RoutedEventArgs e)
+        {
+            await ReadRegsAsync();
+        }
+
+        private async void BtnRegWrite_Click(object sender, RoutedEventArgs e)
+        {
+            t_RegW[] rows;
+            int i;
+            int ok;
+            ushort adr;
+            switch (NeedLink() ? 1 : 0)
+            {
+                case 1:
+                    rows = RegWriteList();
+                    for (i = 0; i < rows.Length; i++)
+                    {
+                        ok = PutReg(rows[i]);
+                        switch ((ok == 1) && (rows[i].Addr == ModbusRegisterMap.AdrAddr) ? 1 : 0)
+                        {
+                            case 1:
+                                adr = rows[i].Val;
+                                Hub.Proto.SetSlaveId(adr);
+                                TxtSlave.Text = adr.ToString(CultureInfo.InvariantCulture);
+                                break;
+                            default:
+                                break;
+                        }
+                    }
+                    Hub.Hub_RecOp("写寄存器", "可写项", CurTab());
+                    await ReadRegsAsync();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private async Task ReadRegsAsync()
+        {
+            t_RegSnap snap;
+            switch (NeedLink() ? 1 : 0)
+            {
+                case 1:
+                    BtnRegAll.IsEnabled = false;
+                    Tip("正在读取寄存器…");
+                    try
+                    {
+                        snap = await Task.Run(() => GrabRegs());
+                        ApplySnap(snap);
+                        Log("探头寄存器已读取");
+                        Hub.Hub_RecOp("读寄存器", "全部", CurTab());
+                    }
+                    catch (Exception ex)
+                    {
+                        Tip("读寄存器失败: " + ex.Message);
+                    }
+                    BtnRegAll.IsEnabled = true;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private t_RegSnap GrabRegs()
+        {
+            t_RegSnap s;
+            t_RegBox[] rows;
+            int i;
+            int raw;
+            ushort ym;
+            ushort day;
+            ushort hi;
+            ushort lo;
+            s = new t_RegSnap();
+            rows = RegReadList();
+            s.Text = new string[rows.Length];
+            for (i = 0; i < rows.Length; i++)
+            {
+                s.Text[i] = "失败";
+                try
+                {
+                    raw = Hub.Proto.ReadHoldingRegister(rows[i].Addr);
+                    s.Text[i] = FmtReg(raw, rows[i].Kind);
+                }
+                catch (Exception ex)
+                {
+                    Log("读 0x" + rows[i].Addr.ToString("X4") + " " + ex.Message);
+                }
+            }
+            s.FlagHint = ProbeReg.Pr_Flag(ParseHexU16(s.Text[0]));
+            ym = ReadU16(ModbusRegisterMap.SnYmAddr);
+            day = ReadU16(ModbusRegisterMap.SnDayAddr);
+            hi = ReadU16(ModbusRegisterMap.SnHiAddr);
+            lo = ReadU16(ModbusRegisterMap.SnLoAddr);
+            s.Sn = ProbeReg.Pr_Sn(ym, day, hi, lo);
+            s.Ver = ReadU16(ModbusRegisterMap.VerAddr).ToString(CultureInfo.InvariantCulture)
+                + "." + ReadU16(ModbusRegisterMap.Ver2Addr).ToString(CultureInfo.InvariantCulture);
+            s.Filt = ProbeReg.Pr_FiltMode(ReadU16(ModbusRegisterMap.ConcFiltAddr));
+            return s;
+        }
+
+        private void ApplySnap(t_RegSnap s)
+        {
+            t_RegBox[] rows;
+            int i;
+            int n;
+            rows = RegReadList();
+            n = (s.Text == null) ? 0 : s.Text.Length;
+            n = (n > rows.Length) ? rows.Length : n;
+            for (i = 0; i < n; i++)
+            {
+                rows[i].Box.Text = s.Text[i];
+            }
+            LblRegFlag.Text = s.FlagHint;
+            TxtRegSn.Text = s.Sn;
+            TxtRegVer.Text = s.Ver;
+            CmbRegFilt.SelectedIndex = s.Filt;
+            Hub.State.Probe.FiltMode = s.Filt;
+            Hub.State.Probe.Text = s.FlagHint;
+            Hub.State.Probe.At = DateTime.Now;
+            Hub.State.Probe.Flag = ParseHexU16(((s.Text != null) && (s.Text.Length > 0)) ? s.Text[0] : "0");
+            PaintFlag();
+            PaintDual();
+        }
+
+        private t_RegBox[] RegReadList()
+        {
+            return new t_RegBox[]
+            {
+                new t_RegBox { Addr = ModbusRegisterMap.FlagAddr, Box = TxtRegFlag, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.ConcAddr, Box = TxtRegConc, Kind = 1 },
+                new t_RegBox { Addr = ModbusRegisterMap.TempAddr, Box = TxtRegTemp, Kind = 1 },
+                new t_RegBox { Addr = ModbusRegisterMap.UnitAddr, Box = TxtRegUnit, Kind = 0 },
+                new t_RegBox { Addr = ModbusRegisterMap.AdrAddr, Box = TxtRegAdr, Kind = 0 },
+                new t_RegBox { Addr = ModbusRegisterMap.PwmAddr, Box = TxtRegPwm, Kind = 0 },
+                new t_RegBox { Addr = ModbusRegisterMap.LockinAddr, Box = TxtLockin, Kind = 0 },
+                new t_RegBox { Addr = ModbusRegisterMap.ZeroAddr, Box = TxtRegZero, Kind = 0 },
+                new t_RegBox { Addr = ModbusRegisterMap.FullAddr, Box = TxtRegSpan, Kind = 0 },
+                new t_RegBox { Addr = ModbusRegisterMap.FacZeroAddr, Box = TxtFacZero, Kind = 0 },
+                new t_RegBox { Addr = ModbusRegisterMap.FacSpanAddr, Box = TxtFacSpan, Kind = 0 },
+                new t_RegBox { Addr = ModbusRegisterMap.PtcAddr, Box = TxtRegPtc, Kind = 0 },
+                new t_RegBox { Addr = ModbusRegisterMap.KtyR25Addr, Box = TxtKtyR, Kind = 0 },
+                new t_RegBox { Addr = ModbusRegisterMap.KtyAAddr, Box = TxtKtyA, Kind = 1 },
+                new t_RegBox { Addr = ModbusRegisterMap.KtyBhAddr, Box = TxtKtyBh, Kind = 1 },
+                new t_RegBox { Addr = ModbusRegisterMap.KtyBlAddr, Box = TxtKtyBl, Kind = 0 }
+            };
+        }
+
+        private t_RegW[] RegWriteList()
+        {
+            int mode;
+            List<t_RegW> xs;
+            mode = CmbRegFilt.SelectedIndex;
+            mode = (mode < 0) ? 0 : mode;
+            mode = (mode > 1) ? 1 : mode;
+            xs = new List<t_RegW>();
+            xs.Add(new t_RegW { Addr = ModbusRegisterMap.ConcFiltAddr, Val = (ushort)mode, Name = "输出模式" });
+            AddIfFill(xs, TxtLockin, ModbusRegisterMap.LockinAddr,
+                ProbeReg.Pr_ClampLock(ParseInt(TxtLockin.Text, 3)), "锁相周期");
+            xs.Add(new t_RegW { Addr = ModbusRegisterMap.AdrAddr, Val = ProbeReg.Pr_ClampAdr(ParseInt(TxtRegAdr.Text, 248)), Name = "从站" });
+            AddIfFill(xs, TxtRegPwm, ModbusRegisterMap.PwmAddr, ProbeReg.Pr_ClampPwm(ParseInt(TxtRegPwm.Text, 50)), "PWM");
+            AddIfFill(xs, TxtRegSpan, ModbusRegisterMap.FullAddr, ToU16(ParseInt(TxtRegSpan.Text, 10000)), "满度");
+            AddIfFill(xs, TxtKtyR, ModbusRegisterMap.KtyR25Addr, ToU16(ParseInt(TxtKtyR.Text, 10000)), "KTY R25");
+            AddIfFill(xs, TxtKtyA, ModbusRegisterMap.KtyAAddr, ToI16(ParseInt(TxtKtyA.Text, 2800)), "KTY α");
+            AddIfFill(xs, TxtKtyBh, ModbusRegisterMap.KtyBhAddr, ToI16(ParseInt(TxtKtyBh.Text, 0)), "KTY βH");
+            AddIfFill(xs, TxtKtyBl, ModbusRegisterMap.KtyBlAddr, ToU16(ParseInt(TxtKtyBl.Text, 0)), "KTY βL");
+            return xs.ToArray();
+        }
+
+        private static void AddIfFill(List<t_RegW> xs, TextBox box, ushort addr, ushort val, string name)
+        {
+            switch ((box != null) && !string.IsNullOrWhiteSpace(box.Text) && (box.Text != "失败") ? 1 : 0)
+            {
+                case 1:
+                    xs.Add(new t_RegW { Addr = addr, Val = val, Name = name });
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private string ReadFiltMode()
+        {
+            string r;
+            int raw;
+            r = "未连接";
+            switch (Hub.Proto.IsConnected ? 1 : 0)
+            {
+                case 1:
+                    raw = ReadU16(ModbusRegisterMap.ConcFiltAddr);
+                    CmbRegFilt.SelectedIndex = ProbeReg.Pr_FiltMode(raw);
+                    r = "探头输出=" + ((raw != 0) ? "滤波" : "原始");
+                    break;
+                default:
+                    break;
+            }
+            return r;
+        }
+
+        private string WriteFiltMode(int mode)
+        {
+            string r;
+            int m;
+            m = ProbeReg.Pr_FiltMode(mode);
+            r = "未连接";
+            switch (Hub.Proto.IsConnected ? 1 : 0)
+            {
+                case 1:
+                    try
+                    {
+                        Hub.Proto.WriteSingleRegister(ModbusRegisterMap.ConcFiltAddr, (ushort)m);
+                        CmbRegFilt.SelectedIndex = m;
+                        r = "探头输出=" + ((m == 1) ? "滤波" : "原始");
+                    }
+                    catch (Exception ex)
+                    {
+                        r = "写输出模式失败: " + ex.Message;
+                    }
+                    break;
+                default:
+                    break;
+            }
+            return r;
+        }
+
+        private void FillReg(t_RegBox row)
+        {
+            int raw;
+            string s;
+            s = "失败";
+            try
+            {
+                raw = Hub.Proto.ReadHoldingRegister(row.Addr);
+                s = FmtReg(raw, row.Kind);
+            }
+            catch (Exception ex)
+            {
+                Log("读 0x" + row.Addr.ToString("X4") + " " + ex.Message);
+            }
+            row.Box.Text = s;
+        }
+
+        private int PutReg(t_RegW row)
+        {
+            int ok;
+            ok = 0;
+            try
+            {
+                Hub.Proto.WriteSingleRegister(row.Addr, row.Val);
+                Log("写 " + row.Name + " 0x" + row.Addr.ToString("X4") + "=" + row.Val);
+                ok = 1;
+            }
+            catch (Exception ex)
+            {
+                Log("写 " + row.Name + " 失败: " + ex.Message);
+            }
+            return ok;
+        }
+
+        private void FillFlagHint()
+        {
+            ushort f;
+            f = ParseHexU16(TxtRegFlag.Text);
+            LblRegFlag.Text = ProbeReg.Pr_Flag(f);
+        }
+
+        private void FillSn()
+        {
+            ushort ym;
+            ushort day;
+            ushort hi;
+            ushort lo;
+            ym = ReadU16(ModbusRegisterMap.SnYmAddr);
+            day = ReadU16(ModbusRegisterMap.SnDayAddr);
+            hi = ReadU16(ModbusRegisterMap.SnHiAddr);
+            lo = ReadU16(ModbusRegisterMap.SnLoAddr);
+            TxtRegSn.Text = ProbeReg.Pr_Sn(ym, day, hi, lo);
+        }
+
+        private void FillVer()
+        {
+            int a;
+            int b;
+            a = ReadU16(ModbusRegisterMap.VerAddr);
+            b = ReadU16(ModbusRegisterMap.Ver2Addr);
+            TxtRegVer.Text = a.ToString(CultureInfo.InvariantCulture) + "." + b.ToString(CultureInfo.InvariantCulture);
+        }
+
+        private void FillFiltCmb()
+        {
+            int raw;
+            raw = ReadU16(ModbusRegisterMap.ConcFiltAddr);
+            CmbRegFilt.SelectedIndex = ProbeReg.Pr_FiltMode(raw);
+        }
+
+        private ushort ReadU16(ushort addr)
+        {
+            ushort v;
+            v = 0;
+            try
+            {
+                v = (ushort)Hub.Proto.ReadHoldingRegister(addr);
+            }
+            catch (Exception ex)
+            {
+                Log("读 0x" + addr.ToString("X4") + " " + ex.Message);
+            }
+            return v;
+        }
+
+        private static string FmtReg(int raw, int kind)
+        {
+            string s;
+            ushort u;
+            short n;
+            u = (ushort)raw;
+            n = (short)raw;
+            s = u.ToString(CultureInfo.InvariantCulture);
+            switch (kind)
+            {
+                case 1:
+                    s = n.ToString(CultureInfo.InvariantCulture);
+                    break;
+                case 2:
+                    s = "0x" + u.ToString("X4");
+                    break;
+                default:
+                    break;
+            }
+            return s;
+        }
+
+        private static ushort ParseHexU16(string t)
+        {
+            ushort v;
+            string s;
+            s = (t ?? "").Trim();
+            switch (s.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+            {
+                case 1:
+                    s = s.Substring(2);
+                    break;
+                default:
+                    break;
+            }
+            v = 0;
+            ushort.TryParse(s, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out v);
+            return v;
+        }
+
+        private static ushort ToU16(int v)
+        {
+            return (ushort)v;
+        }
+
+        private static ushort ToI16(int v)
+        {
+            return (ushort)(short)v;
+        }
+
+        private void BtnApplyFlt_Click(object sender, RoutedEventArgs e)
+        {
+            switch (FltPanelOn() ? 1 : 0)
+            {
+                case 1:
+                    CopyFltTxt(1);
+                    break;
+                default:
+                    CopyFltTxt(0);
+                    break;
+            }
+            Hub.Filter.Flt_Recompute(TakeFltPar());
+            UiDirty = true;
+        }
+
+        private void BtnResetFlt_Click(object sender, RoutedEventArgs e)
+        {
+            switch (FltPanelOn() ? 1 : 0)
+            {
+                case 1:
+                    CopyFltTxt(1);
+                    break;
+                default:
+                    CopyFltTxt(0);
+                    break;
+            }
+            Hub.Filter.Flt_Reset(TakeFltPar());
+            UiDirty = true;
+        }
+
+        private void BtnSend_Click(object sender, RoutedEventArgs e)
+        {
+            if (!Hub.Proto.IsConnected) { return; }
+            string rsp = Hub.Proto.SendCustomMessage(TxtFrame.Text);
+            TxtRsp.Text = string.IsNullOrEmpty(rsp) ? "无响应或超时" : rsp;
+            Hub.Hub_RecOp("ASCII", TxtFrame.Text, CurTab());
+        }
+
+        private void BtnLrc_Click(object sender, RoutedEventArgs e)
+        {
+            TxtLrcOut.Text = LRCHelper.CalculateLRC(TxtLrcIn.Text) + "  帧=" + LRCHelper.BuildASCIIFrame(TxtLrcIn.Text).Trim();
+        }
+
+        private void BtnZoomReset_Click(object sender, RoutedEventArgs e)
+        {
+            PlotTrend.Plot.Axes.AutoScale();
+            PlotTrend.Refresh();
+        }
+
+        private void PlotTrend_MouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            System.Windows.Point p;
+            ScottPlot.Coordinates xy;
+            int i;
+            string s;
+            double corr;
+            double tmp;
+            double fv;
+            t_MonitorBuf m;
+            p = e.GetPosition(PlotTrend);
+            s = "";
+            i = -1;
+            corr = double.NaN;
+            tmp = double.NaN;
+            fv = double.NaN;
+            m = Hub.State.Monitor;
+            try
+            {
+                xy = PlotTrend.Plot.GetCoordinates((float)p.X, (float)p.Y);
+                i = ChartLive.Ch_Near(xy.X, m.TimeStamps);
+            }
+            catch
+            {
+            }
+            switch ((i >= 0) && (i < m.Concentration.Count) ? 1 : 0)
+            {
+                case 1:
+                    corr = (i < m.CorrectedConc.Count) ? m.CorrectedConc[i] : double.NaN;
+                    tmp = (i < m.Temperature.Count) ? m.Temperature[i] : double.NaN;
+                    fv = PickFltAt(i);
+                    s = m.TimeStamps[i].ToString("HH:mm:ss")
+                        + "  浓度 " + m.Concentration[i].ToString("F2")
+                        + "  修正 " + (double.IsNaN(corr) ? "—" : corr.ToString("F2"))
+                        + "  滤波 " + (double.IsNaN(fv) ? "—" : fv.ToString("F2"))
+                        + "  温度 " + (double.IsNaN(tmp) ? "—" : tmp.ToString("F2"));
+                    break;
+                default:
+                    break;
+            }
+            LblCross.Text = s;
+            LblCross.Visibility = (s.Length > 0) ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void PlotTrend_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            LblCross.Text = "";
+            LblCross.Visibility = Visibility.Collapsed;
+        }
+
+        #region 趋势设置
+
+        private void BtnSetCorr_Click(object sender, RoutedEventArgs e) { OpenSet(0); }
+        private void BtnSetChart_Click(object sender, RoutedEventArgs e) { OpenSet(1); }
+        private void BtnSetReg_Click(object sender, RoutedEventArgs e) { OpenSet(2); }
+        private void BtnSetFlt_Click(object sender, RoutedEventArgs e) { OpenSet(3); }
+
+        private void BtnSetClose_Click(object sender, RoutedEventArgs e)
+        {
+            BoxSet.Visibility = Visibility.Collapsed;
+            SetPage = -1;
+        }
+
+        private void OpenSet(int p)
+        {
+            switch ((BoxSet.Visibility == Visibility.Visible) && (SetPage == p) ? 1 : 0)
+            {
+                case 1:
+                    BoxSet.Visibility = Visibility.Collapsed;
+                    SetPage = -1;
+                    break;
+                default:
+                    SetPage = p;
+                    BoxSet.Visibility = Visibility.Visible;
+                    PanCorr.Visibility = (p == 0) ? Visibility.Visible : Visibility.Collapsed;
+                    PanChart.Visibility = (p == 1) ? Visibility.Visible : Visibility.Collapsed;
+                    PanReg.Visibility = (p == 2) ? Visibility.Visible : Visibility.Collapsed;
+                    PanFlt.Visibility = (p == 3) ? Visibility.Visible : Visibility.Collapsed;
+                    LblSetTitle.Text = SetTitle(p);
+                    switch (p)
+                    {
+                        case 3:
+                            CopyFltTxt(0);
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        private static string SetTitle(int p)
+        {
+            string s;
+            s = "设置";
+            switch (p)
+            {
+                case 0:
+                    s = "温补设置";
+                    break;
+                case 1:
+                    s = "图表设置";
+                    break;
+                case 2:
+                    s = "寄存器";
+                    break;
+                case 3:
+                    s = "滤波设置";
+                    break;
+                default:
+                    break;
+            }
+            return s;
+        }
+
+        private void CmbChartN_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            ComboBoxItem it;
+            int n;
+            switch (Ready && (TrendLive != null) ? 1 : 0)
+            {
+                case 1:
+                    it = CmbChartN.SelectedItem as ComboBoxItem;
+                    n = ParseInt((it != null) ? (it.Content as string) : "400", 400);
+                    TrendLive.Ch_Cap(n);
+                    if (FltLive != null) { FltLive.Ch_Cap(n); }
+                    if (RelLive != null) { RelLive.Ch_Cap(n); }
+                    UiDirty = true;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void ChartSkin_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            switch (Ready ? 1 : 0)
+            {
+                case 1:
+                    PushSkins();
+                    UiDirty = true;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void BtnCol_Click(object sender, RoutedEventArgs e)
+        {
+            Button b;
+            System.Windows.Forms.ColorDialog dlg;
+            SolidColorBrush br;
+            System.Windows.Media.Color mc;
+            b = sender as Button;
+            switch (b == null ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    br = b.Background as SolidColorBrush;
+                    mc = (br != null) ? br.Color : System.Windows.Media.Color.FromRgb(30, 136, 229);
+                    dlg = new System.Windows.Forms.ColorDialog();
+                    dlg.Color = System.Drawing.Color.FromArgb(mc.R, mc.G, mc.B);
+                    switch (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK ? 1 : 0)
+                    {
+                        case 1:
+                            mc = System.Windows.Media.Color.FromRgb(dlg.Color.R, dlg.Color.G, dlg.Color.B);
+                            b.Background = new SolidColorBrush(mc);
+                            PushSkins();
+                            UiDirty = true;
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        private void BtnChartDef_Click(object sender, RoutedEventArgs e)
+        {
+            string[] hex;
+            int i;
+            Button[] btns;
+            ComboBox[] cmbs;
+            hex = new string[]
+            {
+                "#1E88E5", "#8E24AA", "#FB8C00", "#43A047", "#E53935", "#00ACC1", "#6D4C41",
+                "#00897B", "#5E35B1", "#C0CA33", "#D81B60"
+            };
+            btns = ColBtns();
+            cmbs = StBoxes();
+            CmbChartN.SelectedIndex = 0;
+            for (i = 0; i < 11; i++)
+            {
+                cmbs[i].SelectedIndex = 1;
+                btns[i].Background = BrushOf(hex[i]);
+            }
+            ChkShowTemp.IsChecked = false;
+            PushSkins();
+            if (TrendLive != null) { TrendLive.Ch_Cap(400); }
+            if (FltLive != null) { FltLive.Ch_Cap(400); }
+            if (RelLive != null) { RelLive.Ch_Cap(400); }
+            UiDirty = true;
+        }
+
+        private void PushSkins()
+        {
+            ComboBox[] cmbs;
+            Button[] btns;
+            string[] ids;
+            int i;
+            int k;
+            switch (TrendLive == null ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    ids = new string[] { "c", "k", "t", "u0", "u1", "u2", "u3", "med", "kal", "mk", "std" };
+                    cmbs = StBoxes();
+                    btns = ColBtns();
+                    for (i = 0; i < 11; i++)
+                    {
+                        k = cmbs[i].SelectedIndex;
+                        k = (k < 0) ? 1 : k;
+                        TrendLive.Ch_Skin(ids[i], k, HexOf(btns[i]));
+                        switch (FltLive == null ? 1 : 0)
+                        {
+                            case 0:
+                                FltLive.Ch_Skin(ids[i], k, HexOf(btns[i]));
+                                break;
+                            default:
+                                break;
+                        }
+                    }
+                    break;
+            }
+        }
+
+        private ComboBox[] StBoxes()
+        {
+            return new ComboBox[]
+            {
+                CmbStC, CmbStK, CmbStT, CmbStU0, CmbStU1, CmbStU2, CmbStU3,
+                CmbStMed, CmbStKal, CmbStMk, CmbStStd
+            };
+        }
+
+        private Button[] ColBtns()
+        {
+            return new Button[]
+            {
+                BtnColC, BtnColK, BtnColT, BtnColU0, BtnColU1, BtnColU2, BtnColU3,
+                BtnColMed, BtnColKal, BtnColMk, BtnColStd
+            };
+        }
+
+        private static string HexOf(Button b)
+        {
+            SolidColorBrush br;
+            System.Windows.Media.Color c;
+            string s;
+            s = "#1E88E5";
+            br = (b != null) ? (b.Background as SolidColorBrush) : null;
+            switch (br == null ? 1 : 0)
+            {
+                case 0:
+                    c = br.Color;
+                    s = string.Format("#{0:X2}{1:X2}{2:X2}", c.R, c.G, c.B);
+                    break;
+                default:
+                    break;
+            }
+            return s;
+        }
+
+        private static SolidColorBrush BrushOf(string hex)
+        {
+            SolidColorBrush b;
+            b = new SolidColorBrush(System.Windows.Media.Color.FromRgb(30, 136, 229));
+            try
+            {
+                b = (SolidColorBrush)new BrushConverter().ConvertFrom(hex);
+            }
+            catch
+            {
+            }
+            return b;
+        }
+
+        private void LoadChartUi(t_AppConfig cfg)
+        {
+            int i;
+            int cap;
+            ComboBox[] cmbs;
+            Button[] btns;
+            TextBox[] addr;
+            CheckBox[] show;
+            cap = cfg.ChartCap;
+            cap = (cap < 400) ? 400 : cap;
+            cap = (cap > 5000) ? 5000 : cap;
+            CmbChartN.SelectedIndex = CapIdx(cap);
+            ChkShowTemp.IsChecked = cfg.ShowTemp;
+            cmbs = StBoxes();
+            btns = ColBtns();
+            LoadSkinArr(cmbs, btns, cfg.ChartKind, cfg.ChartHex);
+            addr = new TextBox[] { TxtA1, TxtA2, TxtA3, TxtA4 };
+            show = new CheckBox[] { ChkC1, ChkC2, ChkC3, ChkC4 };
+            switch ((cfg.RegAddr != null) && (cfg.RegAddr.Length >= 4) ? 1 : 0)
+            {
+                case 1:
+                    for (i = 0; i < 4; i++)
+                    {
+                        addr[i].Text = cfg.RegAddr[i] ?? "";
+                    }
+                    break;
+                default:
+                    break;
+            }
+            switch ((cfg.RegShow != null) && (cfg.RegShow.Length >= 4) ? 1 : 0)
+            {
+                case 1:
+                    for (i = 0; i < 4; i++)
+                    {
+                        show[i].IsChecked = cfg.RegShow[i];
+                    }
+                    break;
+                default:
+                    break;
+            }
+            LoadFltUi(cfg);
+            PushSkins();
+            switch (TrendLive == null ? 1 : 0)
+            {
+                case 0:
+                    TrendLive.Ch_Cap(cap);
+                    break;
+                default:
+                    break;
+            }
+            switch (FltLive == null ? 1 : 0)
+            {
+                case 0:
+                    FltLive.Ch_Cap(cap);
+                    break;
+                default:
+                    break;
+            }
+            switch (RelLive == null ? 1 : 0)
+            {
+                case 0:
+                    RelLive.Ch_Cap(cap);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void SaveChartUi(t_AppConfig cfg)
+        {
+            int i;
+            ComboBox[] cmbs;
+            Button[] btns;
+            ComboBoxItem it;
+            cmbs = StBoxes();
+            btns = ColBtns();
+            it = CmbChartN.SelectedItem as ComboBoxItem;
+            cfg.ChartCap = ParseInt((it != null) ? (it.Content as string) : "400", 400);
+            cfg.ShowTemp = ChkShowTemp.IsChecked == true;
+            cfg.ChartKind = new int[11];
+            cfg.ChartHex = new string[11];
+            for (i = 0; i < 11; i++)
+            {
+                cfg.ChartKind[i] = ClampIdx(cmbs[i].SelectedIndex, 2);
+                cfg.ChartHex[i] = HexOf(btns[i]);
+            }
+            cfg.RegAddr = new string[] { TxtA1.Text, TxtA2.Text, TxtA3.Text, TxtA4.Text };
+            cfg.RegShow = new bool[]
+            {
+                ChkC1.IsChecked == true, ChkC2.IsChecked == true,
+                ChkC3.IsChecked == true, ChkC4.IsChecked == true
+            };
+            SaveFltUi(cfg);
+        }
+
+        private static void LoadSkinArr(ComboBox[] cmbs, Button[] btns, int[] kind, string[] hex)
+        {
+            int i;
+            int n;
+            n = 11;
+            switch ((kind != null) && (kind.Length > 0) ? 1 : 0)
+            {
+                case 1:
+                    n = (kind.Length < 11) ? kind.Length : 11;
+                    for (i = 0; i < n; i++)
+                    {
+                        cmbs[i].SelectedIndex = ClampIdx(kind[i], 2);
+                    }
+                    break;
+                default:
+                    break;
+            }
+            n = 11;
+            switch ((hex != null) && (hex.Length > 0) ? 1 : 0)
+            {
+                case 1:
+                    n = (hex.Length < 11) ? hex.Length : 11;
+                    for (i = 0; i < n; i++)
+                    {
+                        btns[i].Background = BrushOf(hex[i]);
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void LoadFltUi(t_AppConfig cfg)
+        {
+            ChkMed.IsChecked = cfg.FltMed;
+            ChkKal.IsChecked = cfg.FltKal;
+            ChkMk.IsChecked = cfg.FltMk;
+            ChkStd.IsChecked = cfg.FltStd;
+            ChkFltMed.IsChecked = cfg.FltMed;
+            ChkFltKal.IsChecked = cfg.FltKal;
+            ChkFltMk.IsChecked = cfg.FltMk;
+            ChkFltStd.IsChecked = cfg.FltStd;
+            TxtMedWin.Text = ((cfg.FltMedWin > 0) ? cfg.FltMedWin : 3).ToString(CultureInfo.InvariantCulture);
+            TxtAlpha.Text = cfg.FltAlpha.ToString("G5", CultureInfo.InvariantCulture);
+            TxtQ.Text = cfg.FltQ.ToString("G5", CultureInfo.InvariantCulture);
+            TxtR.Text = cfg.FltR.ToString("G5", CultureInfo.InvariantCulture);
+            TxtMkWin.Text = ((cfg.FltMkWin > 0) ? cfg.FltMkWin : 3).ToString(CultureInfo.InvariantCulture);
+            TxtMkQ.Text = cfg.FltMkQ.ToString("G5", CultureInfo.InvariantCulture);
+            TxtMkR.Text = cfg.FltMkR.ToString("G5", CultureInfo.InvariantCulture);
+            TxtStdWin.Text = ((cfg.FltStdWin > 0) ? cfg.FltStdWin : 7).ToString(CultureInfo.InvariantCulture);
+            TxtStdA.Text = ((cfg.FltStdA > 0) ? cfg.FltStdA : 0.70).ToString("0.00", CultureInfo.InvariantCulture);
+            TxtStdThr.Text = ((cfg.FltStdThr > 0) ? cfg.FltStdThr : 0.5).ToString("0.0", CultureInfo.InvariantCulture);
+            TxtStdN.Text = ((cfg.FltStdN > 0) ? cfg.FltStdN : 3).ToString(CultureInfo.InvariantCulture);
+            CopyFltTxt(0);
+            EnMed = cfg.FltMed;
+            EnKal = cfg.FltKal;
+            EnMk = cfg.FltMk;
+            EnStd = cfg.FltStd;
+        }
+
+        private void SaveFltUi(t_AppConfig cfg)
+        {
+            t_FltPar p;
+            p = TakeFltPar();
+            cfg.FltMed = p.EnMed;
+            cfg.FltKal = p.EnKal;
+            cfg.FltMk = p.EnMk;
+            cfg.FltStd = p.EnStd;
+            cfg.FltMedWin = p.MedWin;
+            cfg.FltAlpha = p.Alpha;
+            cfg.FltQ = p.Kq;
+            cfg.FltR = p.Kr;
+            cfg.FltMkWin = p.MkWin;
+            cfg.FltMkQ = p.MkQ;
+            cfg.FltMkR = p.MkR;
+            cfg.FltStdWin = p.StdWin;
+            cfg.FltStdA = p.StdA;
+            cfg.FltStdThr = p.StdThr;
+            cfg.FltStdN = p.StdN;
+        }
+
+        private static int CapIdx(int n)
+        {
+            int i;
+            i = 0;
+            switch (n)
+            {
+                case 1000:
+                    i = 1;
+                    break;
+                case 2000:
+                    i = 2;
+                    break;
+                case 3000:
+                    i = 3;
+                    break;
+                case 5000:
+                    i = 4;
+                    break;
+                default:
+                    i = 0;
+                    break;
+            }
+            return i;
+        }
+
+        #endregion
+
+        private void BtnClearCharts_Click(object sender, RoutedEventArgs e)
+        {
+            Hub.State.Monitor.Clear();
+            Hub.State.Filter.Clear();
+            if (TrendLive != null) { TrendLive.Ch_Reset(); }
+            if (FltLive != null) { FltLive.Ch_Reset(); }
+            if (RelLive != null) { RelLive.Ch_Reset(); RelLive.Ch_Xy("温度差 ΔT (℃)", "浓度差 ΔC (ppm)"); }
+            if (SigTime != null) { SigTime.Ch_Reset(); SigTime.Ch_AxisName("ppm", "残差 ppm"); }
+            if (SigFft != null) { SigFft.Ch_Reset(); SigFft.Ch_Xy("频率 Hz", "幅值 ppm"); }
+            LastSig = new t_SigPack();
+            switch (Host != null ? 1 : 0)
+            {
+                case 1:
+                    Host.Host_ClrChart();
+                    break;
+                default:
+                    break;
+            }
+            UiDirty = true;
+        }
+
+        private void BtnClearLog_Click(object sender, RoutedEventArgs e) { TxtLog.Clear(); }
+
+        private void BtnSaveData_Click(object sender, RoutedEventArgs e)
+        {
+            SaveFileDialog dlg = new SaveFileDialog { Filter = "CSV|*.csv", FileName = "sf6.csv" };
+            StringBuilder sb;
+            t_MonitorBuf m;
+            int i;
+            int n;
+            double fv;
+            switch (dlg.ShowDialog() == true ? 1 : 0)
+            {
+                case 1:
+                    sb = new StringBuilder();
+                    m = Hub.State.Monitor;
+                    sb.AppendLine("# ConcK=" + Hub.Proto.ConcK.ToString("G5", CultureInfo.InvariantCulture)
+                        + " TempK=" + Hub.Proto.TempK.ToString("G5", CultureInfo.InvariantCulture)
+                        + " T0=" + Corr.RefT.ToString("F2", CultureInfo.InvariantCulture)
+                        + " 温补=" + (Corr.En ? CorrName(Corr.Mode) : "关")
+                        + " 上位机滤波=" + HostFltName()
+                        + " 0065=" + ((Hub.State.Probe.FiltMode == 1) ? "滤波" : "原始")
+                        + " FLAGS=0x" + Hub.State.Probe.Flag.ToString("X4")
+                        + " " + Hub.State.Probe.Text);
+                    sb.AppendLine("时间,浓度,温度,修正,浓度原始,温度原始,滤波");
+                    n = m.TimeStamps.Count;
+                    for (i = 0; i < n; i++)
+                    {
+                        fv = PickFltAt(i);
+                        sb.Append(m.TimeStamps[i].ToString("yyyy-MM-dd HH:mm:ss.fff"));
+                        sb.Append(',');
+                        sb.Append(CsvNum(m.Concentration, i, "0.00"));
+                        sb.Append(',');
+                        sb.Append(CsvNum(m.Temperature, i, "0.00"));
+                        sb.Append(',');
+                        sb.Append(CsvNum(m.CorrectedConc, i, "0.00"));
+                        sb.Append(',');
+                        sb.Append(CsvShort(m.ConcRaw, i));
+                        sb.Append(',');
+                        sb.Append(CsvShort(m.TempRaw, i));
+                        sb.Append(',');
+                        sb.Append(double.IsNaN(fv) ? "" : fv.ToString("0.00", CultureInfo.InvariantCulture));
+                        sb.AppendLine();
+                    }
+                    File.WriteAllText(dlg.FileName, sb.ToString(), Encoding.UTF8);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private static string CsvNum(RingBuffer<double> xs, int i, string fmt)
+        {
+            string s;
+            s = "";
+            switch ((xs != null) && (i >= 0) && (i < xs.Count) ? 1 : 0)
+            {
+                case 1:
+                    s = xs[i].ToString(fmt, CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
+            return s;
+        }
+
+        private static string CsvShort(RingBuffer<short> xs, int i)
+        {
+            string s;
+            s = "";
+            switch ((xs != null) && (i >= 0) && (i < xs.Count) ? 1 : 0)
+            {
+                case 1:
+                    s = xs[i].ToString(CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
+            return s;
+        }
+
+        private static string CorrName(int m)
+        {
+            string s;
+            switch (m)
+            {
+                case TempCorr.ModeLin:
+                    s = "一阶";
+                    break;
+                case TempCorr.ModeQuad:
+                    s = "二阶";
+                    break;
+                case TempCorr.ModeRat:
+                    s = "比例";
+                    break;
+                default:
+                    s = "未知";
+                    break;
+            }
+            return s;
+        }
+
+        private string HostFltName()
+        {
+            StringBuilder sb;
+            sb = new StringBuilder();
+            switch (EnMed ? 1 : 0)
+            {
+                case 1:
+                    sb.Append("中值一阶");
+                    break;
+                default:
+                    break;
+            }
+            switch (EnKal ? 1 : 0)
+            {
+                case 1:
+                    sb.Append((sb.Length > 0) ? "+卡尔曼" : "卡尔曼");
+                    break;
+                default:
+                    break;
+            }
+            switch (EnMk ? 1 : 0)
+            {
+                case 1:
+                    sb.Append((sb.Length > 0) ? "+MK" : "MK");
+                    break;
+                default:
+                    break;
+            }
+            switch (EnStd ? 1 : 0)
+            {
+                case 1:
+                    sb.Append((sb.Length > 0) ? "+718标准" : "718标准");
+                    break;
+                default:
+                    break;
+            }
+            return (sb.Length > 0) ? sb.ToString() : "关";
+        }
+
+        private void BtnOpenLog_Click(object sender, RoutedEventArgs e)
+        {
+            Process.Start(new ProcessStartInfo { FileName = Hub.Sess.Log_Dir, UseShellExecute = true });
+        }
+
+        private void BtnAskLog_Click(object sender, RoutedEventArgs e)
+        {
+            StartAiAsk("请根据会话记录分析近期操作与浓度变化。", 1);
+        }
+
+        private void Log(string msg)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                TxtLog.AppendText(DateTime.Now.ToString("HH:mm:ss") + "  " + msg + "\r\n");
+                TxtLog.ScrollToEnd();
+            }));
+        }
+
+        #endregion
+
+        #region 多模式 / 配置
+
+        private void ChkMulti_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!Ready || (Hub.Monitor == null))
+            {
+                return;
+            }
+            Hub.State.IsMultiMode = ChkMultiMode.IsChecked == true;
+            if (Hub.State.IsMultiMode)
+            {
+                WantSingle = false;
+                Hub.Monitor.Mon_Stop();
+                if (Hub.Proto.IsConnected)
+                {
+                    Hub.Proto.Disconnect();
+                    Hub.Ports.ReleaseOwner(t_PortOwner.Single);
+                    SetConnUi(false);
+                }
+            }
+            SaveAppCfg();
+            RefreshStatus();
+        }
+
+        private void LoadAppCfg()
+        {
+            t_CommCfg c = Hub.Cfg.Comm;
+            if (c == null) { return; }
+            SelectCmb(CmbBaud, c.Baud);
+            SelectCmb(CmbParity, c.Parity);
+            SelectCmb(CmbDataBits, c.DataBits);
+            SelectCmb(CmbStopBits, c.StopBits);
+            TxtSlave.Text = c.SlaveId.ToString(CultureInfo.InvariantCulture);
+            TxtInterval.Text = c.IntervalMs.ToString(CultureInfo.InvariantCulture);
+            TxtConcK.Text = ((c.ConcK > 0) ? c.ConcK : 0.01).ToString("G5", CultureInfo.InvariantCulture);
+            TxtTempK.Text = ((c.TempK > 0) ? c.TempK : 0.1).ToString("G5", CultureInfo.InvariantCulture);
+            if (!string.IsNullOrEmpty(c.Port)) { CmbPort.Text = c.Port; }
+            ChkMultiMode.IsChecked = Hub.Cfg.MultiMode;
+            WorkMode = Hub.Cfg.WorkMode;
+            CmbCorrMode.SelectedIndex = ClampIdx(Hub.Cfg.CorrMode, 2);
+            CmbT0Src.SelectedIndex = ClampIdx(Hub.Cfg.CorrSrc, 2);
+            LoadCorrK(Hub.Cfg);
+            Corr.Mode = ClampIdx(Hub.Cfg.CorrMode, 2);
+            Corr.K1 = Corr.K1s[Corr.Mode];
+            Corr.K2 = Corr.K2s[Corr.Mode];
+            ChkTempCorr.IsChecked = Hub.Cfg.CorrOn;
+            TxtRefT.IsReadOnly = (Hub.Cfg.CorrSrc != TempCorr.SrcHand);
+            LoadChartUi(Hub.Cfg);
+            Hub.Filter.Flt_Init(TakeFltPar());
+        }
+
+        private void SaveAppCfg()
+        {
+            if (Hub.Cfg.Comm == null) { Hub.Cfg.Comm = new t_CommCfg(); }
+            Hub.Cfg.Comm.Port = CmbPort.Text ?? "";
+            Hub.Cfg.Comm.Baud = CmbBaud.Text;
+            Hub.Cfg.Comm.Parity = CmbParity.Text;
+            Hub.Cfg.Comm.DataBits = CmbDataBits.Text;
+            Hub.Cfg.Comm.StopBits = CmbStopBits.Text;
+            Hub.Cfg.Comm.SlaveId = ParseInt(TxtSlave.Text, 248);
+            Hub.Cfg.Comm.IntervalMs = ParseInt(TxtInterval.Text, 500);
+            Hub.Cfg.Comm.ConcK = ParseDouble(TxtConcK.Text, 0.01);
+            Hub.Cfg.Comm.TempK = ParseDouble(TxtTempK.Text, 0.1);
+            Hub.Cfg.MultiMode = ChkMultiMode.IsChecked == true;
+            Hub.Cfg.WorkMode = WorkMode;
+            Hub.Cfg.CorrMode = ClampIdx(CmbCorrMode.SelectedIndex, 2);
+            Hub.Cfg.CorrSrc = ClampIdx(CmbT0Src.SelectedIndex, 2);
+            Hub.Cfg.CorrK1 = ParseDouble(TxtCoeff.Text, -0.3);
+            Hub.Cfg.CorrK2 = ParseDouble(TxtCoeff2.Text, 0);
+            Hub.Cfg.CorrK1s = (double[])Corr.K1s.Clone();
+            Hub.Cfg.CorrK2s = (double[])Corr.K2s.Clone();
+            Hub.Cfg.CorrOn = ChkTempCorr.IsChecked == true;
+            SaveChartUi(Hub.Cfg);
+            if (Hub.Cfg.Host == null) { Hub.Cfg.Host = new t_HostCfg(); }
+            Hub.Cfg.Host.DeepSeekKey = TxtAiKey.Password ?? "";
+            Hub.Cfg.Host.AiReason = ChkAiReason.IsChecked == true;
+            Hub.Cfg.Host.AiAllPage = ChkAiAll.IsChecked == true;
+            Hub.Cfg.Host.AiAutoAlm = ChkAiAlm.IsChecked == true;
+            Hub.Store.App_Save(Hub.Cfg);
+        }
+
+        private void LoadCorrK(t_AppConfig cfg)
+        {
+            int i;
+            int m;
+            i = 0;
+            switch ((cfg.CorrK1s != null) && (cfg.CorrK1s.Length >= 3) ? 1 : 0)
+            {
+                case 1:
+                    for (i = 0; i < 3; i++)
+                    {
+                        Corr.K1s[i] = cfg.CorrK1s[i];
+                    }
+                    break;
+                default:
+                    Corr.K1s[0] = cfg.CorrK1;
+                    Corr.K1s[1] = cfg.CorrK1;
+                    Corr.K1s[2] = cfg.CorrK1;
+                    break;
+            }
+            switch ((cfg.CorrK2s != null) && (cfg.CorrK2s.Length >= 3) ? 1 : 0)
+            {
+                case 1:
+                    for (i = 0; i < 3; i++)
+                    {
+                        Corr.K2s[i] = cfg.CorrK2s[i];
+                    }
+                    break;
+                default:
+                    Corr.K2s[0] = cfg.CorrK2;
+                    Corr.K2s[1] = cfg.CorrK2;
+                    Corr.K2s[2] = cfg.CorrK2;
+                    break;
+            }
+            m = ClampIdx(cfg.CorrMode, 2);
+            PullModeK(m);
+        }
+
+        private void LoadAiCfg()
+        {
+            t_HostCfg h = Hub.Cfg.Host;
+            if (h == null) { return; }
+            TxtAiKey.Password = h.DeepSeekKey ?? "";
+            ChkAiReason.IsChecked = h.AiReason;
+            ChkAiAll.IsChecked = h.AiAllPage;
+            ChkAiAlm.IsChecked = h.AiAutoAlm;
+        }
+
+        private static void SelectCmb(ComboBox box, string v)
+        {
+            if ((box != null) && !string.IsNullOrEmpty(v) && box.Items.Contains(v)) { box.SelectedItem = v; }
+        }
+
+        private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)
+        {
+            switch (Ready ? 1 : 0)
+            {
+                case 1:
+                    SaveAppCfg();
+                    Hub.Monitor.Mon_Stop();
+                    Hub.Sensors.Sns_DisconnectAll();
+                    if (Host != null) { Host.Host_Stop(); }
+                    Hub.Proto.Disconnect();
+                    Hub.Sess.Log_Flush();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        #endregion
+
+        #region AI
+
+        private void BtnAi_Click(object sender, RoutedEventArgs e)
+        {
+            StartAiAsk(TxtAiQ.Text, ChkAiAll.IsChecked == true ? 1 : 0);
+        }
+
+        private void BtnSelf_Click(object sender, RoutedEventArgs e)
+        {
+            string note;
+            note = "";
+            switch ((Hub.Proto.IsConnected) && (WorkMode == 1) ? 1 : 0)
+            {
+                case 1:
+                    note = ReadFlagNow() + " | " + ReadRegsNow();
+                    try
+                    {
+                        ReadConc();
+                        ReadTemp();
+                    }
+                    catch
+                    {
+                    }
+                    break;
+                default:
+                    break;
+            }
+            TxtAiQ.Text = "现场自检";
+            StartAiAsk("请做现场自检：先逐条表态【机器结论】（同意/反驳/数据不足），再按优先级给出处理步骤。"
+                + ((note.Length > 0) ? (" 刚读：" + note) : " 当前未连单机探头，只根据缓存判断。"), 1);
+        }
+
+        private void BtnLocal_Click(object sender, RoutedEventArgs e)
+        {
+            t_DiagIn d;
+            d = MakeDiag();
+            TxtAiA.Text = AiDiag.Diag_Pack(d);
+            FillNext(d);
+            Ai.Acts.Clear();
+            LblAi.Text = "本机结论（未问云端）";
+        }
+
+        private void BtnQ_Click(object sender, RoutedEventArgs e)
+        {
+            Button b = sender as Button;
+            string q = (b != null) ? (b.Tag as string) : "";
+            TxtAiQ.Text = q;
+            StartAiAsk(q, 0);
+        }
+
+        private void BtnSaveKey_Click(object sender, RoutedEventArgs e)
+        {
+            SaveAppCfg();
+            LblAi.Text = "Key已保存";
+        }
+
+        private void BtnMark_Click(object sender, RoutedEventArgs e)
+        {
+            Ai.Mark = BuildAiCtx(0);
+            Ai.MarkAt = DateTime.Now;
+            LblAi.Text = "已记下 " + Ai.MarkAt.ToString("HH:mm:ss");
+        }
+
+        private void BtnCmp_Click(object sender, RoutedEventArgs e)
+        {
+            StartAiAsk("对比记下的快照与当前数据，指出变化。", 2);
+        }
+
+        private void BtnExpAi_Click(object sender, RoutedEventArgs e)
+        {
+            SaveFileDialog dlg = new SaveFileDialog { Filter = "TXT|*.txt", FileName = "ai.txt" };
+            if (dlg.ShowDialog() == true)
+            {
+                File.WriteAllText(dlg.FileName, TxtAiA.Text ?? "", Encoding.UTF8);
+            }
+        }
+
+        private void BtnClrAi_Click(object sender, RoutedEventArgs e)
+        {
+            Ai.Hist.Clear();
+            Ai.Acts.Clear();
+            PnlAiNext.Children.Clear();
+            TxtAiA.Text = "对话已清空。";
+        }
+
+        private void BtnAiDo_Click(object sender, RoutedEventArgs e)
+        {
+            if ((Ai.Acts == null) || (Ai.Acts.Count == 0))
+            {
+                MessageBox.Show("没有可执行的建议。");
+                return;
+            }
+            if (MessageBox.Show("确认按下列建议操作设备？\r\n\r\n" + AiAct.Act_Sum(Ai.Acts),
+                "执行AI建议", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            {
+                return;
+            }
+            StringBuilder sb = new StringBuilder();
+            int i;
+            for (i = 0; i < Ai.Acts.Count; i++)
+            {
+                string one = ExecAiAct(Ai.Acts[i]);
+                sb.AppendLine(one);
+                Log("[AI执行] " + one);
+            }
+            Hub.Hub_RecOp("AI执行", ClipText(sb.ToString(), 160), CurTab());
+            TxtAiA.Text = "已执行：\r\n" + sb;
+            Ai.Acts.Clear();
+        }
+
+        private async void StartAiAsk(string q, int mode)
+        {
+            switch (Ai.Busy ? 1 : 0)
+            {
+                case 1:
+                    LblAi.Text = "正在提问…";
+                    break;
+                default:
+                    Ai.Busy = true;
+                    LblAi.Text = "提问中…";
+                    try
+                    {
+                        await RunAiAsk(q, mode);
+                    }
+                    catch (Exception ex)
+                    {
+                        Tip("问AI失败: " + ex.Message);
+                        TxtAiA.Text = ex.Message;
+                    }
+                    Ai.Busy = false;
+                    break;
+            }
+        }
+
+        private async Task RunAiAsk(string q, int mode)
+        {
+            t_DiagIn d;
+            t_AiAsk ask;
+            List<t_AiTurn> extra;
+            List<t_AiAct> pend;
+            t_AiRsp rsp;
+            int round;
+            int stop;
+            int fail;
+            int i;
+            string note;
+            string ans;
+
+            d = MakeDiag();
+            TxtAiA.Text = "";
+            PutAi(AiDiag.Diag_Verdict(d) + "\r\n\r\n");
+            FillNext(d);
+            extra = new List<t_AiTurn>();
+            extra.Add(new t_AiTurn { Role = "user", Text = BuildAiCtx(mode) + "\n用户问题：" + q });
+            pend = new List<t_AiAct>();
+            ask = new t_AiAsk
+            {
+                Key = TxtAiKey.Password,
+                Ctx = "",
+                Q = q,
+                Reason = (ChkAiReason.IsChecked == true) || AiDiag.Diag_NeedReason(q),
+                Mode = WorkMode,
+                Hist = new List<t_AiTurn>(Ai.Hist)
+            };
+            stop = 0;
+            fail = 0;
+            ans = "";
+            for (round = 0; round < 3; round++)
+            {
+                switch (stop)
+                {
+                    case 1:
+                        break;
+                    default:
+                        rsp = await Task.Run(() => DeepSeekClient.Ds_Round(ask, extra, 1));
+                        switch (rsp.Ok)
+                        {
+                            case 0:
+                                PutAi("\r\n" + rsp.Err);
+                                stop = 1;
+                                fail = 1;
+                                break;
+                            default:
+                                switch ((rsp.Calls != null) && (rsp.Calls.Count > 0) ? 1 : 0)
+                                {
+                                    case 0:
+                                        ans = rsp.Text ?? "";
+                                        stop = 1;
+                                        break;
+                                    default:
+                                        extra.Add(new t_AiTurn { Role = "assistant", Text = rsp.Text ?? "", Calls = rsp.Calls });
+                                        for (i = 0; i < rsp.Calls.Count; i++)
+                                        {
+                                            note = RunAiTool(rsp.Calls[i], pend);
+                                            PutAi("\r\n【工具】" + rsp.Calls[i].Name + " → " + note + "\r\n");
+                                            extra.Add(new t_AiTurn
+                                            {
+                                                Role = "tool",
+                                                ToolId = rsp.Calls[i].Id,
+                                                Text = note
+                                            });
+                                        }
+                                        break;
+                                }
+                                break;
+                        }
+                        break;
+                }
+            }
+            switch (fail)
+            {
+                case 0:
+                    PutAi("\r\n—— 云端分析 ——\r\n");
+                    rsp = await Task.Run(() => DeepSeekClient.Ds_Stream(ask, extra, s =>
+                    {
+                        Dispatcher.Invoke(new Action(() => PutAi(s)));
+                    }));
+                    ans = (rsp.Ok == 1) ? rsp.Text : ((ans.Length > 0) ? ans : rsp.Err);
+                    switch (string.IsNullOrWhiteSpace(TxtAiA.Text) || TxtAiA.Text.StartsWith("提问中") ? 1 : 0)
+                    {
+                        case 1:
+                            TxtAiA.Text = ans ?? "";
+                            break;
+                        default:
+                            switch ((rsp.Ok == 0) && !string.IsNullOrEmpty(rsp.Err) ? 1 : 0)
+                            {
+                                case 1:
+                                    PutAi("\r\n" + rsp.Err);
+                                    break;
+                                default:
+                                    break;
+                            }
+                            break;
+                    }
+                    break;
+                default:
+                    ans = TxtAiA.Text ?? "";
+                    break;
+            }
+            Ai.Hist.Add(new t_AiTurn { Role = "user", Text = q });
+            Ai.Hist.Add(new t_AiTurn { Role = "assistant", Text = ans ?? "" });
+            Ai.Acts = AiAct.Act_Parse(ans ?? "");
+            MergeActs(pend);
+            FillNext(MakeDiag());
+            LblAi.Text = (Ai.Acts.Count > 0) ? ("建议 " + Ai.Acts.Count + " 条，点「执行建议」") : "完成";
+        }
+
+        private void PutAi(string s)
+        {
+            switch ((s != null) && (s.Length > 0) ? 1 : 0)
+            {
+                case 1:
+                    switch (TxtAiA.Text.StartsWith("提问中") ? 1 : 0)
+                    {
+                        case 1:
+                            TxtAiA.Text = "";
+                            break;
+                        default:
+                            break;
+                    }
+                    TxtAiA.AppendText(s);
+                    TxtAiA.ScrollToEnd();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private string RunAiTool(t_AiCall c, List<t_AiAct> pend)
+        {
+            t_AiAct a;
+            string r;
+            a = AiAct.Act_FromTool((c != null) ? c.Name : "", (c != null) ? c.Args : "{}");
+            r = "未执行";
+            switch (AiAct.Act_IsRead(a.Op) ? 1 : 0)
+            {
+                case 1:
+                    r = ExecAiAct(a);
+                    break;
+                default:
+                    pend.Add(a);
+                    r = "已登记，待点「执行建议」: " + a.Title;
+                    break;
+            }
+            return r;
+        }
+
+        private void MergeActs(List<t_AiAct> pend)
+        {
+            int i;
+            switch ((pend != null) && (pend.Count > 0) ? 1 : 0)
+            {
+                case 1:
+                    for (i = 0; i < pend.Count; i++)
+                    {
+                        Ai.Acts.Add(pend[i]);
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void OnAiAlarm(t_AlarmEvt e)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if ((ChkAiAlm.IsChecked == true) && (e.Kind == "超限"))
+                {
+                    StartAiAsk("告警超限 src=" + e.Src + " 值=" + e.Value.ToString("0.00") + " 阈=" + e.Limit.ToString("0.00") + " 请判断。", 1);
+                }
+            }));
+        }
+
+        private string BuildAiCtx(int mode)
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.Append(AiDiag.Diag_Pack(MakeDiag()));
+            switch (mode)
+            {
+                case 2:
+                    sb.AppendLine("【记下的快照】 " + ((Ai.MarkAt == DateTime.MinValue) ? "尚无" : Ai.MarkAt.ToString("HH:mm:ss")));
+                    sb.AppendLine(string.IsNullOrEmpty(Ai.Mark) ? "请先点「记下此刻」。" : Ai.Mark);
+                    sb.AppendLine("【当前】");
+                    sb.Append(PageCtx(ChkAiAll.IsChecked == true ? "" : CurTab()));
+                    break;
+                case 1:
+                    sb.Append(PageCtx(""));
+                    break;
+                default:
+                    sb.AppendLine("当前页=" + CurTab());
+                    sb.Append(PageCtx(CurTab()));
+                    break;
+            }
+            sb.Append(Hub.Sess.Log_Ctx(24, 30));
+            sb.AppendLine(AiAct.Act_Hint());
+            return sb.ToString();
+        }
+
+        private t_DiagIn MakeDiag()
+        {
+            t_DiagIn x;
+            x = new t_DiagIn();
+            x.Conc = Hub.State.Monitor.Concentration.ToList();
+            x.Temp = Hub.State.Monitor.Temperature.ToList();
+            x.Corr = Hub.State.Monitor.CorrectedConc.ToList();
+            x.Raw = Hub.State.Filter.Raw.ToList();
+            x.Med = Hub.State.Filter.MedianExp.ToList();
+            x.Kal = Hub.State.Filter.Kalman.ToList();
+            x.Mk = Hub.State.Filter.MedianKalman.ToList();
+            x.Std = Hub.State.Filter.Std718.ToList();
+            x.Pipe = (Pipe != null) ? Pipe.Pv_Snap() : null;
+            x.Alarm = AbnTh;
+            x.ConcK = Hub.Proto.ConcK;
+            x.TempK = Hub.Proto.TempK;
+            x.T0 = Corr.RefT;
+            x.CorrOn = Corr.En;
+            x.CorrMode = Corr.Mode;
+            x.Filt0065 = Hub.State.Probe.FiltMode;
+            x.Flag = Hub.State.Probe.Flag;
+            x.FlagText = Hub.State.Probe.Text;
+            x.EnMed = EnMed;
+            x.EnKal = EnKal;
+            x.EnMk = EnMk;
+            x.EnStd = EnStd;
+            x.LastC = (Hub.State.Monitor.Concentration.Count > 0)
+                ? Hub.State.Monitor.Concentration.Last() : double.NaN;
+            x.LastT = (Hub.State.Monitor.Temperature.Count > 0)
+                ? Hub.State.Monitor.Temperature.Last() : double.NaN;
+            x.HasRaw = (Hub.State.Monitor.ConcRaw.Count > 0) ? 1 : 0;
+            x.LastCr = Hub.State.Monitor.ConcRaw.Last();
+            x.LastTr = Hub.State.Monitor.TempRaw.Last();
+            x.K1 = Corr.K1;
+            x.Conn = Hub.Proto.IsConnected ? 1 : 0;
+            x.MonOn = Hub.Monitor.Mon_IsRunning ? 1 : 0;
+            x.LinkText = LinkWatch.Lw_Text(Hub.SingleWatch);
+            x.LinkPhase = (int)Hub.SingleWatch.Phase;
+            x.FailCnt = Hub.SingleWatch.FailCnt;
+            x.Tx = TxtFrame.Text ?? "";
+            x.Rx = TxtRsp.Text ?? "";
+            x.AlmText = Hub.Alarms.Alm_Ctx(8);
+            FillDiagMode(x);
+            FillDiagAlm(x);
+            x.SigText = SigAnal.Sig_Line(LastSig.Ok == 1 ? LastSig : SigAnal.Sig_Pack(TakeSig()));
+            return x;
+        }
+
+        private void FillDiagMode(t_DiagIn x)
+        {
+            switch (WorkMode)
+            {
+                case 2:
+                    x.Conn = 1;
+                    x.LinkPhase = (int)t_LinkPhase.Ok;
+                    x.FailCnt = 0;
+                    x.LinkText = "多传感器";
+                    break;
+                case 3:
+                    x.Conn = ((Host != null) && Host.Host_IsConnected) ? 1 : 0;
+                    x.MonOn = x.Conn;
+                    x.LinkText = (Host != null) ? Host.Host_LinkText : "";
+                    x.LinkPhase = (x.Conn == 1) ? (int)t_LinkPhase.Ok : (int)t_LinkPhase.Dropped;
+                    x.FailCnt = (x.Conn == 1) ? 0 : 3;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void FillDiagAlm(t_DiagIn x)
+        {
+            List<t_AlarmEvt> al;
+            al = Hub.Alarms.Alm_Snapshot();
+            x.AlmHit = 0;
+            switch (al.Count > 0 ? 1 : 0)
+            {
+                case 1:
+                    x.AlmHit = (al[al.Count - 1].Kind == "超限") ? 1 : 0;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private string PageCtx(string name)
+        {
+            StringBuilder sb = new StringBuilder();
+            if (string.IsNullOrEmpty(name) || name == "通信设置" || name == "数据趋势")
+            {
+                sb.AppendLine("单机浓度=" + TxtConc.Text + " 温度=" + TxtTemp.Text + " 监控=" + Hub.Monitor.Mon_IsRunning);
+                sb.AppendLine("ConcK=" + Hub.Proto.ConcK.ToString("G5", CultureInfo.InvariantCulture)
+                    + " TempK=" + Hub.Proto.TempK.ToString("G5", CultureInfo.InvariantCulture)
+                    + " T0=" + Corr.RefT.ToString("F2", CultureInfo.InvariantCulture)
+                    + " 温补=" + (Corr.En ? CorrName(Corr.Mode) : "关")
+                    + " 0065=" + ((Hub.State.Probe.FiltMode == 1) ? "滤波" : "原始")
+                    + " FLAGS=0x" + Hub.State.Probe.Flag.ToString("X4") + " " + Hub.State.Probe.Text
+                    + " 双滤波=" + (((EnMed || EnKal || EnMk || EnStd) && (Hub.State.Probe.FiltMode == 1)) ? "是" : "否"));
+            }
+            if (string.IsNullOrEmpty(name) || name == "信号分析")
+            {
+                sb.AppendLine(SigAnal.Sig_Line(LastSig));
+            }
+            if ((Host != null) && (string.IsNullOrEmpty(name) || name == "718设备通信" || name == "718图表"))
+            {
+                sb.Append(Host.Host_Ctx());
+            }
+            if ((Pipe != null) && (string.IsNullOrEmpty(name) || name == "718数据链路"))
+            {
+                sb.Append(DeepSeekClient.Ds_Snap(Pipe.Pv_Snap()));
+            }
+            if (string.IsNullOrEmpty(name) || name == "多传感器")
+            {
+                sb.AppendLine(MultiSensorAnalytics.Anl_Compute(Hub.State.Sensors, "", 200).Summary);
+            }
+            return sb.ToString();
+        }
+
+        private string ExecAiAct(t_AiAct a)
+        {
+            string r = "未执行";
+            switch ((a != null) ? a.Op : "")
+            {
+                case "read_conc": ReadConc(); r = "已读浓度 " + TxtConc.Text; break;
+                case "read_temp": ReadTemp(); r = "已读温度 " + TxtTemp.Text; break;
+                case "read_zero": ReadZero(); r = "已读零点 " + TxtZeroDec.Text; break;
+                case "read_full": ReadFull(); r = "已读满量程 " + TxtFullDec.Text; break;
+                case "read_filter":
+                    r = ReadFiltMode();
+                    break;
+                case "read_flag":
+                    r = ReadFlagNow();
+                    break;
+                case "read_regs":
+                    r = ReadRegsNow();
+                    break;
+                case "read_alarm":
+                    r = Hub.Alarms.Alm_Ctx(12);
+                    break;
+                case "read_sess":
+                    r = Hub.Sess.Log_Ctx(16, 16);
+                    break;
+                case "read_frame":
+                    r = "TX=" + (TxtFrame.Text ?? "") + " RX=" + (TxtRsp.Text ?? "");
+                    break;
+                case "write_filter":
+                case "write_0065":
+                    r = WriteFiltMode(a.N);
+                    break;
+                case "set_conck":
+                    r = SetConcK(a);
+                    break;
+                case "set_corr":
+                    r = SetCorrAct(a);
+                    break;
+                case "set_host_filter":
+                    r = SetHostFlt(a);
+                    break;
+                case "start_mon": BtnStartMon_Click(this, new RoutedEventArgs()); r = "已开始监控"; break;
+                case "stop_mon": Hub.Monitor.Mon_Stop(); r = "已停止监控"; break;
+                case "set_alarm": TxtAbn.Text = a.V.ToString("0.0"); AbnTh = a.V; r = "告警阈=" + a.V; break;
+                case "cal_zero": r = DoCalZero(); break;
+                case "cal_full": r = Hub.Proto.IsConnected && Hub.Proto.CalibrateFullScale(a.V) ? "满量程校准成功" : "满量程校准失败"; break;
+                case "send_ascii":
+                    TxtFrame.Text = a.S;
+                    r = Hub.Proto.IsConnected ? ("已发送 " + a.S) : "未连接";
+                    if (Hub.Proto.IsConnected) { TxtRsp.Text = Hub.Proto.SendCustomMessage(a.S) ?? ""; }
+                    break;
+                default:
+                    r = (Host != null) ? Host.Host_Act(a) : "请先进入718模式";
+                    break;
+            }
+            return r;
+        }
+
+        private string ReadFlagNow()
+        {
+            string r;
+            ushort f;
+            r = "未连接";
+            switch (Hub.Proto.IsConnected ? 1 : 0)
+            {
+                case 1:
+                    try
+                    {
+                        f = (ushort)Hub.Proto.ReadRawAt(ModbusRegisterMap.FlagAddr);
+                        Hub.State.Probe.Flag = f;
+                        Hub.State.Probe.Text = ProbeReg.Pr_Flag(f);
+                        Hub.State.Probe.At = DateTime.Now;
+                        PaintFlag();
+                        r = "FLAGS 0x" + f.ToString("X4") + " " + Hub.State.Probe.Text;
+                    }
+                    catch (Exception ex)
+                    {
+                        r = "读 FLAGS 失败: " + ex.Message;
+                    }
+                    break;
+                default:
+                    break;
+            }
+            return r;
+        }
+
+        private string ReadRegsNow()
+        {
+            t_RegSnap s;
+            string r;
+            r = "未连接";
+            switch (Hub.Proto.IsConnected ? 1 : 0)
+            {
+                case 1:
+                    s = GrabRegs();
+                    ApplySnap(s);
+                    r = "FLAGS " + s.FlagHint + " 输出=" + ((s.Filt == 1) ? "滤波" : "原始")
+                        + " 版本=" + s.Ver + " SN=" + s.Sn;
+                    break;
+                default:
+                    break;
+            }
+            return r;
+        }
+
+        private string SetConcK(t_AiAct a)
+        {
+            string r;
+            switch (((a.S ?? "").ToLowerInvariant() == "temp") ? 1 : 0)
+            {
+                case 1:
+                    TxtTempK.Text = a.V.ToString("G5", CultureInfo.InvariantCulture);
+                    r = "TempK=" + TxtTempK.Text;
+                    break;
+                default:
+                    TxtConcK.Text = a.V.ToString("G5", CultureInfo.InvariantCulture);
+                    r = "ConcK=" + TxtConcK.Text;
+                    break;
+            }
+            SyncMonOpt();
+            return r;
+        }
+
+        private string SetCorrAct(t_AiAct a)
+        {
+            CmbCorrMode.SelectedIndex = ClampIdx(a.N, 2);
+            TxtCoeff.Text = a.V.ToString("G5", CultureInfo.InvariantCulture);
+            ChkTempCorr.IsChecked = ((a.S ?? "").ToLowerInvariant() != "off");
+            SyncMonOpt();
+            return "温补=" + ((ChkTempCorr.IsChecked == true) ? CorrName(Corr.Mode) : "关")
+                + " k1=" + TxtCoeff.Text;
+        }
+
+        private string SetHostFlt(t_AiAct a)
+        {
+            int on;
+            on = (a.N == 1) ? 1 : 0;
+            switch ((a.S ?? "").ToLowerInvariant())
+            {
+                case "med":
+                    EnMed = (on == 1);
+                    ChkFltMed.IsChecked = EnMed;
+                    ChkMed.IsChecked = EnMed;
+                    break;
+                case "kal":
+                    EnKal = (on == 1);
+                    ChkFltKal.IsChecked = EnKal;
+                    ChkKal.IsChecked = EnKal;
+                    break;
+                case "mk":
+                    EnMk = (on == 1);
+                    ChkFltMk.IsChecked = EnMk;
+                    ChkMk.IsChecked = EnMk;
+                    break;
+                case "std":
+                    EnStd = (on == 1);
+                    ChkFltStd.IsChecked = EnStd;
+                    ChkStd.IsChecked = EnStd;
+                    break;
+                default:
+                    break;
+            }
+            Hub.Filter.Flt_Recompute(TakeFltPar());
+            return "上位机滤波 " + a.S + "=" + ((on == 1) ? "开" : "关");
+        }
+
+        private void FillNext(t_DiagIn d)
+        {
+            string[] qs;
+            int i;
+            Button b;
+            PnlAiNext.Children.Clear();
+            qs = AiDiag.Diag_Next(d);
+            for (i = 0; i < qs.Length; i++)
+            {
+                b = new Button();
+                b.Content = (qs[i].Length > 18) ? (qs[i].Substring(0, 18) + "…") : qs[i];
+                b.Tag = qs[i];
+                b.Style = (Style)FindResource("NeutralBtn");
+                b.Click += BtnQ_Click;
+                PnlAiNext.Children.Add(b);
+            }
+        }
+
+        private string CurTab()
+        {
+            TabItem t = Tabs.SelectedItem as TabItem;
+            return (t != null) ? (t.Header as string) : "";
+        }
+
+        private void Tabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            switch (Ready ? 1 : 0)
+            {
+                case 1:
+                    Hub.Hub_RecOp("切页", CurTab(), CurTab());
+                    UiDirty = true;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        #endregion
+
+        #region 工具
+
+        private static int ClampIdx(int v, int max)
+        {
+            int r;
+            r = v;
+            r = (r < 0) ? 0 : r;
+            r = (r > max) ? 0 : r;
+            return r;
+        }
+
+        private string DoCalZero()
+        {
+            string r;
+            r = "零点校准失败";
+            switch (Hub.Proto.IsConnected && Hub.Proto.CalibrateZeroPoint() ? 1 : 0)
+            {
+                case 1:
+                    GrabZeroT();
+                    r = "零点校准成功 T0=" + Corr.RefT.ToString("F2");
+                    break;
+                default:
+                    break;
+            }
+            return r;
+        }
+
+        private static int ParseInt(string s, int def)
+        {
+            int n;
+            return int.TryParse(s, out n) ? n : def;
+        }
+
+        private static double ParseDouble(string s, double def)
+        {
+            double n;
+            return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out n)
+                || double.TryParse(s, out n) ? n : def;
+        }
+
+        private static T ParseEnum<T>(string s, T def) where T : struct
+        {
+            T v;
+            return Enum.TryParse(s, true, out v) ? v : def;
+        }
+
+        private static string ClipText(string t, int n)
+        {
+            string s = (t ?? "").Replace("\r", " ").Replace("\n", "; ");
+            if (s.Length > n) { s = s.Substring(0, n) + "..."; }
+            return s;
+        }
+
+        #endregion
+    }
+}

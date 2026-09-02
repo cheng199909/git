@@ -1,0 +1,172 @@
+using System;
+using System.Collections.Generic;
+
+namespace ModbusASCIIClient.Models
+{
+    // ==================== 区域：定长环形缓冲 ====================
+    public sealed class RingBuffer<T>
+    {
+        #region 常量与字段
+
+        private readonly T[] _buf;
+        private readonly int _cap;
+        private int _head;
+        private int _count;
+
+        #endregion
+
+        #region 属性
+
+        public int Count
+        {
+            get { return _count; }
+        }
+
+        public int Capacity
+        {
+            get { return _cap; }
+        }
+
+        public T this[int index]
+        {
+            get
+            {
+                if ((index < 0) || (index >= _count))
+                {
+                    throw new ArgumentOutOfRangeException(nameof(index));
+                }
+                return _buf[(_head + index) % _cap];
+            }
+            set
+            {
+                if ((index < 0) || (index >= _count))
+                {
+                    throw new ArgumentOutOfRangeException(nameof(index));
+                }
+                _buf[(_head + index) % _cap] = value;
+            }
+        }
+
+        #endregion
+
+        #region 构造
+
+        public RingBuffer(int capacity)
+        {
+            if (capacity < 1)
+            {
+                capacity = 1;
+            }
+            _cap = capacity;
+            _buf = new T[capacity];
+            _head = 0;
+            _count = 0;
+        }
+
+        #endregion
+
+        #region 对外方法
+
+        /* 满员覆盖最旧元素，O(1) 追加。 */
+        public void Add(T item)
+        {
+            if (_count < _cap)
+            {
+                _buf[(_head + _count) % _cap] = item;
+                _count++;
+            }
+            else
+            {
+                _buf[_head] = item;
+                _head = (_head + 1) % _cap;
+            }
+        }
+
+        public T Last()
+        {
+            T result = default(T);
+            if (_count > 0)
+            {
+                result = this[_count - 1];
+            }
+            return result;
+        }
+
+        public void SetLast(T item)
+        {
+            if (_count > 0)
+            {
+                int idx = (_head + _count - 1) % _cap;
+                _buf[idx] = item;
+            }
+        }
+
+        public void Clear()
+        {
+            _head = 0;
+            _count = 0;
+            Array.Clear(_buf, 0, _cap);
+        }
+
+        public List<T> ToList()
+        {
+            List<T> list = new List<T>(_count);
+            int i;
+            for (i = 0; i < _count; i++)
+            {
+                list.Add(this[i]);
+            }
+            return list;
+        }
+
+        /* 拷贝到已有数组，返回实际点数，供图表复用缓冲。 */
+        public int CopyTo(T[] dst)
+        {
+            int n;
+            int i;
+            n = 0;
+            switch (dst == null ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    n = (_count < dst.Length) ? _count : dst.Length;
+                    for (i = 0; i < n; i++)
+                    {
+                        dst[i] = this[i];
+                    }
+                    break;
+            }
+            return n;
+        }
+
+        /* 只拷贝尾部 last 点，用于限长绘图。 */
+        public int CopyTail(T[] dst, int last)
+        {
+            int n;
+            int start;
+            int i;
+            n = 0;
+            switch ((dst == null) || (last <= 0) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    n = (_count < last) ? _count : last;
+                    if (n > dst.Length)
+                    {
+                        n = dst.Length;
+                    }
+                    start = _count - n;
+                    for (i = 0; i < n; i++)
+                    {
+                        dst[i] = this[start + i];
+                    }
+                    break;
+            }
+            return n;
+        }
+
+        #endregion
+    }
+}

@@ -1,0 +1,397 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Ports;
+using System.Linq;
+using System.Runtime.Versioning;
+using System.Security.Cryptography;
+using System.Text;
+using Newtonsoft.Json;
+using ModbusASCIIClient.Models;
+
+namespace ModbusASCIIClient.Services
+{
+    // ==================== 区域：配置持久化 ====================
+    /* 原子写盘；DeepSeek Key 用当前用户 DPAPI 加密后带 dpapi: 前缀保存。 */
+    public sealed class ConfigStore
+    {
+        #region 字段
+
+        private readonly string _baseDir;
+        private readonly Action<string> _log;
+
+        #endregion
+
+        #region 构造
+
+        public ConfigStore(string baseDir, Action<string> log)
+        {
+            _baseDir = baseDir;
+            _log = log;
+        }
+
+        #endregion
+
+        #region 路径
+
+        private string SensorsPath
+        {
+            get { return Path.Combine(_baseDir, "sensors_config.json"); }
+        }
+
+        private string FilterPath
+        {
+            get { return Path.Combine(_baseDir, "filter_params.json"); }
+        }
+
+        private string AppPath
+        {
+            get { return Path.Combine(_baseDir, "app_config.json"); }
+        }
+
+        #endregion
+
+        #region 对外方法 Sns_/Flt_
+
+        public void Sns_Save(IList<SensorConfig> sensors)
+        {
+            try
+            {
+                var data = sensors.Select(s => new
+                {
+                    s.Name,
+                    s.PortName,
+                    s.BaudRate,
+                    s.Parity,
+                    s.DataBits,
+                    s.StopBits,
+                    s.SlaveId,
+                    ColorArgb = s.ColorArgb,
+                    s.Enabled,
+                    s.IntervalMs,
+                    s.ShowOnChart
+                }).ToList();
+                FileAtom.Write(SensorsPath, JsonConvert.SerializeObject(data, Formatting.Indented));
+                _log?.Invoke("多传感器配置已保存");
+            }
+            catch (Exception ex)
+            {
+                _log?.Invoke($"保存多传感器配置失败: {ex.Message}");
+            }
+        }
+
+        public List<SensorConfig> Sns_Load()
+        {
+            List<SensorConfig> result = new List<SensorConfig>();
+            try
+            {
+                if (!File.Exists(SensorsPath))
+                {
+                    return result;
+                }
+                string json = File.ReadAllText(SensorsPath);
+                List<t_SensorDto> data = JsonConvert.DeserializeObject<List<t_SensorDto>>(json);
+                if (data == null)
+                {
+                    return result;
+                }
+                foreach (t_SensorDto item in data)
+                {
+                    SensorConfig sensor = new SensorConfig
+                    {
+                        Name = string.IsNullOrEmpty(item.Name) ? "传感器" : item.Name,
+                        PortName = string.IsNullOrEmpty(item.PortName) ? "COM1" : item.PortName,
+                        BaudRate = item.BaudRate > 0 ? item.BaudRate : 115200,
+                        Parity = item.Parity,
+                        DataBits = item.DataBits > 0 ? item.DataBits : 8,
+                        StopBits = item.StopBits,
+                        SlaveId = item.SlaveId > 0 ? item.SlaveId : 248,
+                        ColorArgb = item.ColorArgb != 0 ? item.ColorArgb : unchecked((int)0xFFF5F5DC),
+                        Enabled = item.Enabled,
+                        IntervalMs = item.IntervalMs > 0 ? item.IntervalMs : 500,
+                        ShowOnChart = item.ShowOnChart
+                    };
+                    result.Add(sensor);
+                }
+                _log?.Invoke($"已加载 {result.Count} 个传感器配置");
+            }
+            catch (Exception ex)
+            {
+                _log?.Invoke($"加载多传感器配置失败: {ex.Message}");
+            }
+            return result;
+        }
+
+        public void Flt_Save(object filterParams)
+        {
+            try
+            {
+                FileAtom.Write(FilterPath, JsonConvert.SerializeObject(filterParams, Formatting.Indented));
+                _log?.Invoke("滤波参数已保存");
+            }
+            catch (Exception ex)
+            {
+                _log?.Invoke($"保存滤波参数失败: {ex.Message}");
+            }
+        }
+
+        public T Flt_Load<T>() where T : class
+        {
+            T result = null;
+            try
+            {
+                if (!File.Exists(FilterPath))
+                {
+                    return result;
+                }
+                result = JsonConvert.DeserializeObject<T>(File.ReadAllText(FilterPath));
+                _log?.Invoke("滤波参数已加载");
+            }
+            catch (Exception ex)
+            {
+                _log?.Invoke($"加载滤波参数失败: {ex.Message}");
+            }
+            return result;
+        }
+
+        public t_AppConfig App_Load()
+        {
+            t_AppConfig cfg = new t_AppConfig();
+            try
+            {
+                if (!File.Exists(AppPath))
+                {
+                    return cfg;
+                }
+                t_AppConfig loaded = JsonConvert.DeserializeObject<t_AppConfig>(File.ReadAllText(AppPath));
+                if (loaded != null)
+                {
+                    cfg = loaded;
+                    if ((cfg.Host != null) && !string.IsNullOrEmpty(cfg.Host.DeepSeekKey))
+                    {
+                        cfg.Host.DeepSeekKey = SecretBox.Unprotect(cfg.Host.DeepSeekKey);
+                    }
+                    if (cfg.WorkMode == 0)
+                    {
+                        cfg.WorkMode = cfg.MultiMode ? 2 : 0;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _log?.Invoke("加载应用配置失败: " + ex.Message);
+            }
+            return cfg;
+        }
+
+        public void App_Save(t_AppConfig cfg)
+        {
+            try
+            {
+                if (cfg == null)
+                {
+                    return;
+                }
+                if (cfg.Host == null)
+                {
+                    cfg.Host = new t_HostCfg();
+                }
+                string plain = cfg.Host.DeepSeekKey ?? "";
+                cfg.Host.DeepSeekKey = SecretBox.Protect(plain);
+                FileAtom.Write(AppPath, JsonConvert.SerializeObject(cfg, Formatting.Indented));
+                cfg.Host.DeepSeekKey = plain;
+            }
+            catch (Exception ex)
+            {
+                _log?.Invoke("保存应用配置失败: " + ex.Message);
+            }
+        }
+
+        #endregion
+
+        #region 内部类型
+
+        private sealed class t_SensorDto
+        {
+            public string Name { get; set; }
+            public string PortName { get; set; }
+            public int BaudRate { get; set; } = 115200;
+            public Parity Parity { get; set; } = Parity.None;
+            public int DataBits { get; set; } = 8;
+            public StopBits StopBits { get; set; } = StopBits.One;
+            public int SlaveId { get; set; } = 248;
+            public int ColorArgb { get; set; }
+            public bool Enabled { get; set; } = true;
+            public int IntervalMs { get; set; } = 500;
+            public bool ShowOnChart { get; set; } = true;
+        }
+
+        #endregion
+    }
+
+    // ==================== 区域：原子写文件 ====================
+    /* 先写 .tmp 再 Replace，避免断电留下半截 JSON，并保留上一版备份。 */
+    public static class FileAtom
+    {
+        public static void Write(string path, string text)
+        {
+            string tmp = path + ".tmp";
+            string bak = path + ".bak";
+            File.WriteAllText(tmp, text, Encoding.UTF8);
+            switch (File.Exists(path) ? 1 : 0)
+            {
+                case 1:
+                    try
+                    {
+                        File.Replace(tmp, path, bak, true);
+                    }
+                    catch (PlatformNotSupportedException)
+                    {
+                        File.Move(tmp, path, true);
+                    }
+                    break;
+                default:
+                    File.Move(tmp, path);
+                    break;
+            }
+        }
+    }
+
+    // ==================== 区域：密钥保护 ====================
+    /* CurrentUser DPAPI；落盘串以 dpapi: 前缀标识密文。 */
+    [SupportedOSPlatform("windows")]
+    public static class SecretBox
+    {
+        private const string Prefix = "dpapi:";
+
+        public static string Protect(string plain)
+        {
+            string outp = "";
+            switch (string.IsNullOrEmpty(plain) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    try
+                    {
+                        byte[] raw = Encoding.UTF8.GetBytes(plain);
+                        byte[] enc = ProtectedData.Protect(raw, null, DataProtectionScope.CurrentUser);
+                        outp = Prefix + Convert.ToBase64String(enc);
+                    }
+                    catch
+                    {
+                        outp = plain;
+                    }
+                    break;
+            }
+            return outp;
+        }
+
+        public static string Unprotect(string stored)
+        {
+            string outp = stored ?? "";
+            switch ((outp.Length >= Prefix.Length) && outp.StartsWith(Prefix, StringComparison.Ordinal) ? 1 : 0)
+            {
+                case 1:
+                    try
+                    {
+                        byte[] enc = Convert.FromBase64String(outp.Substring(Prefix.Length));
+                        byte[] raw = ProtectedData.Unprotect(enc, null, DataProtectionScope.CurrentUser);
+                        outp = Encoding.UTF8.GetString(raw);
+                    }
+                    catch
+                    {
+                        outp = "";
+                    }
+                    break;
+                default:
+                    break;
+            }
+            return outp;
+        }
+    }
+
+    public sealed class t_CommCfg
+    {
+        public string Port = "";
+        public string Baud = "115200";
+        public string Parity = "None";
+        public string DataBits = "8";
+        public string StopBits = "One";
+        public int SlaveId = 248;
+        public int IntervalMs = 500;
+        public double ConcK = 0.01;
+        public double TempK = 0.1;
+    }
+
+    public sealed class t_HostCfg
+    {
+        public string Baud = "115200";
+        public int IntervalIndex = 2;
+        public bool Fast = true;
+        public int UpMsIndex = 1;
+        public decimal Alarm = 10;
+        public decimal LocalG = 16;
+        public decimal LocalA = 16;
+        public decimal TargetG = 16;
+        public decimal TargetA = 16;
+        public decimal Channel = 0;
+        public int AirIndex = 0;
+        public string DeepSeekKey = "";
+        public bool AiReason = true;
+        public bool AiAllPage;
+        public bool AiAutoAlm;
+        /* 0=未选 1=单机 2=多机 3=718 */
+        public int WorkMode;
+        /* 718 上位机 TEC 温补，与单传感器红外温补分开 */
+        public bool TecCorrOn;
+        public double TecK = -0.3;
+        public double TecT0 = 25.0;
+        /* 718 上位机红外温补，可与 TEC 同时开 */
+        public bool IrCorrOn;
+        public double IrK = -0.3;
+        public double IrT0 = 25.0;
+        /* 718 图表缓冲点数：400/800/2000/5000 */
+        public int ChartCap = 800;
+        /* 通道 Id -> #RRGGBB */
+        public Dictionary<string, string> ChartHex = new Dictionary<string, string>();
+    }
+
+    public sealed class t_AppConfig
+    {
+        public t_CommCfg Comm = new t_CommCfg();
+        public t_HostCfg Host = new t_HostCfg();
+        public bool MultiMode;
+        public int WorkMode;
+        public int CorrMode;
+        public int CorrSrc;
+        public double CorrK1 = -0.3;
+        public double CorrK2;
+        public double[] CorrK1s;
+        public double[] CorrK2s;
+        public bool CorrOn;
+        public int ChartCap = 400;
+        public bool ShowTemp;
+        public int[] ChartKind;
+        public string[] ChartHex;
+        public string[] RegAddr;
+        public bool[] RegShow;
+        public int FltWin = 7;
+        public double FltA = 0.20;
+        public bool FltMed = true;
+        public bool FltKal;
+        public bool FltMk;
+        public bool FltStd;
+        public int FltMedWin = 3;
+        public double FltAlpha = 0.2;
+        public double FltQ = 1e-4;
+        public double FltR = 0.06;
+        public int FltMkWin = 3;
+        public double FltMkQ = 1e-4;
+        public double FltMkR = 0.1;
+        public int FltStdWin = 7;
+        public double FltStdA = 0.70;
+        public double FltStdThr = 0.5;
+        public int FltStdN = 3;
+    }
+}

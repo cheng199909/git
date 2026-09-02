@@ -1,0 +1,513 @@
+using System;
+using System.Collections.Generic;
+using ModbusASCIIClient.Models;
+using ScottPlot;
+using ScottPlot.Plottables;
+using ScottPlot.TickGenerators;
+using ScottPlot.WPF;
+
+namespace Sf6.Wpf
+{
+    // ==================== 区域：类型 ====================
+    /* Kind: 0曲线 1折线 2散点。 */
+
+    public sealed class t_Skin
+    {
+        public int Kind = 1;
+        public string Hex = "#1E88E5";
+    }
+
+    // ==================== 区域：ScottPlot 增量曲线 ====================
+    /* 左轴 ppm，右轴 ℃/% ；Cap 可改；分系列线型与颜色。 */
+    public sealed class ChartLive
+    {
+        #region 类型
+
+        private sealed class t_Line
+        {
+            public Scatter Plot;
+            public double[] Xs;
+            public double[] Ys;
+            public int Axis;
+        }
+
+        #endregion
+
+        #region 字段
+
+        private readonly WpfPlot View;
+        private readonly Dictionary<string, t_Line> Map = new Dictionary<string, t_Line>();
+        private readonly Dictionary<string, t_Skin> Skin = new Dictionary<string, t_Skin>();
+        private readonly Dictionary<string, VerticalLine> VLine = new Dictionary<string, VerticalLine>();
+        public int Cap = 400;
+        private DateTime NextDraw = DateTime.MinValue;
+        private string LeftName = "ppm";
+        private string RightName = "℃ / %";
+        private string BotName = "时间";
+        private int AxKind;
+
+        #endregion
+
+        public ChartLive(WpfPlot view)
+            : this(view, 0)
+        {
+        }
+
+        public ChartLive(WpfPlot view, int xy)
+        {
+            View = view;
+            AxKind = (xy != 0) ? 1 : 0;
+            switch (AxKind)
+            {
+                case 1:
+                    BotName = "温度差 ΔT (℃)";
+                    LeftName = "浓度差 ΔC (ppm)";
+                    RightName = "";
+                    break;
+                default:
+                    break;
+            }
+            FillDef();
+            ApplyAxis();
+        }
+
+        #region 对外 Ch_
+
+        public void Ch_AxisName(string left, string right)
+        {
+            LeftName = left ?? "";
+            RightName = right ?? "";
+            ApplyAxis();
+        }
+
+        public void Ch_Xy(string xName, string yName)
+        {
+            AxKind = 1;
+            BotName = xName ?? "";
+            LeftName = yName ?? "";
+            RightName = "";
+            ApplyAxis();
+        }
+
+        public void Ch_Cap(int n)
+        {
+            int v;
+            v = n;
+            v = (v < 400) ? 400 : v;
+            v = (v > 5000) ? 5000 : v;
+            switch (v == Cap ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    Cap = v;
+                    Ch_Reset();
+                    break;
+            }
+        }
+
+        public void Ch_Skin(string id, int kind, string hex)
+        {
+            t_Skin s;
+            t_Line line;
+            s = new t_Skin();
+            s.Kind = ((kind < 0) || (kind > 2)) ? 1 : kind;
+            s.Hex = string.IsNullOrEmpty(hex) ? "#1E88E5" : hex;
+            Skin[id] = s;
+            switch (Map.TryGetValue(id, out line) && (line != null) && (line.Plot != null) ? 1 : 0)
+            {
+                case 1:
+                    PaintSkin(id, line.Plot);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        public void Ch_Put(string id, string legend, RingBuffer<DateTime> ts, RingBuffer<double> ys)
+        {
+            Ch_Put(id, legend, ts, ys, 0);
+        }
+
+        /* axis=0 左轴 ppm；axis=1 右轴 ℃/%。 */
+        public void Ch_Put(string id, string legend, RingBuffer<DateTime> ts, RingBuffer<double> ys, int axis)
+        {
+            int n;
+            int start;
+            int y0;
+            int i;
+            t_Line line;
+            switch ((ts == null) || (ys == null) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    n = ts.Count;
+                    n = (ys.Count < n) ? ys.Count : n;
+                    n = (n > Cap) ? Cap : n;
+                    start = ts.Count - n;
+                    y0 = ys.Count - n;
+                    if (!Map.TryGetValue(id, out line) || (line.Axis != axis) || (line.Xs.Length != Cap))
+                    {
+                        line = Make(id, legend, axis);
+                    }
+                    for (i = 0; i < n; i++)
+                    {
+                        line.Xs[i] = ts[start + i].ToOADate();
+                        line.Ys[i] = ys[y0 + i];
+                    }
+                    line.Plot.LegendText = legend;
+                    line.Plot.MaxRenderIndex = (n > 0) ? (n - 1) : 0;
+                    line.Plot.IsVisible = true;
+                    PaintSkin(id, line.Plot);
+                    break;
+            }
+        }
+
+        public void Ch_PutArr(string id, string legend, DateTime[] ts, double[] ys, int n)
+        {
+            Ch_PutArr(id, legend, ts, ys, n, 0);
+        }
+
+        public void Ch_PutArr(string id, string legend, DateTime[] ts, double[] ys, int n, int axis)
+        {
+            int i;
+            int take;
+            int start;
+            t_Line line;
+            take = n;
+            if (take > Cap) { take = Cap; }
+            if (take < 0) { take = 0; }
+            start = n - take;
+            if (!Map.TryGetValue(id, out line) || (line.Axis != axis) || (line.Xs.Length != Cap))
+            {
+                line = Make(id, legend, axis);
+            }
+            for (i = 0; i < take; i++)
+            {
+                line.Xs[i] = ts[start + i].ToOADate();
+                line.Ys[i] = ys[start + i];
+            }
+            line.Plot.LegendText = legend;
+            line.Plot.MaxRenderIndex = (take > 0) ? (take - 1) : 0;
+            line.Plot.IsVisible = true;
+            PaintSkin(id, line.Plot);
+        }
+
+        public void Ch_PutXy(string id, string legend, double[] xs, double[] ys, int n)
+        {
+            int i;
+            int take;
+            int start;
+            t_Line line;
+            take = n;
+            take = (take > Cap) ? Cap : take;
+            take = (take < 0) ? 0 : take;
+            start = n - take;
+            switch ((xs == null) || (ys == null) || (take < 1) ? 1 : 0)
+            {
+                case 1:
+                    Ch_Show(id, false);
+                    break;
+                default:
+                    switch (Map.TryGetValue(id, out line) && (line != null) && (line.Xs.Length == Cap) ? 1 : 0)
+                    {
+                        case 1:
+                            break;
+                        default:
+                            line = Make(id, legend, 0);
+                            break;
+                    }
+                    ApplyAxis();
+                    for (i = 0; i < take; i++)
+                    {
+                        line.Xs[i] = xs[start + i];
+                        line.Ys[i] = ys[start + i];
+                    }
+                    line.Plot.LegendText = legend;
+                    line.Plot.MaxRenderIndex = take - 1;
+                    line.Plot.IsVisible = true;
+                    PaintSkin(id, line.Plot);
+                    break;
+            }
+        }
+
+        public void Ch_Show(string id, bool on)
+        {
+            t_Line line;
+            switch (Map.TryGetValue(id, out line) && (line != null) && (line.Plot != null) ? 1 : 0)
+            {
+                case 1:
+                    line.Plot.IsVisible = on;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        public void Ch_VLine(string id, double x, string hex, string lab)
+        {
+            VerticalLine ln;
+            string h;
+            h = string.IsNullOrEmpty(hex) ? "#E67E22" : hex;
+            switch (VLine.TryGetValue(id, out ln) && (ln != null) ? 1 : 0)
+            {
+                case 0:
+                    ln = View.Plot.Add.VerticalLine(x);
+                    VLine[id] = ln;
+                    break;
+                default:
+                    break;
+            }
+            try
+            {
+                ln.Position = x;
+                ln.LineColor = ScottPlot.Color.FromHex(h);
+                ln.Text = lab ?? "";
+                ln.IsVisible = true;
+            }
+            catch
+            {
+            }
+        }
+
+        public void Ch_Flush()
+        {
+            NextDraw = DateTime.MinValue;
+            Ch_Refresh();
+        }
+
+        public void Ch_Refresh()
+        {
+            DateTime now = DateTime.Now;
+            switch (now >= NextDraw ? 1 : 0)
+            {
+                case 0:
+                    break;
+                default:
+                    NextDraw = now.AddMilliseconds(300);
+                    try
+                    {
+                        View.Plot.Axes.AutoScale();
+                        View.Refresh();
+                    }
+                    catch
+                    {
+                    }
+                    break;
+            }
+        }
+
+        public void Ch_Reset()
+        {
+            Map.Clear();
+            VLine.Clear();
+            NextDraw = DateTime.MinValue;
+            try
+            {
+                View.Plot.Clear();
+                ApplyAxis();
+                View.Refresh();
+            }
+            catch
+            {
+            }
+        }
+
+        public static int Ch_Near(double oa, RingBuffer<DateTime> ts)
+        {
+            int i;
+            int n;
+            int best;
+            double d;
+            double bestD;
+            n = (ts == null) ? 0 : ts.Count;
+            best = -1;
+            bestD = 1e300;
+            for (i = 0; i < n; i++)
+            {
+                d = Math.Abs(ts[i].ToOADate() - oa);
+                switch (d < bestD ? 1 : 0)
+                {
+                    case 1:
+                        bestD = d;
+                        best = i;
+                        break;
+                    default:
+                        break;
+                }
+            }
+            return best;
+        }
+
+        #endregion
+
+        #region 内部
+
+        private void FillDef()
+        {
+            PutSkin("c", 1, "#1E88E5");
+            PutSkin("k", 1, "#8E24AA");
+            PutSkin("t", 1, "#FB8C00");
+            PutSkin("u0", 1, "#43A047");
+            PutSkin("u1", 1, "#E53935");
+            PutSkin("u2", 1, "#00ACC1");
+            PutSkin("u3", 1, "#6D4C41");
+            PutSkin("raw", 1, "#90A4AE");
+            PutSkin("corr", 1, "#2E7D57");
+            PutSkin("conc", 1, "#1E88E5");
+            PutSkin("temp", 1, "#FB8C00");
+            PutSkin("ir1c", 1, "#43A047");
+            PutSkin("ir1t", 1, "#8E24AA");
+            PutSkin("ir1z", 1, "#00ACC1");
+            PutSkin("ir1s", 1, "#6D4C41");
+            PutSkin("ir2c", 1, "#E53935");
+            PutSkin("ir2t", 1, "#D81B60");
+            PutSkin("ir2z", 1, "#5E35B1");
+            PutSkin("ir2s", 1, "#C0CA33");
+            PutSkin("med", 1, "#00897B");
+            PutSkin("kal", 1, "#5E35B1");
+            PutSkin("mk", 1, "#C0CA33");
+            PutSkin("std", 1, "#D81B60");
+            PutSkin("dt", 2, "#1E88E5");
+            PutSkin("dk", 2, "#8E24AA");
+            PutSkin("mdl", 1, "#E53935");
+            PutSkin("low", 1, "#2E7D57");
+            PutSkin("hi", 1, "#E53935");
+            PutSkin("fft", 1, "#5E35B1");
+            PutSkin("src", 1, "#1E88E5");
+        }
+
+        private void PutSkin(string id, int kind, string hex)
+        {
+            t_Skin s;
+            s = new t_Skin();
+            s.Kind = kind;
+            s.Hex = hex;
+            Skin[id] = s;
+        }
+
+        private void ApplyAxis()
+        {
+            NumericAutomatic bot;
+            NumericAutomatic left;
+            NumericAutomatic right;
+            try
+            {
+                View.Plot.Legend.IsVisible = true;
+                View.Plot.Axes.Left.Label.Text = LeftName;
+                View.Plot.Axes.Right.Label.Text = RightName;
+                View.Plot.Axes.Bottom.Label.Text = (AxKind == 1) ? BotName : "时间";
+                View.Plot.Axes.Right.IsVisible = (AxKind == 0) && !string.IsNullOrEmpty(RightName);
+                switch (AxKind)
+                {
+                    case 1:
+                        bot = new NumericAutomatic();
+                        bot.LabelFormatter = FmtAxis;
+                        left = new NumericAutomatic();
+                        left.LabelFormatter = FmtAxis;
+                        View.Plot.Axes.Bottom.TickGenerator = bot;
+                        View.Plot.Axes.Left.TickGenerator = left;
+                        break;
+                    default:
+                        View.Plot.Axes.DateTimeTicksBottom();
+                        right = new NumericAutomatic();
+                        right.LabelFormatter = FmtAxis;
+                        View.Plot.Axes.Right.TickGenerator = right;
+                        break;
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private t_Line Make(string id, string legend, int axis)
+        {
+            t_Line line;
+            switch (Map.ContainsKey(id) && (Map[id].Plot != null) ? 1 : 0)
+            {
+                case 1:
+                    try { View.Plot.Remove(Map[id].Plot); }
+                    catch { }
+                    break;
+                default:
+                    break;
+            }
+            line = new t_Line
+            {
+                Xs = new double[Cap],
+                Ys = new double[Cap],
+                Axis = axis
+            };
+            line.Plot = View.Plot.Add.Scatter(line.Xs, line.Ys);
+            line.Plot.LegendText = legend;
+            line.Plot.MaxRenderIndex = 0;
+            switch (axis)
+            {
+                case 1:
+                    line.Plot.Axes.YAxis = View.Plot.Axes.Right;
+                    break;
+                default:
+                    line.Plot.Axes.YAxis = View.Plot.Axes.Left;
+                    break;
+            }
+            PaintSkin(id, line.Plot);
+            Map[id] = line;
+            return line;
+        }
+
+        private void PaintSkin(string id, Scatter p)
+        {
+            t_Skin s;
+            int kind;
+            string hex;
+            kind = 1;
+            hex = "#1E88E5";
+            switch (Skin.TryGetValue(id, out s) && (s != null) ? 1 : 0)
+            {
+                case 1:
+                    kind = s.Kind;
+                    hex = s.Hex;
+                    break;
+                default:
+                    break;
+            }
+            try
+            {
+                p.Color = ScottPlot.Color.FromHex(hex);
+            }
+            catch
+            {
+                p.Color = ScottPlot.Color.FromHex("#1E88E5");
+            }
+            switch (kind)
+            {
+                case 0:
+                    p.LineWidth = 1.8f;
+                    p.MarkerSize = 0;
+                    p.Smooth = true;
+                    break;
+                case 2:
+                    p.LineWidth = 0;
+                    p.MarkerSize = 5;
+                    p.Smooth = false;
+                    break;
+                default:
+                    p.LineWidth = 1.5f;
+                    p.MarkerSize = 0;
+                    p.Smooth = false;
+                    break;
+            }
+        }
+
+        private static string FmtAxis(double v)
+        {
+            string s;
+            s = v.ToString("F2");
+            return s;
+        }
+
+        #endregion
+    }
+}

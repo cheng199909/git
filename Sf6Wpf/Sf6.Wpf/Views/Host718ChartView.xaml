@@ -1,0 +1,104 @@
+<UserControl x:Class="Sf6.Wpf.Views.Host718ChartView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:scott="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF">
+    <Grid Margin="8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <Border Grid.Row="0" Background="White" BorderBrush="{StaticResource Border}" BorderThickness="1" Padding="8,6" Margin="0,0,0,6">
+            <UniformGrid Columns="5">
+                <StackPanel Margin="8,0">
+                    <TextBlock Text="原始浓度" Foreground="{StaticResource Muted}" FontSize="12"/>
+                    <TextBlock x:Name="LblLiveRaw" Text="--" FontSize="22" FontWeight="Bold"/>
+                    <TextBlock Text="ppm" Foreground="{StaticResource Muted}" FontSize="11"/>
+                </StackPanel>
+                <StackPanel Margin="8,0">
+                    <TextBlock Text="TEC修正" Foreground="{StaticResource Accent}" FontSize="12"/>
+                    <TextBlock x:Name="LblLiveCorrTec" Text="--" FontSize="22" FontWeight="Bold"
+                               Foreground="{StaticResource Accent}"/>
+                    <TextBlock Text="ppm" Foreground="{StaticResource Muted}" FontSize="11"/>
+                </StackPanel>
+                <StackPanel Margin="8,0">
+                    <TextBlock Text="红外修正" Foreground="#00897B" FontSize="12"/>
+                    <TextBlock x:Name="LblLiveCorrIr" Text="--" FontSize="22" FontWeight="Bold"
+                               Foreground="#00897B"/>
+                    <TextBlock Text="ppm" Foreground="{StaticResource Muted}" FontSize="11"/>
+                </StackPanel>
+                <StackPanel Margin="8,0">
+                    <TextBlock Text="红外温度" Foreground="{StaticResource Muted}" FontSize="12"/>
+                    <TextBlock x:Name="LblLiveIr" Text="--" FontSize="22" FontWeight="Bold"/>
+                    <TextBlock Text="℃" Foreground="{StaticResource Muted}" FontSize="11"/>
+                </StackPanel>
+                <StackPanel Margin="8,0">
+                    <TextBlock Text="TEC温度" Foreground="{StaticResource Muted}" FontSize="12"/>
+                    <TextBlock x:Name="LblLiveTec" Text="--" FontSize="22" FontWeight="Bold"/>
+                    <TextBlock Text="℃" Foreground="{StaticResource Muted}" FontSize="11"/>
+                </StackPanel>
+            </UniformGrid>
+        </Border>
+        <DockPanel Grid.Row="1" Margin="0,0,0,6">
+            <WrapPanel>
+                <CheckBox x:Name="ChkHold" Content="冻结曲线" VerticalAlignment="Center" Margin="4,0"/>
+                <Button Content="清曲线" Style="{StaticResource NeutralBtn}" Click="BtnClr_Click"/>
+                <Label Content="点数" VerticalAlignment="Center" Padding="12,0,4,0"/>
+                <ComboBox x:Name="CmbCap" Width="80" VerticalAlignment="Center" SelectionChanged="CmbCap_Changed">
+                    <ComboBoxItem Content="400"/>
+                    <ComboBoxItem Content="800" IsSelected="True"/>
+                    <ComboBoxItem Content="2000"/>
+                    <ComboBoxItem Content="5000"/>
+                </ComboBox>
+                <TextBlock x:Name="LblChartStat" VerticalAlignment="Center" Margin="12,0,0,0"
+                           Foreground="{StaticResource Muted}"/>
+            </WrapPanel>
+        </DockPanel>
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="280"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Border Grid.Column="0" Background="White" BorderBrush="{StaticResource Border}" BorderThickness="1" Padding="8" Margin="0,0,8,0">
+                <ScrollViewer>
+                    <StackPanel>
+                        <TextBlock Text="温补路线（上位机）" FontWeight="Bold" Foreground="{StaticResource Accent}" Margin="0,0,0,6"/>
+                        <TextBlock Text="可同时勾选。各补各的，对照两条修正曲线和两种温度。" TextWrapping="Wrap"
+                                   Foreground="{StaticResource Muted}" FontSize="11" Margin="0,0,0,8"/>
+                        <CheckBox x:Name="ChkTecCorr" Content="TEC温度修正" VerticalAlignment="Center"
+                                  Checked="TecOpt_Changed" Unchecked="TecOpt_Changed"/>
+                        <DockPanel Margin="0,6,0,0">
+                            <Label Content="k" Width="24" Padding="0"/>
+                            <TextBox x:Name="TxtTecK" Width="70" Text="-0.3"/>
+                            <Label Content="T0" Width="28" Padding="0" Margin="8,0,0,0"/>
+                            <TextBox x:Name="TxtTecT0" Width="60" Text="25.0"/>
+                        </DockPanel>
+                        <WrapPanel Margin="0,6,0,0">
+                            <Button Content="抓T0" Style="{StaticResource NeutralBtn}" Click="BtnCatch_Click"/>
+                            <Button Content="拟合k" Style="{StaticResource PrimaryBtn}" Click="BtnFit_Click"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="LblTecFit" Text="用 TEC 温度拟合 k" TextWrapping="Wrap"
+                                   Foreground="{StaticResource Muted}" Margin="0,4,0,10" FontSize="11"/>
+                        <CheckBox x:Name="ChkIrCorr" Content="红外温度修正" VerticalAlignment="Center"
+                                  Checked="TecOpt_Changed" Unchecked="TecOpt_Changed"/>
+                        <DockPanel Margin="0,6,0,0">
+                            <Label Content="k" Width="24" Padding="0"/>
+                            <TextBox x:Name="TxtIrK" Width="70" Text="-0.3"/>
+                            <Label Content="T0" Width="28" Padding="0" Margin="8,0,0,0"/>
+                            <TextBox x:Name="TxtIrT0" Width="60" Text="25.0"/>
+                        </DockPanel>
+                        <WrapPanel Margin="0,6,0,0">
+                            <Button Content="抓T0" Style="{StaticResource NeutralBtn}" Click="BtnCatchIr_Click"/>
+                            <Button Content="拟合k" Style="{StaticResource PrimaryBtn}" Click="BtnFitIr_Click"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="LblIrFit" Text="用 50ppm 红外温度拟合 k" TextWrapping="Wrap"
+                                   Foreground="{StaticResource Muted}" Margin="0,4,0,10" FontSize="11"/>
+                        <TextBlock Text="上图通道（点色块改颜色）" FontWeight="Bold" Foreground="{StaticResource Accent}" Margin="0,4,0,6"/>
+                        <WrapPanel x:Name="ChartToggles" Orientation="Vertical"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+            <scott:WpfPlot x:Name="Plot" Grid.Column="1"/>
+        </Grid>
+    </Grid>
+</UserControl>

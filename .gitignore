@@ -1,0 +1,49 @@
+# Visual Studio / MSBuild
+.vs/
+[Bb]in/
+[Oo]bj/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+UpgradeLog.htm
+UpgradeLog*.htm
+
+# Logs and local dumps
+*.log
+crash.log
+start.log
+Sf6Wpf/run_err.txt
+Sf6Wpf/run_out.txt
+
+# Local screenshots
+screenshot.png
+screenshot2.png
+*_shot.png
+
+# Signing keys
+*.pfx
+
+# Probe / layout verify output
+_h1_v7_verify/
+Sf6Wpf/_buildchk/
+Sf6Wpf/_layout_verify/
+Sf6Wpf/_probe_verify/
+Sf6Wpf/_probe_verify_final/
+**/_layout_obj/
+**/_layout_build/
+
+# NuGet packages (restore locally)
+packages/
+
+# Node leftover
+.codex-spreadsheet-read/
+node_modules/
+
+# Runtime config may contain API keys
+app_config.json
+**/app_config.json
+
+# OS
+Thumbs.db
+Desktop.ini
