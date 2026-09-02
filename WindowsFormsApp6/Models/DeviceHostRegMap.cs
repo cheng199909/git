@@ -66,7 +66,7 @@ namespace ModbusASCIIClient.Models
                 new t_HostChannel { Id = "raw", Name = "原始浓度", Address = Conc, Scale = 100.0, MonitorDefault = true, ChartDefault = true, SnapIndex = -1, FastIndex = 0 },
                 new t_HostChannel { Id = "conc", Name = "显示浓度", Address = Conc, Scale = 100.0, MonitorDefault = true, ChartDefault = true, SnapIndex = 0, FastIndex = 1 },
                 new t_HostChannel { Id = "peak", Name = "峰值", Address = Peak, Scale = 100.0, MonitorDefault = true, ChartDefault = false, SnapIndex = 1, FastIndex = 2 },
-                new t_HostChannel { Id = "temp", Name = "设备温度", Address = Temp, Scale = 10.0, MonitorDefault = true, ChartDefault = false, SnapIndex = 2, FastIndex = 3 },
+                new t_HostChannel { Id = "temp", Name = "设备温度", Address = Temp, Scale = 100.0, MonitorDefault = true, ChartDefault = false, SnapIndex = 2, FastIndex = 3 },
                 new t_HostChannel { Id = "bat", Name = "电池%", Address = BatPct, Scale = 1.0, MonitorDefault = true, ChartDefault = false, SnapIndex = 3, FastIndex = 4 },
                 new t_HostChannel { Id = "warn", Name = "告警", Address = WarnSta, Scale = 1.0, MonitorDefault = true, ChartDefault = false, SnapIndex = 4, FastIndex = 5 },
                 new t_HostChannel { Id = "meas", Name = "测量状态", Address = MeasSta, Scale = 1.0, MonitorDefault = true, ChartDefault = false, SnapIndex = 5, FastIndex = -1 },
