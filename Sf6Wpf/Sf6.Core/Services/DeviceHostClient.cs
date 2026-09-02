@@ -323,13 +323,32 @@ namespace ModbusASCIIClient.Services
         }
 
         /* Full snap for IR extras; fast read overlays raw/conc/peak/temp/bat/warn. */
+        private static readonly string[] FastOverlayIds = { "raw", "conc", "peak", "temp", "bat", "warn" };
+
         public Dictionary<string, double> PollChannelsMerged(IEnumerable<t_HostChannel> channels)
         {
-            Dictionary<string, double> map = PollChannels(channels, false);
-            Dictionary<string, double> fast = PollChannels(channels, true);
-            foreach (KeyValuePair<string, double> kv in fast)
+            Dictionary<string, double> map;
+            Dictionary<string, double> fast;
+            map = PollChannels(channels, false);
+            /* Quiet auto-poll often drops full read; retry once so ir1t (snap v10) is present. */
+            if (!map.ContainsKey("ir1t"))
             {
-                map[kv.Key] = kv.Value;
+                Thread.Sleep(250);
+                Dictionary<string, double> retry = PollChannels(channels, false);
+                foreach (KeyValuePair<string, double> kv in retry)
+                {
+                    map[kv.Key] = kv.Value;
+                }
+            }
+            Thread.Sleep(180);
+            fast = PollChannels(channels, true);
+            foreach (string id in FastOverlayIds)
+            {
+                double v;
+                if (fast.TryGetValue(id, out v))
+                {
+                    map[id] = v;
+                }
             }
             return map;
         }

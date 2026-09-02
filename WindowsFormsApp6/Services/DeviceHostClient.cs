@@ -275,11 +275,28 @@ namespace ModbusASCIIClient.Services
 
         public Dictionary<string, double> PollChannelsMerged(IEnumerable<t_HostChannel> channels)
         {
-            Dictionary<string, double> map = PollChannels(channels, false);
-            Dictionary<string, double> fast = PollChannels(channels, true);
-            foreach (KeyValuePair<string, double> kv in fast)
+            Dictionary<string, double> map;
+            Dictionary<string, double> fast;
+            map = PollChannels(channels, false);
+            if (!map.ContainsKey("ir1t"))
             {
-                map[kv.Key] = kv.Value;
+                Thread.Sleep(250);
+                Dictionary<string, double> retry = PollChannels(channels, false);
+                foreach (KeyValuePair<string, double> kv in retry)
+                {
+                    map[kv.Key] = kv.Value;
+                }
+            }
+            Thread.Sleep(180);
+            fast = PollChannels(channels, true);
+            string[] overlay = { "raw", "conc", "peak", "temp", "bat", "warn" };
+            foreach (string id in overlay)
+            {
+                double v;
+                if (fast.TryGetValue(id, out v))
+                {
+                    map[id] = v;
+                }
             }
             return map;
         }

@@ -988,8 +988,8 @@ namespace Sf6.Wpf.Views
                     for (i = 0; i < Channels.Count; i++)
                     {
                         id = Channels[i].Id;
-                        /* Do not carry forward fast-read-only fields (e.g. raw). */
-                        switch (Channels[i].CanChart && Channels[i].SnapIndex >= 0
+                        /* Keep full-snap fields (ir1t etc.) when UP/fast frames omit them. */
+                        switch (Channels[i].SnapIndex >= 0
                             && !map.ContainsKey(id) && LastMap.TryGetValue(id, out v) ? 1 : 0)
                         {
                             case 1:
@@ -2343,19 +2343,17 @@ namespace Sf6.Wpf.Views
                         {
                             case 1:
                                 ApplySt(st);
-                                /* ST frame has no raw concentration. Read C immediately so
-                                 * the idle status refresh also updates the raw concentration. */
-                                Dictionary<string, double> fastMap = await Task.Run(() =>
+                                Dictionary<string, double> sampleMap = await Task.Run(() =>
                                 {
                                     Client.QuietLog = true;
-                                    Dictionary<string, double> values = Client.PollChannels(Channels, true);
+                                    Dictionary<string, double> values = Client.PollChannelsMerged(Channels);
                                     Client.QuietLog = false;
                                     return values;
                                 });
-                                if ((fastMap != null) && (fastMap.Count > 0))
+                                if ((sampleMap != null) && (sampleMap.Count > 0))
                                 {
                                     LinkWatch.Lw_NoteOk(HostWatch);
-                                    ApplySamples(fastMap, false);
+                                    ApplySamples(sampleMap, false);
                                 }
                                 break;
                             default:
