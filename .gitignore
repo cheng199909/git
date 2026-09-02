@@ -16,6 +16,8 @@
 *.map
 *.hex
 *.bin
+# OTA release artifact (tracked for version management)
+!PJ718/bsp/imxrt/PJ718/DebugInFlash/update.bin
 *.Bak
 
 # Local build logs, serial captures, and generated Keil text listings.

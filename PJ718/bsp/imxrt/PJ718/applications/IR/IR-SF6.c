@@ -1730,17 +1730,17 @@ void main_page(range_type_t range_t, char *user_data)
         set_sta_1000ppm(oor);
     }
 
-    /* 50->1000: OOR or conc>55; 1000->50: conc<45 and not OOR */
+    /* 50->1000: conc>60 only; 1000->50: conc<50 only; OOR does not trigger switch */
     switch (current_range)
     {
         case _50_PPM:
-            if ((oor != RT_FALSE) || (conc > 55.0f))
+            if (conc > 60.0f)
             {
                 do_up = 1U;
             }
             break;
         case _1000_PPM:
-            if ((conc < 45.0f) && (oor == RT_FALSE))
+            if (conc < 50.0f)
             {
                 do_down = 1U;
             }
@@ -1753,14 +1753,12 @@ void main_page(range_type_t range_t, char *user_data)
     {
         current_range = _1000_PPM;
         set_range_type(_1000_PPM);
-        set_sta_50ppm(RT_TRUE);
         rt_kprintf(">>> SWITCH to 1000ppm (conc=%.2f oor=%d)\n", conc, (int)oor);
     }
     else if (do_down != 0U)
     {
         current_range = _50_PPM;
         set_range_type(_50_PPM);
-        set_sta_50ppm(RT_FALSE);
         rt_kprintf(">>> SWITCH to 50ppm (conc=%.2f oor=%d)\n", conc, (int)oor);
     }
 }

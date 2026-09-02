@@ -878,12 +878,10 @@ static void CmdWrite(uint16_t Val)
             reset_peak_reading(get_unit());
             break;
         case LORA_HOST_CMD_RANGE_50:
-            set_selected_ppm(0U);
-            set_range_type(_50_PPM);
+            /* Range is auto-switched in main_page(); ignore host command. */
             break;
         case LORA_HOST_CMD_RANGE_1000:
-            set_selected_ppm(1U);
-            set_range_type(_1000_PPM);
+            /* Range is auto-switched in main_page(); ignore host command. */
             break;
         default:
             break;
@@ -1121,6 +1119,7 @@ static void SendUpFrame(rt_device_t Dev)
                      (unsigned int)SnapAt(4U));
     CrcSend(Dev, TxLen);
 }
+
 
 static int Scale100(float V)
 {
