@@ -66,9 +66,7 @@ namespace Sf6.Wpf.Views
         private DateTime NextHealth = DateTime.MinValue;
         private DateTime NextChart = DateTime.MinValue;
         private DateTime NextSt = DateTime.MinValue;
-        private DateTime NextSlowPoll = DateTime.MinValue;
         private int PollMs = 1000;
-        private const int SlowPollMs = 5000;
         private bool LoopBusy;
         private TextBox[] BoxS;
         private TextBox[] BoxR;
@@ -372,12 +370,19 @@ namespace Sf6.Wpf.Views
                     }
                     break;
                 default:
-                    await Task.Run(() =>
+                    switch (ChkUp.IsChecked == true ? 1 : 0)
                     {
-                        Client.QuietLog = true;
-                        Client.DrainUplink();
-                        Client.QuietLog = false;
-                    });
+                        case 1:
+                            await Task.Run(() =>
+                            {
+                                Client.QuietLog = true;
+                                Client.DrainUplink();
+                                Client.QuietLog = false;
+                            });
+                            break;
+                        default:
+                            break;
+                    }
                     switch (LoopPhase(now))
                     {
                         case 1:
@@ -456,7 +461,6 @@ namespace Sf6.Wpf.Views
                                             SaveSettings();
                                             LoopTimer.Start();
                                             SyncTimers();
-                                            await StartV8AfterConnectAsync();
                                             Sess?.Log_Op("连接", "718 " + port + " @" + baud, "718设备通信");
                                             await RefreshParmAsync();
                                             await RefreshProbeParmAsync(false);
@@ -532,28 +536,12 @@ namespace Sf6.Wpf.Views
         private async void BtnR50_Click(object sender, RoutedEventArgs e)
         {
             bool ok = await RunCmdThenPoll(() => Client.CmdRange(false));
-            if (ok)
-            {
-                Range1000 = false;
-                RefreshVirt();
-                if (Client.V8Active)
-                {
-                    await Task.Run(() => Client.ResubscribeV8(ReadStreamMs(), false));
-                }
-            }
+            if (ok) { Range1000 = false; RefreshVirt(); }
         }
         private async void BtnR1000_Click(object sender, RoutedEventArgs e)
         {
             bool ok = await RunCmdThenPoll(() => Client.CmdRange(true));
-            if (ok)
-            {
-                Range1000 = true;
-                RefreshVirt();
-                if (Client.V8Active)
-                {
-                    await Task.Run(() => Client.ResubscribeV8(ReadStreamMs(), true));
-                }
-            }
+            if (ok) { Range1000 = true; RefreshVirt(); }
         }
         private async void BtnLock_Click(object sender, RoutedEventArgs e)
         {
@@ -962,24 +950,8 @@ namespace Sf6.Wpf.Views
                 await Task.Run(() =>
                 {
                     Client.QuietLog = !force;
-                    Client.DrainUplink();
-                    switch (Client.V8Active ? 1 : 0)
-                    {
-                        case 1:
-                            switch ((force || (DateTime.UtcNow >= NextSlowPoll)) ? 1 : 0)
-                            {
-                                case 1:
-                                    NextSlowPoll = DateTime.UtcNow.AddMilliseconds(SlowPollMs);
-                                    map = Client.PollChannels(Channels, true);
-                                    break;
-                                default:
-                                    break;
-                            }
-                            break;
-                        default:
-                            map = Client.PollChannels(Channels, true);
-                            break;
-                    }
+                    /* 全量快照含 50ppm 红外温度 0x1003，快读没有该字段 */
+                    map = Client.PollChannels(Channels, false);
                     Client.QuietLog = false;
                 });
                 if ((map != null) && (map.Count > 0))
@@ -987,10 +959,6 @@ namespace Sf6.Wpf.Views
                     LinkWatch.Lw_NoteOk(HostWatch);
                     ApplySamples(map, false);
                     if (PipeOn) { await RefreshPipeAsync(); }
-                }
-                else if (Client.V8Active)
-                {
-                    LinkWatch.Lw_NoteOk(HostWatch);
                 }
                 else
                 {
@@ -1004,36 +972,6 @@ namespace Sf6.Wpf.Views
             {
                 Busy--;
             }
-        }
-
-        private async Task StartV8AfterConnectAsync()
-        {
-            int up;
-            bool v8;
-            up = ReadStreamMs();
-            v8 = await Task.Run(() => Client.TryStartV8Session(up, Range1000));
-            switch (v8 ? 1 : 0)
-            {
-                case 1:
-                    NextSlowPoll = DateTime.UtcNow;
-                    OnLog("H1_V8 订阅 stream@" + up + "ms" + (Client.Ir1kSubscribed ? " +ir1k" : ""));
-                    ChkUp.IsChecked = true;
-                    break;
-                default:
-                    OnLog("H1_V8 不可用，使用兼容快读 H1|RD|C");
-                    break;
-            }
-        }
-
-        private int ReadStreamMs()
-        {
-            int up;
-            string u;
-            up = 500;
-            u = CmbUpMs.Text ?? "";
-            if (u.Contains("200")) { up = 200; }
-            else if (u.Contains("1000")) { up = 1000; }
-            return up;
         }
 
         private void CarryFwd(Dictionary<string, double> map)
@@ -1157,7 +1095,6 @@ namespace Sf6.Wpf.Views
                     LinkWatch.Lw_NoteRetryOk(HostWatch);
                     UpdateLinkUi(true);
                     LoopTimer.Start();
-                    await StartV8AfterConnectAsync();
                     OnLog("718已重连 " + HostPort);
                 }
                 else
@@ -1259,33 +1196,21 @@ namespace Sf6.Wpf.Views
             string t = CmbInterval.Text ?? "";
             if (t.Contains("2000")) { PollMs = 2000; }
             else if (t.Contains("500")) { PollMs = 500; }
-            int up = ReadStreamMs();
+            int up = 500;
+            string u = CmbUpMs.Text ?? "";
+            if (u.Contains("200")) { up = 200; }
+            else if (u.Contains("1000")) { up = 1000; }
             switch (Client.IsConnected ? 1 : 0)
             {
                 case 1:
                     LoopTimer.Start();
-                    switch (Client.V8Active ? 1 : 0)
+                    if (ChkUp.IsChecked == true)
                     {
-                        case 1:
-                            if (ChkUp.IsChecked == true)
-                            {
-                                Task.Run(() => Client.ResubscribeV8(up, Range1000));
-                            }
-                            else
-                            {
-                                Task.Run(() => Client.SubscribeOff());
-                            }
-                            break;
-                        default:
-                            if (ChkUp.IsChecked == true)
-                            {
-                                Task.Run(() => Client.SetUplink(true, up));
-                            }
-                            else
-                            {
-                                Task.Run(() => Client.SetUplink(false, 0));
-                            }
-                            break;
+                        Task.Run(() => Client.SetUplink(true, up));
+                    }
+                    else
+                    {
+                        Task.Run(() => Client.SetUplink(false, 0));
                     }
                     break;
                 default:
@@ -2373,7 +2298,7 @@ namespace Sf6.Wpf.Views
         {
             int p;
             p = 0;
-            switch ((now >= NextPoll) && (ChkAuto.IsChecked == true) ? 1 : 0)
+            switch ((now >= NextPoll) && ((ChkAuto.IsChecked == true) || (ChkUp.IsChecked == true)) ? 1 : 0)
             {
                 case 1:
                     p = 1;

@@ -9,8 +9,7 @@ using ModbusASCIIClient.Models;
 
 namespace ModbusASCIIClient.Services
 {
-    // ==================== 区域：718 设备 Host — H1 客户端 ====================
-    /* 串口 ASCII + 上报 Drain；PollChannels 按快读/全量填 map。 */
+    // ==================== 区域：718 设备 Host — H1_V4 客户端 ====================
     public sealed class t_A39Cfg
     {
         public byte LocalGroup = 16;
@@ -44,45 +43,7 @@ namespace ModbusASCIIClient.Services
         public int Bright = 100;
         public bool PeakEn = true;
         public int Mode;
-        public int WarnVal;
-        public int Alpha;
-        public int Win = 7;
         public bool Supported;
-    }
-
-    /* H1|PR 参数快照（H1_V6+） */
-    public sealed class t_HostParm
-    {
-        public bool Ok;
-        public double Alpha = 0.7;
-        public int Win = 7;
-        public double Kq = 0.01;
-        public double Kr = 0.02;
-        public double Thr = 0.5;
-        public int Stabn = 3;
-        public double Tco;
-        public int Gas50 = 50;
-        public int Gas1000 = 1000;
-        public int Pwm;
-        public double Sett = 40;
-        public double X0;
-        public double Y0;
-        public double X1;
-        public double Y1;
-        public int LinEn;
-        public double TecO = 1;
-        public double TecU = 1;
-        public double[] Std = new double[7];
-        public double[] Real = new double[7];
-    }
-
-    /* H1|PRB 探头参数快照（H1_V7+）：仅 50ppm 的 0x0065 / 0x0066。 */
-    public sealed class t_HostProbeParm
-    {
-        public bool Ok;
-        public string Error = "";
-        public int Filt50;
-        public int Lock50 = 3;
     }
 
     /* H1|RD|P 数据链路快照 */
@@ -109,7 +70,6 @@ namespace ModbusASCIIClient.Services
         public string Raw = "";
     }
 
-    /* ASCII 帧收发；QuietLog 抑制轮询刷屏。 */
     public sealed class DeviceHostClient : IDisposable
     {
         #region 字段
@@ -121,10 +81,6 @@ namespace ModbusASCIIClient.Services
         private int _seq;
         public bool QuietLog { get; set; }
         public t_HostLinkStat Stat { get; private set; }
-        /* H1_V8 订阅会话是否已建立 */
-        public bool V8Active { get; private set; }
-        public bool Ir1kSubscribed { get; private set; }
-        public int StreamPeriodMs { get; private set; }
 
         #endregion
 
@@ -172,14 +128,10 @@ namespace ModbusASCIIClient.Services
                     Stat = new t_HostLinkStat();
                     _seq = 0;
                     Log("已连接 " + portName + " @ " + baudRate);
-                    Log("=== HostClient H1_V8 (SUB/STREAM) + H1_V7 兼容 ===");
+                    Log("=== HostClient H1_V4 ===");
                     Log("注意: 这里必须是 PC侧A39 的USB-TTL口，不是设备调试串口(msh)");
-                    Log("V8: H1|HELLO → H1|SUB|stream@ms:... | 推送 H1|STREAM|...");
-                    Log("兼容: 快读 H1|RD|C | 全量 H1|RD|F(无 ir1k 除非订阅)");
+                    Log("快读 H1|RD|C | 全量 H1|RD|F | 主动上报 H1|UP|ON|<ms>");
                     Log("地址对称 16/16；配置A39时 M0=M1=GND@9600");
-                    V8Active = false;
-                    Ir1kSubscribed = false;
-                    StreamPeriodMs = 0;
                     ok = true;
                 }
                 catch (UnauthorizedAccessException)
@@ -200,26 +152,10 @@ namespace ModbusASCIIClient.Services
             {
                 try
                 {
-                    switch (IsConnected ? 1 : 0)
+                    if (IsConnected)
                     {
-                        case 1:
-                            try
-                            {
-                                if (V8Active)
-                                {
-                                    _port.Write("H1|SUB|OFF\r\n");
-                                }
-                                else
-                                {
-                                    _port.Write("H1|UP|OFF\r\n");
-                                }
-                            }
-                            catch
-                            {
-                            }
-                            break;
-                        default:
-                            break;
+                        try { SetUplinkUnlocked(false, 0); }
+                        catch { /* ignore */ }
                     }
                 }
                 finally
@@ -295,258 +231,6 @@ namespace ModbusASCIIClient.Services
 
         #endregion
 
-        #region H1_V8 订阅
-
-        /* 默认订阅：4 路 stream，不含 ir1k */
-        public bool TryStartV8Session(int streamMs, bool subscribeIr1k)
-        {
-            bool ok = false;
-            lock (_lock)
-            {
-                ok = HelloUnlocked() && SubscribeUnlocked(streamMs, subscribeIr1k);
-            }
-            return ok;
-        }
-
-        public bool ResubscribeV8(int streamMs, bool subscribeIr1k)
-        {
-            bool ok = false;
-            lock (_lock)
-            {
-                ok = SubscribeUnlocked(streamMs, subscribeIr1k);
-            }
-            return ok;
-        }
-
-        public bool SubscribeOff()
-        {
-            bool ok = false;
-            lock (_lock)
-            {
-                ok = SendSubOffUnlocked();
-            }
-            return ok;
-        }
-
-        private bool HelloUnlocked()
-        {
-            bool ok = false;
-            try
-            {
-                if (!IsConnected)
-                {
-                    return false;
-                }
-                ClearRx();
-                _port.Write("H1|HELLO\r\n");
-                if (!QuietLog)
-                {
-                    Log("[Tx] H1|HELLO");
-                }
-                string resp = ReadExpectedFrameUnlocked("H1|OK|HELLO|", _timeoutMs);
-                if (!QuietLog)
-                {
-                    LogRx(resp);
-                }
-                VerifyCrcInFrame(resp);
-                V8Active = resp.IndexOf("H1|OK|HELLO|8", StringComparison.OrdinalIgnoreCase) >= 0;
-                ok = V8Active;
-                if (ok && !QuietLog)
-                {
-                    Log("[H1_V8] HELLO OK");
-                }
-            }
-            catch (Exception ex)
-            {
-                V8Active = false;
-                if (!QuietLog)
-                {
-                    Log("HELLO失败(将用兼容轮询): " + ex.Message);
-                }
-            }
-            return ok;
-        }
-
-        private bool SubscribeUnlocked(int streamMs, bool subscribeIr1k)
-        {
-            bool ok = false;
-            StringBuilder sb;
-            string frame;
-            string resp;
-            int ms;
-
-            ms = streamMs;
-            if (ms < 200) { ms = 200; }
-            if (ms > 5000) { ms = 5000; }
-            sb = new StringBuilder();
-            sb.Append("H1|SUB|stream@");
-            sb.Append(ms.ToString(CultureInfo.InvariantCulture));
-            sb.Append(":conc.disp,conc.raw,ir.temp,temp.tec|off:ir1k");
-            if (subscribeIr1k)
-            {
-                sb.Append("|on:ir1k.conc,ir1k.temp|on:ir1k.snap");
-            }
-            sb.Append("\r\n");
-            frame = sb.ToString();
-            try
-            {
-                if (!IsConnected)
-                {
-                    return false;
-                }
-                ClearRx();
-                _port.Write(frame);
-                Log("[Tx] " + frame.Trim());
-                resp = ReadAckUnlocked(_timeoutMs);
-                LogRx(resp);
-                VerifyCrcInFrame(resp);
-                ok = resp.IndexOf("H1|ACK|SUB", StringComparison.OrdinalIgnoreCase) >= 0
-                     && resp.IndexOf("SUBOFF", StringComparison.OrdinalIgnoreCase) < 0;
-                if (ok)
-                {
-                    V8Active = true;
-                    StreamPeriodMs = ms;
-                    Ir1kSubscribed = subscribeIr1k;
-                    MarkOk();
-                    Log("[H1_V8] SUB OK stream@" + ms + (subscribeIr1k ? " +ir1k" : ""));
-                }
-            }
-            catch (Exception ex)
-            {
-                Log("SUB失败: " + ex.Message);
-            }
-            return ok;
-        }
-
-        private bool SendSubOffUnlocked()
-        {
-            bool ok = false;
-            try
-            {
-                if (!IsConnected)
-                {
-                    return false;
-                }
-                ClearRx();
-                _port.Write("H1|SUB|OFF\r\n");
-                string resp = ReadAckUnlocked(_timeoutMs);
-                ok = resp.IndexOf("H1|ACK|SUBOFF", StringComparison.OrdinalIgnoreCase) >= 0;
-                V8Active = false;
-                StreamPeriodMs = 0;
-                Ir1kSubscribed = false;
-            }
-            catch (Exception ex)
-            {
-                Log("SUB OFF失败: " + ex.Message);
-            }
-            return ok;
-        }
-
-        private static Dictionary<string, double> ParseStreamLike(string resp)
-        {
-            Dictionary<string, double> map = new Dictionary<string, double>();
-            string body;
-            string[] parts;
-            int n;
-
-            body = ExtractH1BodyStatic(resp, "H1|STREAM|");
-            VerifyBodyCrcStatic(body);
-            parts = body.Split('|');
-            /* H1 STREAM disp raw irT tecT [ir1kC ir1kT] CRC */
-            if (parts.Length < 7)
-            {
-                throw new InvalidOperationException("STREAM字段不足 parts=" + parts.Length);
-            }
-            map["conc"] = ParseIntStatic(parts[2], 0) / 100.0;
-            map["raw"] = ParseIntStatic(parts[3], 0) / 100.0;
-            map["ir1t"] = ParseIntStatic(parts[4], 0) / 10.0;
-            map["temp"] = ParseIntStatic(parts[5], 0) / 10.0;
-            n = parts.Length;
-            if (n >= 9)
-            {
-                map["ir2c"] = ParseIntStatic(parts[6], 0) / 100.0;
-                map["ir2t"] = ParseIntStatic(parts[7], 0) / 10.0;
-            }
-            return map;
-        }
-
-        private static string ExtractH1BodyStatic(string resp, string marker)
-        {
-            if (string.IsNullOrEmpty(resp) || resp.IndexOf(marker, StringComparison.OrdinalIgnoreCase) < 0)
-            {
-                throw new TimeoutException("无" + marker);
-            }
-            int start = resp.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
-            string body = resp.Substring(start);
-            int etx = body.IndexOf("|ETX", StringComparison.OrdinalIgnoreCase);
-            if (etx > 0)
-            {
-                body = body.Substring(0, etx);
-            }
-            return body.Replace("\r", "").Replace("\n", "");
-        }
-
-        private static int ParseIntStatic(string s, int def)
-        {
-            int v = def;
-            int n;
-            if (int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out n))
-            {
-                v = n;
-            }
-            return v;
-        }
-
-        private static void VerifyBodyCrcStatic(string body)
-        {
-            string[] parts = body.Split('|');
-            bool pass = false;
-            for (int k = 1; k <= 2; k++)
-            {
-                if (parts.Length <= (k + 2))
-                {
-                    continue;
-                }
-                string crcHex = parts[parts.Length - k].Trim();
-                if (crcHex.Length != 4)
-                {
-                    continue;
-                }
-                ushort expect;
-                if (!ushort.TryParse(crcHex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out expect))
-                {
-                    continue;
-                }
-                StringBuilder pref = new StringBuilder();
-                for (int i = 0; i < parts.Length - k; i++)
-                {
-                    if (i > 0)
-                    {
-                        pref.Append('|');
-                    }
-                    pref.Append(parts[i]);
-                }
-                pref.Append('|');
-                ushort sum = 0;
-                string prefix = pref.ToString();
-                for (int i = 0; i < prefix.Length; i++)
-                {
-                    sum += (byte)prefix[i];
-                }
-                if (sum == expect)
-                {
-                    pass = true;
-                    break;
-                }
-            }
-            if (!pass)
-            {
-                throw new InvalidOperationException("STREAM CRC不符");
-            }
-        }
-
-        #endregion
-
         #region H1 API
 
         public Dictionary<string, double> PollChannels(IEnumerable<t_HostChannel> channels, bool fast)
@@ -611,6 +295,7 @@ namespace ModbusASCIIClient.Services
                 _port.Write(frame);
                 Log("[Tx] " + frame.Trim());
                 LogRaw(ToHex(frame.Trim()));
+                Thread.Sleep(350);
                 string resp = ReadFrameUnlocked(_timeoutMs);
                 LogRx(resp);
                 LogRaw(ToHex(resp));
@@ -630,7 +315,6 @@ namespace ModbusASCIIClient.Services
         public int DrainUplink()
         {
             int n = 0;
-            int take = 0;
             List<Dictionary<string, double>> batch = new List<Dictionary<string, double>>();
             lock (_lock)
             {
@@ -641,10 +325,9 @@ namespace ModbusASCIIClient.Services
                         case 0:
                             break;
                         default:
-                            take = 0;
-                            while ((_port.BytesToRead > 0) && (take < 8))
+                            while (_port.BytesToRead > 0)
                             {
-                                string resp = ReadFrameUnlocked(80);
+                                string resp = ReadFrameUnlocked(400);
                                 if (string.IsNullOrEmpty(resp))
                                 {
                                     break;
@@ -655,13 +338,6 @@ namespace ModbusASCIIClient.Services
                                     MarkOk();
                                     n++;
                                 }
-                                else if (resp.IndexOf("H1|STREAM|", StringComparison.OrdinalIgnoreCase) >= 0)
-                                {
-                                    batch.Add(ParseStreamLike(resp));
-                                    MarkOk();
-                                    n++;
-                                }
-                                take++;
                             }
                             break;
                     }
@@ -701,7 +377,8 @@ namespace ModbusASCIIClient.Services
                 _port.Write(frame);
                 Log("[Tx] " + frame.Trim());
                 LogRaw(ToHex(frame.Trim()));
-                string resp = ReadAckUnlocked(_timeoutMs);
+                Thread.Sleep(350);
+                string resp = ReadFrameUnlocked(_timeoutMs);
                 LogRx(resp);
                 LogRaw(ToHex(resp));
                 VerifyCrcInFrame(resp);
@@ -781,315 +458,6 @@ namespace ModbusASCIIClient.Services
             return ok;
         }
 
-        /* 单键 SET|WARN|…；打包 SET|FLT|LIN|CAL|OTH 用 CmdSetPack。 */
-        public bool CmdSet(string name, int arg)
-        {
-            bool ok = false;
-            lock (_lock) { ok = SendSetBodyUnlocked(name + "|" + arg.ToString(CultureInfo.InvariantCulture)); }
-            return ok;
-        }
-
-        public bool CmdSetPack(string name, int[] args)
-        {
-            bool ok = false;
-            StringBuilder sb = new StringBuilder();
-            int i;
-            sb.Append(name ?? "");
-            switch (args != null ? 1 : 0)
-            {
-                case 1:
-                    for (i = 0; i < args.Length; i++)
-                    {
-                        sb.Append('|');
-                        sb.Append(args[i].ToString(CultureInfo.InvariantCulture));
-                    }
-                    break;
-                default:
-                    break;
-            }
-            lock (_lock)
-            {
-                ok = SendSetBodyUnlocked(sb.ToString());
-                switch (ok ? 1 : 0)
-                {
-                    case 0:
-                        ok = ConfirmPackUnlocked(name, args);
-                        break;
-                    default:
-                        break;
-                }
-            }
-            return ok;
-        }
-
-        public bool CmdSetProbeParm(int filtMode, int lockin)
-        {
-            bool ok = false;
-            if (((filtMode != 0) && (filtMode != 1))
-                || (lockin < 1) || (lockin > ushort.MaxValue))
-            {
-                Log("PRB参数非法 filt=" + filtMode + " lock=" + lockin);
-                return false;
-            }
-            lock (_lock)
-            {
-                if (!IsConnected) { return false; }
-                ok = SendSetBodyUnlocked("PRB|" + filtMode.ToString(CultureInfo.InvariantCulture)
-                    + "|" + lockin.ToString(CultureInfo.InvariantCulture));
-            }
-            return ok;
-        }
-
-        private bool SendSetBodyUnlocked(string body)
-        {
-            bool ok = false;
-            string frame;
-            string resp;
-            string ack;
-            int cut;
-            ack = "";
-            cut = 0;
-            switch (string.IsNullOrWhiteSpace(body) ? 1 : 0)
-            {
-                case 1:
-                    break;
-                default:
-                    try
-                    {
-                        cut = body.IndexOf('|');
-                        ack = (cut > 0) ? body.Substring(0, cut) : body;
-                        frame = "H1|SET|" + body + "\r\n";
-                        ClearRx();
-                        _port.Write(frame);
-                        Log("[Tx] " + frame.Trim());
-                        LogRaw(ToHex(frame.Trim()));
-                        switch (frame.Length > 64 ? 1 : 0)
-                        {
-                            case 1:
-                                Thread.Sleep(120);
-                                break;
-                            default:
-                                Thread.Sleep(30);
-                                break;
-                        }
-                        resp = ReadAckUnlocked(_timeoutMs);
-                        LogRx(resp);
-                        LogRaw(ToHex(resp));
-                        VerifyCrcInFrame(resp);
-                        ok = resp.IndexOf("H1|ACK|" + ack + "|", StringComparison.OrdinalIgnoreCase) >= 0
-                             && resp.IndexOf("|ERR|", StringComparison.OrdinalIgnoreCase) < 0;
-                    }
-                    catch (Exception ex)
-                    {
-                        Log("SET失败: " + ex.Message);
-                    }
-                    break;
-            }
-            return ok;
-        }
-
-        private bool ConfirmPackUnlocked(string name, int[] args)
-        {
-            bool ok = false;
-            t_HostParm p;
-            string nm;
-            nm = name ?? "";
-            p = ReadParmUnlocked();
-            switch ((p.Ok) && (args != null) ? 1 : 0)
-            {
-                case 1:
-                    switch (nm)
-                    {
-                        case "CAL":
-                            ok = SameCal(p, args);
-                            break;
-                        case "PT":
-                            ok = SamePt(p, args);
-                            break;
-                        case "LIN":
-                            ok = SameLin(p, args);
-                            break;
-                        case "FLT":
-                            ok = SameFlt(p, args);
-                            break;
-                        case "OTH":
-                            ok = SameOth(p, args);
-                            break;
-                        default:
-                            break;
-                    }
-                    break;
-                default:
-                    break;
-            }
-            switch (ok ? 1 : 0)
-            {
-                case 1:
-                    Log("未收到ACK，PR已确认 " + nm);
-                    break;
-                default:
-                    break;
-            }
-            return ok;
-        }
-
-        private static int NearMilli(double v, int m)
-        {
-            int n;
-            int d;
-            n = (int)Math.Round(v * 1000.0);
-            d = n - m;
-            switch (d < 0 ? 1 : 0)
-            {
-                case 1:
-                    d = -d;
-                    break;
-                default:
-                    break;
-            }
-            return (d <= 2) ? 1 : 0;
-        }
-
-        private static int NearInt(int v, int m)
-        {
-            int d;
-            d = v - m;
-            switch (d < 0 ? 1 : 0)
-            {
-                case 1:
-                    d = -d;
-                    break;
-                default:
-                    break;
-            }
-            return (d <= 1) ? 1 : 0;
-        }
-
-        private static bool SamePt(t_HostParm p, int[] a)
-        {
-            bool ok = false;
-            int i;
-            i = 0;
-            switch ((a.Length >= 3) && (p.Std != null) && (p.Real != null) ? 1 : 0)
-            {
-                case 1:
-                    i = a[0];
-                    switch ((i >= 0) && (i <= 6)
-                            && (NearMilli(p.Std[i], a[1]) == 1)
-                            && (NearMilli(p.Real[i], a[2]) == 1) ? 1 : 0)
-                    {
-                        case 1:
-                            ok = true;
-                            break;
-                        default:
-                            break;
-                    }
-                    break;
-                default:
-                    break;
-            }
-            return ok;
-        }
-
-        private static bool SameCal(t_HostParm p, int[] a)
-        {
-            bool ok = false;
-            int i;
-            int hit;
-            hit = 0;
-            switch ((a.Length >= 18) && (p.Std != null) && (p.Real != null) ? 1 : 0)
-            {
-                case 1:
-                    hit = 1;
-                    for (i = 0; i < 7; i++)
-                    {
-                        switch ((NearMilli(p.Std[i], a[i]) * NearMilli(p.Real[i], a[7 + i])) == 1 ? 1 : 0)
-                        {
-                            case 0:
-                                hit = 0;
-                                break;
-                            default:
-                                break;
-                        }
-                    }
-                    switch ((hit == 1)
-                            && (NearMilli(p.X0, a[14]) == 1)
-                            && (NearMilli(p.Y0, a[15]) == 1)
-                            && (NearMilli(p.X1, a[16]) == 1)
-                            && (NearMilli(p.Y1, a[17]) == 1) ? 1 : 0)
-                    {
-                        case 1:
-                            ok = true;
-                            break;
-                        default:
-                            break;
-                    }
-                    break;
-                default:
-                    break;
-            }
-            return ok;
-        }
-
-        private static bool SameLin(t_HostParm p, int[] a)
-        {
-            bool ok = false;
-            switch ((a.Length >= 4)
-                    && (NearMilli(p.X0, a[0]) == 1)
-                    && (NearMilli(p.Y0, a[1]) == 1)
-                    && (NearMilli(p.X1, a[2]) == 1)
-                    && (NearMilli(p.Y1, a[3]) == 1) ? 1 : 0)
-            {
-                case 1:
-                    ok = true;
-                    break;
-                default:
-                    break;
-            }
-            return ok;
-        }
-
-        private static bool SameFlt(t_HostParm p, int[] a)
-        {
-            bool ok = false;
-            switch ((a.Length >= 6)
-                    && (NearInt((int)Math.Round(p.Alpha * 100.0), a[0]) == 1)
-                    && (NearInt(p.Win, a[1]) == 1)
-                    && (NearMilli(p.Kq, a[2]) == 1)
-                    && (NearMilli(p.Kr, a[3]) == 1)
-                    && (NearInt((int)Math.Round(p.Thr * 10.0), a[4]) == 1)
-                    && (NearInt(p.Stabn, a[5]) == 1) ? 1 : 0)
-            {
-                case 1:
-                    ok = true;
-                    break;
-                default:
-                    break;
-            }
-            return ok;
-        }
-
-        private static bool SameOth(t_HostParm p, int[] a)
-        {
-            bool ok = false;
-            switch ((a.Length >= 7)
-                    && (NearMilli(p.Tco, a[0]) == 1)
-                    && (NearInt(p.Gas50, a[1]) == 1)
-                    && (NearInt(p.Gas1000, a[2]) == 1)
-                    && (NearInt(p.Pwm, a[3]) == 1)
-                    && (NearInt((int)Math.Round(p.Sett * 10.0), a[4]) == 1)
-                    && (NearInt((int)Math.Round(p.TecO * 100.0), a[5]) == 1)
-                    && (NearInt((int)Math.Round(p.TecU * 100.0), a[6]) == 1) ? 1 : 0)
-            {
-                case 1:
-                    ok = true;
-                    break;
-                default:
-                    break;
-            }
-            return ok;
-        }
-
         public t_HostUiStatus ReadStatus()
         {
             t_HostUiStatus st = new t_HostUiStatus();
@@ -1105,7 +473,8 @@ namespace ModbusASCIIClient.Services
                     _port.Write("H1|ST\r\n");
                     Log("[Tx] H1|ST");
                     LogRaw(ToHex("H1|ST"));
-                    string resp = ReadExpectedFrameUnlocked("H1|OK|ST|", _timeoutMs);
+                    Thread.Sleep(350);
+                    string resp = ReadFrameUnlocked(_timeoutMs);
                     LogRx(resp);
                     LogRaw(ToHex(resp));
                     VerifyCrcInFrame(resp);
@@ -1122,85 +491,6 @@ namespace ModbusASCIIClient.Services
                 }
             }
             return st;
-        }
-
-        public t_HostParm ReadParm()
-        {
-            t_HostParm p = new t_HostParm();
-            lock (_lock) { p = ReadParmUnlocked(); }
-            return p;
-        }
-
-        private t_HostParm ReadParmUnlocked()
-        {
-            t_HostParm p = new t_HostParm();
-            string resp;
-            try
-            {
-                switch (IsConnected ? 1 : 0)
-                {
-                    case 0:
-                        break;
-                    default:
-                        ClearRx();
-                        _port.Write("H1|PR\r\n");
-                        Log("[Tx] H1|PR");
-                        LogRaw(ToHex("H1|PR"));
-                        resp = ReadFrameUnlocked(_timeoutMs);
-                        LogRx(resp);
-                        LogRaw(ToHex(resp));
-                        VerifyCrcInFrame(resp);
-                        p = ParseParm(resp);
-                        switch (p.Ok ? 1 : 0)
-                        {
-                            case 1:
-                                MarkOk();
-                                break;
-                            default:
-                                break;
-                        }
-                        break;
-                }
-            }
-            catch (Exception ex)
-            {
-                MarkFail(ex.Message);
-                Log("PR读取失败: " + ex.Message);
-            }
-            return p;
-        }
-
-        public t_HostProbeParm ReadProbeParm()
-        {
-            t_HostProbeParm p;
-            lock (_lock) { p = ReadProbeParmUnlocked(); }
-            return p;
-        }
-
-        private t_HostProbeParm ReadProbeParmUnlocked()
-        {
-            t_HostProbeParm p = new t_HostProbeParm();
-            try
-            {
-                if (!IsConnected) { return p; }
-                ClearRx();
-                _port.Write("H1|PRB\r\n");
-                Log("[Tx] H1|PRB");
-                LogRaw(ToHex("H1|PRB"));
-                string resp = ReadFrameUnlocked(_timeoutMs);
-                LogRx(resp);
-                LogRaw(ToHex(resp));
-                VerifyCrcInFrame(resp);
-                p = ParseProbeParm(resp);
-                if (p.Ok) { MarkOk(); }
-            }
-            catch (Exception ex)
-            {
-                p.Error = ex.Message;
-                MarkFail(ex.Message);
-                Log("PRB读取失败: " + ex.Message);
-            }
-            return p;
         }
 
         public t_PipeSnap ReadPipe()
@@ -1289,98 +579,7 @@ namespace ModbusASCIIClient.Services
             {
                 st.Mode = ParseInt(parts[9], 0);
             }
-            if (parts.Length > 10)
-            {
-                st.WarnVal = ParseInt(parts[10], 0);
-            }
-            if (parts.Length > 11)
-            {
-                st.Alpha = ParseInt(parts[11], 0);
-            }
-            if (parts.Length > 12)
-            {
-                st.Win = ParseInt(parts[12], 7);
-            }
             return st;
-        }
-
-        private static t_HostParm ParseParm(string resp)
-        {
-            t_HostParm p = new t_HostParm();
-            int idx;
-            int i;
-            string body;
-            string[] parts;
-            idx = (resp != null) ? resp.IndexOf("H1|OK|PR|", StringComparison.OrdinalIgnoreCase) : -1;
-            switch ((idx >= 0) ? 1 : 0)
-            {
-                case 0:
-                    break;
-                default:
-                    body = resp.Substring(idx + "H1|OK|PR|".Length);
-                    parts = body.Split('|');
-                    switch (parts.Length >= 18 ? 1 : 0)
-                    {
-                        case 0:
-                            break;
-                        default:
-                            p.Ok = true;
-                            p.Alpha = ParseInt(parts[0], 70) / 100.0;
-                            p.Win = ParseInt(parts[1], 7);
-                            p.Kq = ParseInt(parts[2], 10) / 1000.0;
-                            p.Kr = ParseInt(parts[3], 20) / 1000.0;
-                            p.Thr = ParseInt(parts[4], 5) / 10.0;
-                            p.Stabn = ParseInt(parts[5], 3);
-                            p.Tco = ParseInt(parts[6], 0) / 1000.0;
-                            p.Gas50 = ParseInt(parts[7], 50);
-                            p.Gas1000 = ParseInt(parts[8], 1000);
-                            p.Pwm = ParseInt(parts[9], 0);
-                            p.Sett = ParseInt(parts[10], 400) / 10.0;
-                            p.X0 = ParseInt(parts[11], 0) / 1000.0;
-                            p.Y0 = ParseInt(parts[12], 0) / 1000.0;
-                            p.X1 = ParseInt(parts[13], 0) / 1000.0;
-                            p.Y1 = ParseInt(parts[14], 0) / 1000.0;
-                            p.LinEn = ParseInt(parts[15], 0);
-                            p.TecO = ParseInt(parts[16], 100) / 100.0;
-                            p.TecU = ParseInt(parts[17], 100) / 100.0;
-                            switch (parts.Length >= 32 ? 1 : 0)
-                            {
-                                case 1:
-                                    for (i = 0; i < 7; i++)
-                                    {
-                                        p.Std[i] = ParseInt(parts[18 + i], 0) / 1000.0;
-                                        p.Real[i] = ParseInt(parts[25 + i], 0) / 1000.0;
-                                    }
-                                    break;
-                                default:
-                                    break;
-                            }
-                            break;
-                    }
-                    break;
-            }
-            return p;
-        }
-
-        private static t_HostProbeParm ParseProbeParm(string resp)
-        {
-            t_HostProbeParm p = new t_HostProbeParm();
-            const string marker = "H1|OK|PRB|";
-            int idx = (resp != null) ? resp.IndexOf(marker, StringComparison.OrdinalIgnoreCase) : -1;
-            if (idx < 0) { return p; }
-            string[] parts = resp.Substring(idx + marker.Length).Split('|');
-            if ((parts.Length >= 2) && string.Equals(parts[0], "ERR", StringComparison.OrdinalIgnoreCase))
-            {
-                p.Error = parts[1].Trim();
-                return p;
-            }
-            if (parts.Length < 3) { return p; }
-
-            p.Filt50 = ParseInt(parts[0], -1);
-            p.Lock50 = ParseInt(parts[1], -1);
-            p.Ok = (p.Filt50 >= 0) && (p.Filt50 <= 1)
-                && (p.Lock50 >= 1) && (p.Lock50 <= ushort.MaxValue);
-            return p;
         }
 
         private static int ParseInt(string s, int def)
@@ -1557,7 +756,7 @@ namespace ModbusASCIIClient.Services
                         Log("[Tx] " + req.Trim());
                     }
                     Thread.Sleep(fast ? 220 : 320);
-                    string resp = ReadExpectedFrameUnlocked(fast ? "H1|OK|C|" : "H1|OK|F|", waitMs);
+                    string resp = ReadFrameUnlocked(waitMs);
                     LogRaw(ToHex(resp));
                     if (!QuietLog)
                     {
@@ -1761,10 +960,6 @@ namespace ModbusASCIIClient.Services
             {
                 body = ExtractH1Body(resp, "H1|UP|");
             }
-            else if (resp.IndexOf("H1|STREAM|", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                body = ExtractH1Body(resp, "H1|STREAM|");
-            }
             else
             {
                 return;
@@ -1943,8 +1138,7 @@ namespace ModbusASCIIClient.Services
                     }
                     if ((all.IndexOf("H1|OK|", StringComparison.OrdinalIgnoreCase) >= 0
                          || all.IndexOf("H1|ACK|", StringComparison.OrdinalIgnoreCase) >= 0
-                         || all.IndexOf("H1|UP|", StringComparison.OrdinalIgnoreCase) >= 0
-                         || all.IndexOf("H1|STREAM|", StringComparison.OrdinalIgnoreCase) >= 0)
+                         || all.IndexOf("H1|UP|", StringComparison.OrdinalIgnoreCase) >= 0)
                         && all.IndexOf('\n') >= 0)
                     {
                         break;
@@ -1955,83 +1149,6 @@ namespace ModbusASCIIClient.Services
                     break;
                 }
                 Thread.Sleep(12);
-            }
-            return sb.ToString().Trim();
-        }
-
-        /* H1 active reports can arrive between a request and its response.
-         * Do not parse an UP frame as the response to ST/C/F, otherwise the
-         * caller reports a false protocol error and the displayed raw jumps. */
-        private string ReadExpectedFrameUnlocked(string expected, int timeoutMs)
-        {
-            DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
-            string frame;
-            int remain;
-
-            while (DateTime.UtcNow < deadline)
-            {
-                remain = (int)(deadline - DateTime.UtcNow).TotalMilliseconds;
-                if (remain < 1)
-                {
-                    break;
-                }
-                frame = ReadFrameUnlocked(remain);
-                if (string.IsNullOrEmpty(frame))
-                {
-                    continue;
-                }
-                if (frame.IndexOf("H1|UP|", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    if (!QuietLog)
-                    {
-                        Log("[H1] skip interleaved UP frame");
-                    }
-                    continue;
-                }
-                if (frame.IndexOf("H1|STREAM|", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    if (!QuietLog)
-                    {
-                        Log("[H1] skip interleaved STREAM frame");
-                    }
-                    continue;
-                }
-                if (frame.IndexOf(expected, StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    return frame;
-                }
-            }
-            throw new TimeoutException("等待 " + expected + " 超时");
-        }
-
-        private string ReadAckUnlocked(int timeoutMs)
-        {
-            StringBuilder sb = new StringBuilder();
-            DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
-            string all;
-            all = "";
-            while (DateTime.UtcNow < deadline)
-            {
-                switch (_port.BytesToRead > 0 ? 1 : 0)
-                {
-                    case 1:
-                        sb.Append(_port.ReadExisting());
-                        all = sb.ToString();
-                        switch (((all.IndexOf("H1|ACK|", StringComparison.OrdinalIgnoreCase) >= 0)
-                                 && ((all.IndexOf('\n') >= 0)
-                                     || (all.IndexOf("ETX", StringComparison.OrdinalIgnoreCase) >= 0))) ? 1 : 0)
-                        {
-                            case 1:
-                                deadline = DateTime.MinValue;
-                                break;
-                            default:
-                                break;
-                        }
-                        break;
-                    default:
-                        Thread.Sleep(12);
-                        break;
-                }
             }
             return sb.ToString().Trim();
         }
@@ -2065,9 +1182,6 @@ namespace ModbusASCIIClient.Services
                 Log("已断开");
             }
             _port = null;
-            V8Active = false;
-            Ir1kSubscribed = false;
-            StreamPeriodMs = 0;
         }
 
         private void MarkOk()
@@ -2094,17 +1208,10 @@ namespace ModbusASCIIClient.Services
 
         private void LogRaw(string rawHex)
         {
-            switch (QuietLog ? 1 : 0)
+            Action<string> h = RawFrame;
+            if (h != null)
             {
-                case 1:
-                    break;
-                default:
-                    Action<string> h = RawFrame;
-                    if (h != null)
-                    {
-                        h(rawHex);
-                    }
-                    break;
+                h(rawHex);
             }
         }
 
