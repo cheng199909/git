@@ -40,6 +40,9 @@ namespace Sf6.Wpf.Views
         private readonly SessionLog Sess;
         private readonly Action<string> AppLog;
         private Dictionary<string, double> LastMap = new Dictionary<string, double>();
+        /* 上一有效原始浓度：抑制偶发 raw=0 造成的温补尖刺 */
+        private double LastGoodRaw = double.NaN;
+        private DateTime LastSampleT = DateTime.MinValue;
         private string HeldPort = "";
         private string HostPort = "";
         private int HostBaud = 115200;
@@ -899,6 +902,8 @@ namespace Sf6.Wpf.Views
             int i;
             string id;
             TextBlock tb;
+            LastGoodRaw = double.NaN;
+            LastSampleT = DateTime.MinValue;
             SeriesT.Clear();
             for (i = 0; i < Channels.Count; i++)
             {
@@ -1026,6 +1031,7 @@ namespace Sf6.Wpf.Views
             int i;
             string id;
             double v;
+            int keep;
             v = 0.0;
             switch (map == null ? 1 : 0)
             {
@@ -1035,8 +1041,9 @@ namespace Sf6.Wpf.Views
                     for (i = 0; i < Channels.Count; i++)
                     {
                         id = Channels[i].Id;
-                        /* Keep full-snap fields (ir1t etc.) when UP/fast frames omit them. */
-                        switch (Channels[i].SnapIndex >= 0
+                        /* 全量字段(ir1t)与快读字段(raw)在 UP/缺帧时都向前补 */
+                        keep = ((Channels[i].SnapIndex >= 0) || (Channels[i].FastIndex >= 0)) ? 1 : 0;
+                        switch ((keep == 1)
                             && !map.ContainsKey(id) && LastMap.TryGetValue(id, out v) ? 1 : 0)
                         {
                             case 1:
@@ -1050,12 +1057,92 @@ namespace Sf6.Wpf.Views
             }
         }
 
+        /* 合并轮询偶发 raw=0.00（温度不变）会把 TEC/红外修正打成竖刺；沿用上一有效 raw。 */
+        private void SanitizeRaw(Dictionary<string, double> map)
+        {
+            double raw;
+            double prev;
+            int bad;
+            switch (map == null ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    prev = LastGoodRaw;
+                    switch (map.TryGetValue("raw", out raw) ? 1 : 0)
+                    {
+                        case 0:
+                            switch (double.IsNaN(prev) ? 1 : 0)
+                            {
+                                case 0:
+                                    map["raw"] = prev;
+                                    break;
+                                default:
+                                    break;
+                            }
+                            break;
+                        default:
+                            bad = 0;
+                            switch (double.IsNaN(prev) ? 1 : 0)
+                            {
+                                case 0:
+                                    switch ((Math.Abs(raw) < 0.05) && (Math.Abs(prev) >= 0.5) ? 1 : 0)
+                                    {
+                                        case 1:
+                                            bad = 1;
+                                            break;
+                                        default:
+                                            break;
+                                    }
+                                    break;
+                                default:
+                                    break;
+                            }
+                            switch (bad)
+                            {
+                                case 1:
+                                    map["raw"] = prev;
+                                    break;
+                                default:
+                                    LastGoodRaw = raw;
+                                    break;
+                            }
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        private DateTime NextSampleTime()
+        {
+            DateTime now;
+            now = DateTime.Now;
+            switch (LastSampleT == DateTime.MinValue ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    switch (now <= LastSampleT ? 1 : 0)
+                    {
+                        case 1:
+                            now = LastSampleT.AddMilliseconds(1);
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
+            LastSampleT = now;
+            return now;
+        }
+
         private void ApplySamples(Dictionary<string, double> map, bool fromUp)
         {
             if ((map == null) || (map.Count == 0)) { return; }
             CarryFwd(map);
+            SanitizeRaw(map);
             LastMap = new Dictionary<string, double>(map);
-            DateTime now = DateTime.Now;
+            DateTime now = NextSampleTime();
             SeriesT.Add(now);
             foreach (t_HostChannel ch in Channels)
             {
