@@ -45,14 +45,13 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
-                        <GroupBox Grid.Row="0" Grid.Column="0" Header="串口设置" MinWidth="280">
+                        <GroupBox Grid.Row="0" Grid.Column="0" Header="串口与连接" MinWidth="320">
                             <StackPanel>
                                 <DockPanel><Label Content="串口" Width="80"/><ComboBox x:Name="CmbPort" IsEditable="True"/></DockPanel>
                                 <DockPanel><Label Content="波特率" Width="80"/><ComboBox x:Name="CmbBaud"/></DockPanel>
@@ -63,31 +62,33 @@
                                     <Button Content="刷新串口" Style="{StaticResource NeutralBtn}" Click="BtnRefreshPorts_Click"/>
                                     <Button x:Name="BtnConnect" Content="连接" Style="{StaticResource PrimaryBtn}" Click="BtnConnect_Click"/>
                                 </WrapPanel>
+                                <TextBlock x:Name="LblConnBig" Text="未连接" FontSize="18" FontWeight="Bold"
+                                           Foreground="{StaticResource Danger}" Margin="6,8,6,4"/>
+                                <CheckBox x:Name="ChkMultiMode" Content="多传感器模式" Margin="6,0,6,4"
+                                          Checked="ChkMulti_Changed" Unchecked="ChkMulti_Changed"/>
+                                <DockPanel Margin="0,4,0,0">
+                                    <Label Content="周期ms" Width="80"/>
+                                    <TextBox x:Name="TxtInterval" Text="500"/>
+                                </DockPanel>
+                                <WrapPanel>
+                                    <Button x:Name="BtnStartMon" Content="开始监控" Style="{StaticResource PrimaryBtn}" Click="BtnStartMon_Click"/>
+                                    <Button x:Name="BtnStopMon" Content="停止监控" Style="{StaticResource DangerBtn}" Click="BtnStopMon_Click"/>
+                                </WrapPanel>
                             </StackPanel>
                         </GroupBox>
-                        <GroupBox Grid.Row="0" Grid.Column="1" Header="设备地址" MinWidth="280">
+                        <GroupBox Grid.Row="0" Grid.Column="1" Header="地址与换算系数" MinWidth="320">
                             <StackPanel>
-                                <TextBlock Text="通信从站 1~250。写入探头会改寄存器 0x00C0，掉电保存。"
+                                <TextBlock Text="从站 1~250。写入探头改 0x00C0，掉电保存。"
                                            TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="6,4,6,2"/>
                                 <DockPanel>
                                     <Label Content="从站地址" Width="80"/>
                                     <TextBox x:Name="TxtSlave" Text="248"/>
                                 </DockPanel>
-                                <WrapPanel>
+                                <WrapPanel Margin="0,0,0,8">
                                     <Button Content="扫描地址" Style="{StaticResource OkBtn}" Click="BtnScan_Click"/>
                                     <Button Content="读取探头" Style="{StaticResource OkBtn}" Click="BtnAdrRead_Click"/>
                                     <Button Content="写入探头" Style="{StaticResource PrimaryBtn}" Click="BtnAdrWrite_Click"/>
                                 </WrapPanel>
-                            </StackPanel>
-                        </GroupBox>
-                        <GroupBox Grid.Row="0" Grid.Column="2" Header="连接状态" MinWidth="240">
-                            <StackPanel>
-                                <TextBlock x:Name="LblConnBig" Text="未连接" FontSize="22" FontWeight="Bold" Foreground="{StaticResource Danger}"/>
-                                <CheckBox x:Name="ChkMultiMode" Content="多传感器模式" Margin="6" Checked="ChkMulti_Changed" Unchecked="ChkMulti_Changed"/>
-                            </StackPanel>
-                        </GroupBox>
-                        <GroupBox Grid.Row="1" Grid.Column="0" Header="换算系数" MinWidth="280">
-                            <StackPanel>
                                 <TextBlock Text="物理值 = 十进制 × 系数" Foreground="{StaticResource Muted}" Margin="6,4"/>
                                 <DockPanel><Label Content="浓度系数" Width="80"/><TextBox x:Name="TxtConcK" Text="0.01"/></DockPanel>
                                 <DockPanel><Label Content="温度系数" Width="80"/><TextBox x:Name="TxtTempK" Text="0.1"/></DockPanel>
@@ -98,34 +99,29 @@
                                 </WrapPanel>
                             </StackPanel>
                         </GroupBox>
-                        <GroupBox Grid.Row="1" Grid.Column="1" Header="数据读取" MinWidth="280">
-                            <StackPanel>
-                                <DockPanel><Label Content="浓度十进制" Width="88"/><TextBox x:Name="TxtConcDec" IsReadOnly="True"/></DockPanel>
-                                <DockPanel><Label Content="浓度HEX" Width="88"/><TextBox x:Name="TxtConcHex" IsReadOnly="True"/></DockPanel>
-                                <DockPanel>
-                                    <Label Content="浓度物理" Width="88"/>
-                                    <TextBox x:Name="TxtConc" IsReadOnly="True"/>
-                                    <Button Content="读取" Style="{StaticResource OkBtn}" Click="BtnReadConc_Click"/>
-                                </DockPanel>
-                                <DockPanel><Label Content="温度十进制" Width="88"/><TextBox x:Name="TxtTempDec" IsReadOnly="True"/></DockPanel>
-                                <DockPanel><Label Content="温度HEX" Width="88"/><TextBox x:Name="TxtTempHex" IsReadOnly="True"/></DockPanel>
-                                <DockPanel>
-                                    <Label Content="温度物理" Width="88"/>
-                                    <TextBox x:Name="TxtTemp" IsReadOnly="True"/>
-                                    <Button Content="读取" Style="{StaticResource OkBtn}" Click="BtnReadTemp_Click"/>
-                                </DockPanel>
-                            </StackPanel>
+                        <GroupBox Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Header="数据读取" MinWidth="320">
+                            <UniformGrid Columns="2">
+                                <StackPanel Margin="0,0,12,0">
+                                    <DockPanel><Label Content="浓度十进制" Width="88"/><TextBox x:Name="TxtConcDec" IsReadOnly="True"/></DockPanel>
+                                    <DockPanel><Label Content="浓度HEX" Width="88"/><TextBox x:Name="TxtConcHex" IsReadOnly="True"/></DockPanel>
+                                    <DockPanel>
+                                        <Label Content="浓度物理" Width="88"/>
+                                        <Button DockPanel.Dock="Right" Content="读取" Style="{StaticResource OkBtn}" Click="BtnReadConc_Click"/>
+                                        <TextBox x:Name="TxtConc" IsReadOnly="True"/>
+                                    </DockPanel>
+                                </StackPanel>
+                                <StackPanel>
+                                    <DockPanel><Label Content="温度十进制" Width="88"/><TextBox x:Name="TxtTempDec" IsReadOnly="True"/></DockPanel>
+                                    <DockPanel><Label Content="温度HEX" Width="88"/><TextBox x:Name="TxtTempHex" IsReadOnly="True"/></DockPanel>
+                                    <DockPanel>
+                                        <Label Content="温度物理" Width="88"/>
+                                        <Button DockPanel.Dock="Right" Content="读取" Style="{StaticResource OkBtn}" Click="BtnReadTemp_Click"/>
+                                        <TextBox x:Name="TxtTemp" IsReadOnly="True"/>
+                                    </DockPanel>
+                                </StackPanel>
+                            </UniformGrid>
                         </GroupBox>
-                        <GroupBox Grid.Row="1" Grid.Column="2" Header="自动监控" MinWidth="240">
-                            <StackPanel>
-                                <DockPanel><Label Content="周期ms" Width="80"/><TextBox x:Name="TxtInterval" Text="500"/></DockPanel>
-                                <WrapPanel>
-                                    <Button x:Name="BtnStartMon" Content="开始监控" Style="{StaticResource PrimaryBtn}" Click="BtnStartMon_Click"/>
-                                    <Button x:Name="BtnStopMon" Content="停止监控" Style="{StaticResource DangerBtn}" Click="BtnStopMon_Click"/>
-                                </WrapPanel>
-                            </StackPanel>
-                        </GroupBox>
-                        <GroupBox Grid.Row="2" Grid.Column="0" Header="零点强度监控" MinWidth="280">
+                        <GroupBox Grid.Row="2" Grid.Column="0" Header="零点强度" MinWidth="280">
                             <StackPanel>
                                 <DockPanel><Label Content="十进制" Width="70"/><TextBox x:Name="TxtZeroDec" IsReadOnly="True"/></DockPanel>
                                 <DockPanel><Label Content="HEX" Width="70"/><TextBox x:Name="TxtZeroHex" IsReadOnly="True"/></DockPanel>
@@ -135,7 +131,7 @@
                                 </WrapPanel>
                             </StackPanel>
                         </GroupBox>
-                        <GroupBox Grid.Row="2" Grid.Column="1" Header="满量程强度监控" MinWidth="280">
+                        <GroupBox Grid.Row="2" Grid.Column="1" Header="满量程强度" MinWidth="280">
                             <StackPanel>
                                 <DockPanel><Label Content="十进制" Width="70"/><TextBox x:Name="TxtFullDec" IsReadOnly="True"/></DockPanel>
                                 <DockPanel><Label Content="HEX" Width="70"/><TextBox x:Name="TxtFullHex" IsReadOnly="True"/></DockPanel>
