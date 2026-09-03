@@ -41,23 +41,38 @@
         <TabControl x:Name="Tabs" SelectionChanged="Tabs_SelectionChanged">
             <TabItem Header="通信设置" x:Name="TabComm">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <Grid Margin="8">
+                    <Grid Margin="8" HorizontalAlignment="Left" MaxWidth="900">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="420"/>
+                            <ColumnDefinition Width="420"/>
                         </Grid.ColumnDefinitions>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
-                        <GroupBox Grid.Row="0" Grid.Column="0" Header="串口与连接" MinWidth="320">
+                        <GroupBox Grid.Row="0" Grid.Column="0" Header="串口与连接" Margin="0,0,8,8">
                             <StackPanel>
-                                <DockPanel><Label Content="串口" Width="80"/><ComboBox x:Name="CmbPort" IsEditable="True"/></DockPanel>
-                                <DockPanel><Label Content="波特率" Width="80"/><ComboBox x:Name="CmbBaud"/></DockPanel>
-                                <DockPanel><Label Content="校验" Width="80"/><ComboBox x:Name="CmbParity"/></DockPanel>
-                                <DockPanel><Label Content="数据位" Width="80"/><ComboBox x:Name="CmbDataBits"/></DockPanel>
-                                <DockPanel><Label Content="停止位" Width="80"/><ComboBox x:Name="CmbStopBits"/></DockPanel>
+                                <DockPanel LastChildFill="False">
+                                    <Label Content="串口" Width="80"/>
+                                    <ComboBox x:Name="CmbPort" IsEditable="True" Width="160"/>
+                                </DockPanel>
+                                <DockPanel LastChildFill="False">
+                                    <Label Content="波特率" Width="80"/>
+                                    <ComboBox x:Name="CmbBaud" Width="120"/>
+                                </DockPanel>
+                                <DockPanel LastChildFill="False">
+                                    <Label Content="校验" Width="80"/>
+                                    <ComboBox x:Name="CmbParity" Width="120"/>
+                                </DockPanel>
+                                <DockPanel LastChildFill="False">
+                                    <Label Content="数据位" Width="80"/>
+                                    <ComboBox x:Name="CmbDataBits" Width="80"/>
+                                </DockPanel>
+                                <DockPanel LastChildFill="False">
+                                    <Label Content="停止位" Width="80"/>
+                                    <ComboBox x:Name="CmbStopBits" Width="80"/>
+                                </DockPanel>
                                 <WrapPanel>
                                     <Button Content="刷新串口" Style="{StaticResource NeutralBtn}" Click="BtnRefreshPorts_Click"/>
                                     <Button x:Name="BtnConnect" Content="连接" Style="{StaticResource PrimaryBtn}" Click="BtnConnect_Click"/>
@@ -66,9 +81,9 @@
                                            Foreground="{StaticResource Danger}" Margin="6,8,6,4"/>
                                 <CheckBox x:Name="ChkMultiMode" Content="多传感器模式" Margin="6,0,6,4"
                                           Checked="ChkMulti_Changed" Unchecked="ChkMulti_Changed"/>
-                                <DockPanel Margin="0,4,0,0">
+                                <DockPanel LastChildFill="False" Margin="0,4,0,0">
                                     <Label Content="周期ms" Width="80"/>
-                                    <TextBox x:Name="TxtInterval" Text="500"/>
+                                    <TextBox x:Name="TxtInterval" Text="500" Width="80"/>
                                 </DockPanel>
                                 <WrapPanel>
                                     <Button x:Name="BtnStartMon" Content="开始监控" Style="{StaticResource PrimaryBtn}" Click="BtnStartMon_Click"/>
@@ -76,13 +91,13 @@
                                 </WrapPanel>
                             </StackPanel>
                         </GroupBox>
-                        <GroupBox Grid.Row="0" Grid.Column="1" Header="地址与换算系数" MinWidth="320">
+                        <GroupBox Grid.Row="0" Grid.Column="1" Header="地址与换算系数" Margin="0,0,0,8">
                             <StackPanel>
                                 <TextBlock Text="从站 1~250。写入探头改 0x00C0，掉电保存。"
                                            TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="6,4,6,2"/>
-                                <DockPanel>
+                                <DockPanel LastChildFill="False">
                                     <Label Content="从站地址" Width="80"/>
-                                    <TextBox x:Name="TxtSlave" Text="248"/>
+                                    <TextBox x:Name="TxtSlave" Text="248" Width="80"/>
                                 </DockPanel>
                                 <WrapPanel Margin="0,0,0,8">
                                     <Button Content="扫描地址" Style="{StaticResource OkBtn}" Click="BtnScan_Click"/>
@@ -90,8 +105,14 @@
                                     <Button Content="写入探头" Style="{StaticResource PrimaryBtn}" Click="BtnAdrWrite_Click"/>
                                 </WrapPanel>
                                 <TextBlock Text="物理值 = 十进制 × 系数" Foreground="{StaticResource Muted}" Margin="6,4"/>
-                                <DockPanel><Label Content="浓度系数" Width="80"/><TextBox x:Name="TxtConcK" Text="0.01"/></DockPanel>
-                                <DockPanel><Label Content="温度系数" Width="80"/><TextBox x:Name="TxtTempK" Text="0.1"/></DockPanel>
+                                <DockPanel LastChildFill="False">
+                                    <Label Content="浓度系数" Width="80"/>
+                                    <TextBox x:Name="TxtConcK" Text="0.01" Width="80"/>
+                                </DockPanel>
+                                <DockPanel LastChildFill="False">
+                                    <Label Content="温度系数" Width="80"/>
+                                    <TextBox x:Name="TxtTempK" Text="0.1" Width="80"/>
+                                </DockPanel>
                                 <WrapPanel Margin="6,4,0,0">
                                     <Button Content="浓度 0.01" Style="{StaticResource NeutralBtn}" Click="BtnConcK001_Click"/>
                                     <Button Content="浓度 0.1" Style="{StaticResource NeutralBtn}" Click="BtnConcK01_Click"/>
@@ -99,43 +120,70 @@
                                 </WrapPanel>
                             </StackPanel>
                         </GroupBox>
-                        <GroupBox Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Header="数据读取" MinWidth="320">
+                        <GroupBox Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Header="数据读取" Margin="0,0,0,8">
                             <UniformGrid Columns="2">
-                                <StackPanel Margin="0,0,12,0">
-                                    <DockPanel><Label Content="浓度十进制" Width="88"/><TextBox x:Name="TxtConcDec" IsReadOnly="True"/></DockPanel>
-                                    <DockPanel><Label Content="浓度HEX" Width="88"/><TextBox x:Name="TxtConcHex" IsReadOnly="True"/></DockPanel>
-                                    <DockPanel>
+                                <StackPanel Margin="0,0,16,0">
+                                    <DockPanel LastChildFill="False">
+                                        <Label Content="浓度十进制" Width="88"/>
+                                        <TextBox x:Name="TxtConcDec" IsReadOnly="True" Width="120"/>
+                                    </DockPanel>
+                                    <DockPanel LastChildFill="False">
+                                        <Label Content="浓度HEX" Width="88"/>
+                                        <TextBox x:Name="TxtConcHex" IsReadOnly="True" Width="120"/>
+                                    </DockPanel>
+                                    <DockPanel LastChildFill="False">
                                         <Label Content="浓度物理" Width="88"/>
-                                        <Button DockPanel.Dock="Right" Content="读取" Style="{StaticResource OkBtn}" Click="BtnReadConc_Click"/>
-                                        <TextBox x:Name="TxtConc" IsReadOnly="True"/>
+                                        <TextBox x:Name="TxtConc" IsReadOnly="True" Width="120"/>
+                                        <Button Content="读取" Style="{StaticResource OkBtn}" Click="BtnReadConc_Click" Margin="6,0,0,0"/>
                                     </DockPanel>
                                 </StackPanel>
                                 <StackPanel>
-                                    <DockPanel><Label Content="温度十进制" Width="88"/><TextBox x:Name="TxtTempDec" IsReadOnly="True"/></DockPanel>
-                                    <DockPanel><Label Content="温度HEX" Width="88"/><TextBox x:Name="TxtTempHex" IsReadOnly="True"/></DockPanel>
-                                    <DockPanel>
+                                    <DockPanel LastChildFill="False">
+                                        <Label Content="温度十进制" Width="88"/>
+                                        <TextBox x:Name="TxtTempDec" IsReadOnly="True" Width="120"/>
+                                    </DockPanel>
+                                    <DockPanel LastChildFill="False">
+                                        <Label Content="温度HEX" Width="88"/>
+                                        <TextBox x:Name="TxtTempHex" IsReadOnly="True" Width="120"/>
+                                    </DockPanel>
+                                    <DockPanel LastChildFill="False">
                                         <Label Content="温度物理" Width="88"/>
-                                        <Button DockPanel.Dock="Right" Content="读取" Style="{StaticResource OkBtn}" Click="BtnReadTemp_Click"/>
-                                        <TextBox x:Name="TxtTemp" IsReadOnly="True"/>
+                                        <TextBox x:Name="TxtTemp" IsReadOnly="True" Width="120"/>
+                                        <Button Content="读取" Style="{StaticResource OkBtn}" Click="BtnReadTemp_Click" Margin="6,0,0,0"/>
                                     </DockPanel>
                                 </StackPanel>
                             </UniformGrid>
                         </GroupBox>
-                        <GroupBox Grid.Row="2" Grid.Column="0" Header="零点强度" MinWidth="280">
+                        <GroupBox Grid.Row="2" Grid.Column="0" Header="零点强度" Margin="0,0,8,0">
                             <StackPanel>
-                                <DockPanel><Label Content="十进制" Width="70"/><TextBox x:Name="TxtZeroDec" IsReadOnly="True"/></DockPanel>
-                                <DockPanel><Label Content="HEX" Width="70"/><TextBox x:Name="TxtZeroHex" IsReadOnly="True"/></DockPanel>
+                                <DockPanel LastChildFill="False">
+                                    <Label Content="十进制" Width="70"/>
+                                    <TextBox x:Name="TxtZeroDec" IsReadOnly="True" Width="120"/>
+                                </DockPanel>
+                                <DockPanel LastChildFill="False">
+                                    <Label Content="HEX" Width="70"/>
+                                    <TextBox x:Name="TxtZeroHex" IsReadOnly="True" Width="120"/>
+                                </DockPanel>
                                 <WrapPanel>
                                     <Button Content="读取零点强度" Style="{StaticResource OkBtn}" Click="BtnReadZero_Click"/>
                                     <Button Content="零点校准" Style="{StaticResource OkBtn}" Click="BtnCalZero_Click"/>
                                 </WrapPanel>
                             </StackPanel>
                         </GroupBox>
-                        <GroupBox Grid.Row="2" Grid.Column="1" Header="满量程强度" MinWidth="280">
+                        <GroupBox Grid.Row="2" Grid.Column="1" Header="满量程强度">
                             <StackPanel>
-                                <DockPanel><Label Content="十进制" Width="70"/><TextBox x:Name="TxtFullDec" IsReadOnly="True"/></DockPanel>
-                                <DockPanel><Label Content="HEX" Width="70"/><TextBox x:Name="TxtFullHex" IsReadOnly="True"/></DockPanel>
-                                <DockPanel><Label Content="标气ppm" Width="70"/><TextBox x:Name="TxtCalGas" Text="1000"/></DockPanel>
+                                <DockPanel LastChildFill="False">
+                                    <Label Content="十进制" Width="70"/>
+                                    <TextBox x:Name="TxtFullDec" IsReadOnly="True" Width="120"/>
+                                </DockPanel>
+                                <DockPanel LastChildFill="False">
+                                    <Label Content="HEX" Width="70"/>
+                                    <TextBox x:Name="TxtFullHex" IsReadOnly="True" Width="120"/>
+                                </DockPanel>
+                                <DockPanel LastChildFill="False">
+                                    <Label Content="标气ppm" Width="70"/>
+                                    <TextBox x:Name="TxtCalGas" Text="1000" Width="120"/>
+                                </DockPanel>
                                 <WrapPanel>
                                     <Button Content="读取满量程" Style="{StaticResource OkBtn}" Click="BtnReadFull_Click"/>
                                     <Button Content="满量程校准" Style="{StaticResource OkBtn}" Click="BtnCalFull_Click"/>
