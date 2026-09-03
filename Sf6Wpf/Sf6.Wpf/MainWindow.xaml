@@ -12,13 +12,12 @@
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button Content="切换模式" Style="{StaticResource NeutralBtn}" Click="BtnModePick_Click"/>
                     <Button Content="保存数据" Style="{StaticResource PrimaryBtn}" Click="BtnSaveData_Click"/>
+                    <Button Content="清空图表" Style="{StaticResource NeutralBtn}" Click="BtnClearCharts_Click"/>
+                    <Button Content="清空日志" Style="{StaticResource NeutralBtn}" Click="BtnClearLog_Click"/>
                     <Button Content="分析记录" Style="{StaticResource PrimaryBtn}" Click="BtnAskLog_Click"/>
                     <Menu Background="Transparent" VerticalAlignment="Center">
                         <MenuItem Header="更多操作">
                             <MenuItem Header="打开记录夹" Click="BtnOpenLog_Click"/>
-                            <Separator/>
-                            <MenuItem Header="清空图表" Click="BtnClearCharts_Click"/>
-                            <MenuItem Header="清空日志" Click="BtnClearLog_Click"/>
                         </MenuItem>
                     </Menu>
                 </StackPanel>
