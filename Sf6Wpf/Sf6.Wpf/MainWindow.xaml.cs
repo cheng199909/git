@@ -2105,28 +2105,65 @@ namespace Sf6.Wpf
         {
             t_RegW[] rows;
             int i;
-            int ok;
-            ushort adr;
             switch (NeedLink() ? 1 : 0)
             {
                 case 1:
                     rows = RegWriteList();
                     for (i = 0; i < rows.Length; i++)
                     {
-                        ok = PutReg(rows[i]);
-                        switch ((ok == 1) && (rows[i].Addr == ModbusRegisterMap.AdrAddr) ? 1 : 0)
-                        {
-                            case 1:
-                                adr = rows[i].Val;
-                                Hub.Proto.SetSlaveId(adr);
-                                TxtSlave.Text = adr.ToString(CultureInfo.InvariantCulture);
-                                break;
-                            default:
-                                break;
-                        }
+                        ApplyPutReg(rows[i]);
                     }
                     Hub.Hub_RecOp("写寄存器", "可写项", CurTab());
                     await ReadRegsAsync();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private async void BtnRegWriteOne_Click(object sender, RoutedEventArgs e)
+        {
+            Button btn;
+            string key;
+            t_RegW row;
+            int ok;
+            btn = sender as Button;
+            key = (btn != null) ? (btn.Tag as string) : "";
+            switch (NeedLink() && !string.IsNullOrEmpty(key) ? 1 : 0)
+            {
+                case 1:
+                    ok = TryRegWriteOne(key, out row);
+                    switch (ok)
+                    {
+                        case 1:
+                            ApplyPutReg(row);
+                            Hub.Hub_RecOp("写寄存器", row.Name, CurTab());
+                            await ReadRegsAsync();
+                            break;
+                        case 0:
+                            Tip("该项为空或无效，无法写入");
+                            break;
+                        default:
+                            Tip("未知可写项: " + key);
+                            break;
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void ApplyPutReg(t_RegW row)
+        {
+            int ok;
+            ushort adr;
+            ok = PutReg(row);
+            switch ((ok == 1) && (row.Addr == ModbusRegisterMap.AdrAddr) ? 1 : 0)
+            {
+                case 1:
+                    adr = row.Val;
+                    Hub.Proto.SetSlaveId(adr);
+                    TxtSlave.Text = adr.ToString(CultureInfo.InvariantCulture);
                     break;
                 default:
                     break;
@@ -2246,31 +2283,111 @@ namespace Sf6.Wpf
 
         private t_RegW[] RegWriteList()
         {
-            int mode;
+            string[] keys;
             List<t_RegW> xs;
-            mode = CmbRegFilt.SelectedIndex;
-            mode = (mode < 0) ? 0 : mode;
-            mode = (mode > 1) ? 1 : mode;
+            t_RegW row;
+            int i;
+            int ok;
+            keys = new[] { "filt", "lockin", "adr", "pwm", "span", "ktyr", "ktya", "ktybh", "ktybl" };
             xs = new List<t_RegW>();
-            xs.Add(new t_RegW { Addr = ModbusRegisterMap.ConcFiltAddr, Val = (ushort)mode, Name = "输出模式" });
-            AddIfFill(xs, TxtLockin, ModbusRegisterMap.LockinAddr,
-                ProbeReg.Pr_ClampLock(ParseInt(TxtLockin.Text, 3)), "锁相周期");
-            xs.Add(new t_RegW { Addr = ModbusRegisterMap.AdrAddr, Val = ProbeReg.Pr_ClampAdr(ParseInt(TxtRegAdr.Text, 248)), Name = "从站" });
-            AddIfFill(xs, TxtRegPwm, ModbusRegisterMap.PwmAddr, ProbeReg.Pr_ClampPwm(ParseInt(TxtRegPwm.Text, 50)), "PWM");
-            AddIfFill(xs, TxtRegSpan, ModbusRegisterMap.FullAddr, ToU16(ParseInt(TxtRegSpan.Text, 10000)), "满度");
-            AddIfFill(xs, TxtKtyR, ModbusRegisterMap.KtyR25Addr, ToU16(ParseInt(TxtKtyR.Text, 10000)), "KTY R25");
-            AddIfFill(xs, TxtKtyA, ModbusRegisterMap.KtyAAddr, ToI16(ParseInt(TxtKtyA.Text, 2800)), "KTY α");
-            AddIfFill(xs, TxtKtyBh, ModbusRegisterMap.KtyBhAddr, ToI16(ParseInt(TxtKtyBh.Text, 0)), "KTY βH");
-            AddIfFill(xs, TxtKtyBl, ModbusRegisterMap.KtyBlAddr, ToU16(ParseInt(TxtKtyBl.Text, 0)), "KTY βL");
+            for (i = 0; i < keys.Length; i++)
+            {
+                ok = TryRegWriteOne(keys[i], out row);
+                switch (ok)
+                {
+                    case 1:
+                        xs.Add(row);
+                        break;
+                    default:
+                        break;
+                }
+            }
             return xs.ToArray();
+        }
+
+        /* 1=可写 0=空/无效 -1=未知 key */
+        private int TryRegWriteOne(string key, out t_RegW row)
+        {
+            int mode;
+            int ok;
+            row = new t_RegW();
+            ok = -1;
+            switch (key ?? "")
+            {
+                case "filt":
+                    mode = CmbRegFilt.SelectedIndex;
+                    mode = (mode < 0) ? 0 : mode;
+                    mode = (mode > 1) ? 1 : mode;
+                    row = new t_RegW { Addr = ModbusRegisterMap.ConcFiltAddr, Val = (ushort)mode, Name = "输出模式" };
+                    ok = 1;
+                    break;
+                case "lockin":
+                    ok = FillOne(TxtLockin, ModbusRegisterMap.LockinAddr,
+                        ProbeReg.Pr_ClampLock(ParseInt(TxtLockin.Text, 3)), "锁相周期", out row);
+                    break;
+                case "adr":
+                    row = new t_RegW
+                    {
+                        Addr = ModbusRegisterMap.AdrAddr,
+                        Val = ProbeReg.Pr_ClampAdr(ParseInt(TxtRegAdr.Text, 248)),
+                        Name = "从站"
+                    };
+                    ok = 1;
+                    break;
+                case "pwm":
+                    ok = FillOne(TxtRegPwm, ModbusRegisterMap.PwmAddr,
+                        ProbeReg.Pr_ClampPwm(ParseInt(TxtRegPwm.Text, 50)), "PWM", out row);
+                    break;
+                case "span":
+                    ok = FillOne(TxtRegSpan, ModbusRegisterMap.FullAddr,
+                        ToU16(ParseInt(TxtRegSpan.Text, 10000)), "满度", out row);
+                    break;
+                case "ktyr":
+                    ok = FillOne(TxtKtyR, ModbusRegisterMap.KtyR25Addr,
+                        ToU16(ParseInt(TxtKtyR.Text, 10000)), "KTY R25", out row);
+                    break;
+                case "ktya":
+                    ok = FillOne(TxtKtyA, ModbusRegisterMap.KtyAAddr,
+                        ToI16(ParseInt(TxtKtyA.Text, 2800)), "KTY α", out row);
+                    break;
+                case "ktybh":
+                    ok = FillOne(TxtKtyBh, ModbusRegisterMap.KtyBhAddr,
+                        ToI16(ParseInt(TxtKtyBh.Text, 0)), "KTY βH", out row);
+                    break;
+                case "ktybl":
+                    ok = FillOne(TxtKtyBl, ModbusRegisterMap.KtyBlAddr,
+                        ToU16(ParseInt(TxtKtyBl.Text, 0)), "KTY βL", out row);
+                    break;
+                default:
+                    break;
+            }
+            return ok;
+        }
+
+        private static int FillOne(TextBox box, ushort addr, ushort val, string name, out t_RegW row)
+        {
+            int ok;
+            row = new t_RegW();
+            ok = 0;
+            switch ((box != null) && !string.IsNullOrWhiteSpace(box.Text) && (box.Text != "失败") ? 1 : 0)
+            {
+                case 1:
+                    row = new t_RegW { Addr = addr, Val = val, Name = name };
+                    ok = 1;
+                    break;
+                default:
+                    break;
+            }
+            return ok;
         }
 
         private static void AddIfFill(List<t_RegW> xs, TextBox box, ushort addr, ushort val, string name)
         {
-            switch ((box != null) && !string.IsNullOrWhiteSpace(box.Text) && (box.Text != "失败") ? 1 : 0)
+            t_RegW row;
+            switch (FillOne(box, addr, val, name, out row))
             {
                 case 1:
-                    xs.Add(new t_RegW { Addr = addr, Val = val, Name = name });
+                    xs.Add(row);
                     break;
                 default:
                     break;

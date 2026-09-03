@@ -386,6 +386,8 @@
                                             <DockPanel><Label Content="单位 004F" Width="96"/><TextBox x:Name="TxtRegUnit" IsReadOnly="True"/></DockPanel>
                                             <DockPanel>
                                                 <Label Content="输出 0065" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="filt" Click="BtnRegWriteOne_Click"/>
                                                 <ComboBox x:Name="CmbRegFilt">
                                                     <ComboBoxItem Content="原始" IsSelected="True"/>
                                                     <ComboBoxItem Content="滤波"/>
@@ -393,29 +395,66 @@
                                             </DockPanel>
                                             <DockPanel>
                                                 <Label Content="锁相 0066" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="lockin" Click="BtnRegWriteOne_Click"/>
                                                 <TextBox x:Name="TxtLockin"/>
                                             </DockPanel>
                                             <TextBlock Text="锁相周期：2 快响应，3 默认，5 较稳，6 很稳。写入探头。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,6"/>
-                                            <DockPanel><Label Content="从站 00C0" Width="96"/><TextBox x:Name="TxtRegAdr" Text="248"/></DockPanel>
-                                            <DockPanel><Label Content="PWM 0064" Width="96"/><TextBox x:Name="TxtRegPwm"/></DockPanel>
+                                            <DockPanel>
+                                                <Label Content="从站 00C0" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="adr" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtRegAdr" Text="248"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="PWM 0064" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="pwm" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtRegPwm"/>
+                                            </DockPanel>
                                             <DockPanel><Label Content="零点 0047" Width="96"/><TextBox x:Name="TxtRegZero" IsReadOnly="True"/></DockPanel>
-                                            <DockPanel><Label Content="满度 0054" Width="96"/><TextBox x:Name="TxtRegSpan"/></DockPanel>
+                                            <DockPanel>
+                                                <Label Content="满度 0054" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="span" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtRegSpan"/>
+                                            </DockPanel>
                                             <DockPanel><Label Content="出厂零点" Width="96"/><TextBox x:Name="TxtFacZero" IsReadOnly="True"/></DockPanel>
                                             <DockPanel><Label Content="出厂满度" Width="96"/><TextBox x:Name="TxtFacSpan" IsReadOnly="True"/></DockPanel>
                                             <DockPanel><Label Content="版本" Width="96"/><TextBox x:Name="TxtRegVer" IsReadOnly="True"/></DockPanel>
                                             <DockPanel><Label Content="序列号" Width="96"/><TextBox x:Name="TxtRegSn" IsReadOnly="True"/></DockPanel>
                                             <DockPanel><Label Content="PTC 00D0" Width="96"/><TextBox x:Name="TxtRegPtc" IsReadOnly="True"/></DockPanel>
                                             <TextBlock Text="KTY 温度重校（黄标）" Margin="0,8,0,4" Foreground="{StaticResource Muted}"/>
-                                            <DockPanel><Label Content="R25 00E0" Width="96"/><TextBox x:Name="TxtKtyR"/></DockPanel>
-                                            <DockPanel><Label Content="α 00E1" Width="96"/><TextBox x:Name="TxtKtyA"/></DockPanel>
-                                            <DockPanel><Label Content="βH 00E2" Width="96"/><TextBox x:Name="TxtKtyBh"/></DockPanel>
-                                            <DockPanel><Label Content="βL 00E3" Width="96"/><TextBox x:Name="TxtKtyBl"/></DockPanel>
+                                            <DockPanel>
+                                                <Label Content="R25 00E0" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="ktyr" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtKtyR"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="α 00E1" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="ktya" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtKtyA"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="βH 00E2" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="ktybh" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtKtyBh"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="βL 00E3" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="ktybl" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtKtyBl"/>
+                                            </DockPanel>
                                             <WrapPanel Margin="0,8,0,0">
                                                 <Button x:Name="BtnRegAll" Content="读取全部" Style="{StaticResource OkBtn}" Click="BtnRegRead_Click"/>
                                                 <Button Content="写入可写项" Style="{StaticResource PrimaryBtn}" Click="BtnRegWrite_Click"/>
                                             </WrapPanel>
-                                            <TextBlock Text="可写：输出模式、锁相周期、从站地址、PWM、满度、KTY。零点校准仍在通信页。只读写入会被探头丢弃。"
+                                            <TextBlock Text="可写项右侧「写入」只写该项；「写入可写项」一次写全部。零点校准仍在通信页。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,0"/>
                                         </StackPanel>
                                         <StackPanel x:Name="PanFlt" Visibility="Collapsed">
