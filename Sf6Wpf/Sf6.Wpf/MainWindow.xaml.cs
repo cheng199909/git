@@ -2111,7 +2111,14 @@ namespace Sf6.Wpf
                     rows = RegWriteList();
                     for (i = 0; i < rows.Length; i++)
                     {
-                        ApplyPutReg(rows[i]);
+                        switch (ConfirmZeroWrite(rows[i]) ? 1 : 0)
+                        {
+                            case 1:
+                                ApplyPutReg(rows[i]);
+                                break;
+                            default:
+                                break;
+                        }
                     }
                     Hub.Hub_RecOp("写寄存器", "可写项", CurTab());
                     await ReadRegsAsync();
@@ -2136,9 +2143,16 @@ namespace Sf6.Wpf
                     switch (ok)
                     {
                         case 1:
-                            ApplyPutReg(row);
-                            Hub.Hub_RecOp("写寄存器", row.Name, CurTab());
-                            await ReadRegsAsync();
+                            switch (ConfirmZeroWrite(row) ? 1 : 0)
+                            {
+                                case 1:
+                                    ApplyPutReg(row);
+                                    Hub.Hub_RecOp("写寄存器", row.Name, CurTab());
+                                    await ReadRegsAsync();
+                                    break;
+                                default:
+                                    break;
+                            }
                             break;
                         case 0:
                             Tip("该项为空或无效，无法写入");
@@ -2151,6 +2165,23 @@ namespace Sf6.Wpf
                 default:
                     break;
             }
+        }
+
+        /* 写 0047=1 会触发探头零点校准，需确认 */
+        private static bool ConfirmZeroWrite(t_RegW row)
+        {
+            bool go;
+            go = true;
+            switch ((row.Addr == ModbusRegisterMap.ZeroAddr) && (row.Val == 1) ? 1 : 0)
+            {
+                case 1:
+                    go = MessageBox.Show("向零点寄存器 0047 写入 1 将触发探头零点校准，确认？",
+                        "零点写入", MessageBoxButton.YesNo) == MessageBoxResult.Yes;
+                    break;
+                default:
+                    break;
+            }
+            return go;
         }
 
         private void ApplyPutReg(t_RegW row)
@@ -2288,7 +2319,7 @@ namespace Sf6.Wpf
             t_RegW row;
             int i;
             int ok;
-            keys = new[] { "filt", "lockin", "adr", "pwm", "span", "ktyr", "ktya", "ktybh", "ktybl" };
+            keys = new[] { "filt", "lockin", "adr", "pwm", "zero", "span", "ktyr", "ktya", "ktybh", "ktybl" };
             xs = new List<t_RegW>();
             for (i = 0; i < keys.Length; i++)
             {
@@ -2337,6 +2368,10 @@ namespace Sf6.Wpf
                 case "pwm":
                     ok = FillOne(TxtRegPwm, ModbusRegisterMap.PwmAddr,
                         ProbeReg.Pr_ClampPwm(ParseInt(TxtRegPwm.Text, 50)), "PWM", out row);
+                    break;
+                case "zero":
+                    ok = FillOne(TxtRegZero, ModbusRegisterMap.ZeroAddr,
+                        ToU16(ParseInt(TxtRegZero.Text, 1)), "零点", out row);
                     break;
                 case "span":
                     ok = FillOne(TxtRegSpan, ModbusRegisterMap.FullAddr,
