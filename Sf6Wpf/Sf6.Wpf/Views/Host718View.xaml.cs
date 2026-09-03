@@ -119,8 +119,8 @@ namespace Sf6.Wpf.Views
 
         public void Host_TecChg()
         {
+            /* 仅同步开关/参数并刷新显隐；整段重算由抓T0/拟合/应用τ触发 */
             TecSync();
-            RebuildCorr();
             PaintLive();
             RefreshChart(1);
         }
@@ -1498,12 +1498,41 @@ namespace Sf6.Wpf.Views
             Button col;
             Style st;
             string hex;
+            FrameworkElement old;
+            Panel oldPanel;
             chk = null;
             switch ((p == null) || !ChkChart.TryGetValue(id, out chk) || (chk == null) ? 1 : 0)
             {
                 case 1:
                     break;
                 default:
+                    /* 避免 CheckBox 仍挂在旧父节点上导致二次 PutToggles 失败 */
+                    old = chk.Parent as FrameworkElement;
+                    oldPanel = (old != null) ? (old as Panel) : null;
+                    switch ((oldPanel != null) && oldPanel.Children.Contains(chk) ? 1 : 0)
+                    {
+                        case 1:
+                            oldPanel.Children.Remove(chk);
+                            break;
+                        default:
+                            switch ((old is Panel) ? 0 : ((old != null) ? 1 : 0))
+                            {
+                                case 1:
+                                    oldPanel = old.Parent as Panel;
+                                    switch ((oldPanel != null) && oldPanel.Children.Contains(old) ? 1 : 0)
+                                    {
+                                        case 1:
+                                            oldPanel.Children.Remove(old);
+                                            break;
+                                        default:
+                                            break;
+                                    }
+                                    break;
+                                default:
+                                    break;
+                            }
+                            break;
+                    }
                     hex = HexOfId(id);
                     LineHex[id] = hex;
                     col = new Button();
@@ -2306,19 +2335,20 @@ namespace Sf6.Wpf.Views
 
         private void PutCorrLine()
         {
-            PutOneCorr(IdCorrTec, "TEC修正", TecEn);
-            PutOneCorr(IdCorrIr, "红外修正", IrEn);
-            PutOneCorr(IdCorrIrLl, "补偿温浓度修正", IrLlCorrEn);
+            /* 曲线显隐只看通道勾选，不再要求左侧温补开关（否则勾了通道也不显示） */
+            PutOneCorr(IdCorrTec, "TEC修正");
+            PutOneCorr(IdCorrIr, "红外修正");
+            PutOneCorr(IdCorrIrLl, "补偿温浓度修正");
             PutOneVirt(IdIrLl, "红外温度补偿", 1);
         }
 
-        private void PutOneCorr(string id, string name, bool en)
+        private void PutOneCorr(string id, string name)
         {
             CheckBox chk = null;
             RingBuffer<double> ys = null;
             int on;
             on = 0;
-            switch (en && ChkChart.TryGetValue(id, out chk) && (chk.IsChecked == true) ? 1 : 0)
+            switch (ChkChart.TryGetValue(id, out chk) && (chk.IsChecked == true) ? 1 : 0)
             {
                 case 1:
                     switch (SeriesY.TryGetValue(id, out ys) && (ys.Count >= 2) ? 1 : 0)
