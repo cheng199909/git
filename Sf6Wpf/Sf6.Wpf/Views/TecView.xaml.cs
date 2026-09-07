@@ -11,7 +11,7 @@ using ModbusASCIIClient.Services;
 namespace Sf6.Wpf.Views
 {
     // ==================== 区域：单机 TEC 温控页 ====================
-    /* 第二串口读业贤 TEC 实际温度，与探头 00D0 画 R–T 图并拟合。 */
+    /* 第二串口读业贤 TEC 实际温度，与探头 00D0 画 T–R 图并拟合。 */
     public partial class TecView : UserControl
     {
         #region 字段
@@ -136,7 +136,7 @@ namespace Sf6.Wpf.Views
             {
                 case 1:
                     Live.Ch_Reset();
-                    Live.Ch_Xy("00D0 电阻", "TEC 温度 ℃");
+                    Live.Ch_Xy("TEC 温度 ℃", "00D0 电阻");
                     break;
                 default:
                     break;
@@ -170,7 +170,7 @@ namespace Sf6.Wpf.Views
                     try
                     {
                         Live = new ChartLive(PlotRt, 1);
-                        Live.Ch_Xy("00D0 电阻", "TEC 温度 ℃");
+                        Live.Ch_Xy("TEC 温度 ℃", "00D0 电阻");
                         Live.Ch_Skin("rt", 2, "#90CAF9", 3);
                         Live.Ch_Skin("bin", 2, "#43A047", 9);
                         Live.Ch_Skin("mark", 2, "#E53935", 10);
@@ -499,7 +499,7 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
-            n = CopyPairTail((m != null) ? m.PtcRaw : null, (m != null) ? m.TecTemp : null, 200, out xs, out ys);
+            n = CopyPairTail((m != null) ? m.TecTemp : null, (m != null) ? m.PtcRaw : null, 200, out xs, out ys);
             switch (n >= 1 ? 1 : 0)
             {
                 case 1:
@@ -509,7 +509,7 @@ namespace Sf6.Wpf.Views
                     Live.Ch_Show("rt", false);
                     break;
             }
-            n = CollectReady(out xs, out ys);
+            n = CollectReady(out ys, out xs);
             switch (n >= 1 ? 1 : 0)
             {
                 case 1:
@@ -519,7 +519,7 @@ namespace Sf6.Wpf.Views
                     Live.Ch_Show("bin", false);
                     break;
             }
-            n = CopyList(MarkR, MarkT, out xs, out ys);
+            n = CopyList(MarkT, MarkR, out xs, out ys);
             switch (n >= 1 ? 1 : 0)
             {
                 case 1:
@@ -532,8 +532,8 @@ namespace Sf6.Wpf.Views
             switch (CurPair(out nowR, out nowT) ? 1 : 0)
             {
                 case 1:
-                    xs = new[] { nowR };
-                    ys = new[] { nowT };
+                    xs = new[] { nowT };
+                    ys = new[] { nowR };
                     Live.Ch_PutXy("now", "当前", xs, ys, 1);
                     break;
                 default:
@@ -752,7 +752,7 @@ namespace Sf6.Wpf.Views
             int ready;
             string s;
             ready = ReadyBinCount();
-            s = "横轴 00D0　　纵轴 TEC ℃　　温区 " + ready.ToString(CultureInfo.InvariantCulture);
+            s = "横轴 TEC ℃　　纵轴 00D0　　温区 " + ready.ToString(CultureInfo.InvariantCulture);
             switch (double.IsNaN(FitR25) ? 1 : 0)
             {
                 case 0:
@@ -836,8 +836,8 @@ namespace Sf6.Wpf.Views
             for (i = 0; i < pts; i++)
             {
                 t = t0 + (step * i);
-                ys[i] = t;
-                xs[i] = TempCorr.PtcR(FitA, FitB, FitC, t);
+                xs[i] = t;
+                ys[i] = TempCorr.PtcR(FitA, FitB, FitC, t);
             }
             n = pts;
             return n;

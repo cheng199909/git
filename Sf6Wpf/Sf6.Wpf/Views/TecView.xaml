@@ -129,7 +129,7 @@
             </WrapPanel>
             <Grid>
                 <scott:WpfPlot x:Name="PlotRt"/>
-                <TextBlock x:Name="LblChart" Text="横轴 00D0 电阻　　纵轴 TEC 温度 ℃"
+                <TextBlock x:Name="LblChart" Text="横轴 TEC 温度 ℃　　纵轴 00D0 电阻"
                            IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top"
                            Margin="12,8,0,0" Background="#CC1B2834" Foreground="White" Padding="8,4"/>
             </Grid>
