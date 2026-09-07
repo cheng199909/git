@@ -25,6 +25,7 @@ namespace Sf6.Wpf.Views
         private string HeldPort = "";
         private double FitA = double.NaN;
         private double FitB = double.NaN;
+        private double FitC = double.NaN;
         private double FitR25 = double.NaN;
         private bool Ready;
 
@@ -101,6 +102,7 @@ namespace Sf6.Wpf.Views
             MarkT.Clear();
             FitA = double.NaN;
             FitB = double.NaN;
+            FitC = double.NaN;
             FitR25 = double.NaN;
             switch (Live != null ? 1 : 0)
             {
@@ -303,7 +305,8 @@ namespace Sf6.Wpf.Views
                 case 1:
                     FitA = ans.K1;
                     FitB = ans.K2;
-                    FitR25 = (Math.Abs(FitB) < 1e-12) ? double.NaN : ((25.0 - FitA) / FitB);
+                    FitC = ans.K3;
+                    FitR25 = TempCorr.RtAtTemp(FitA, FitB, FitC, 25.0, MeanHint(r, n));
                     LblFit.Text = ans.Msg;
                     AppLog("TEC 拟合 " + ans.Msg);
                     Tec_Live();
@@ -465,7 +468,7 @@ namespace Sf6.Wpf.Views
             switch (n >= 2 ? 1 : 0)
             {
                 case 1:
-                    Live.Ch_PutXy("fit", "拟合", xs, ys, n);
+                    Live.Ch_PutXy("fit", "二阶拟合", xs, ys, n);
                     break;
                 default:
                     Live.Ch_Show("fit", false);
@@ -478,12 +481,14 @@ namespace Sf6.Wpf.Views
         {
             double r0;
             double r1;
+            double step;
             int i;
             int n;
+            const int pts = 41;
             xs = null;
             ys = null;
             n = 0;
-            switch (double.IsNaN(FitA) || double.IsNaN(FitB) ? 1 : 0)
+            switch (double.IsNaN(FitA) || double.IsNaN(FitB) || double.IsNaN(FitC) ? 1 : 0)
             {
                 case 1:
                     return 0;
@@ -518,22 +523,22 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
-            xs = new double[2];
-            ys = new double[2];
-            xs[0] = r0;
-            xs[1] = r1;
-            for (i = 0; i < 2; i++)
+            xs = new double[pts];
+            ys = new double[pts];
+            step = (r1 - r0) / (pts - 1);
+            for (i = 0; i < pts; i++)
             {
-                ys[i] = FitA + (FitB * xs[i]);
+                xs[i] = r0 + (step * i);
+                ys[i] = TempCorr.RtPred(FitA, FitB, FitC, xs[i]);
             }
-            n = 2;
+            n = pts;
             return n;
         }
 
         private int TakeFit(out double[] r, out double[] t)
         {
             int n;
-            switch (MarkR.Count >= 3 ? 1 : 0)
+            switch (MarkR.Count >= 4 ? 1 : 0)
             {
                 case 1:
                     n = CopyList(MarkR, MarkT, out r, out t);
@@ -543,6 +548,27 @@ namespace Sf6.Wpf.Views
                     break;
             }
             return n;
+        }
+
+        private static double MeanHint(double[] r, int n)
+        {
+            int i;
+            int m;
+            double s;
+            s = 0;
+            m = (r == null) ? 0 : n;
+            m = ((r != null) && (m > r.Length)) ? r.Length : m;
+            switch (m < 1 ? 1 : 0)
+            {
+                case 1:
+                    return 0;
+                default:
+                    for (i = 0; i < m; i++)
+                    {
+                        s += r[i];
+                    }
+                    return s / m;
+            }
         }
 
         private bool CurPair(out double r, out double t)

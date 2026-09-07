@@ -27,6 +27,7 @@ namespace ModbusASCIIClient.Services
         public int Ok;
         public double K1;
         public double K2;
+        public double K3;
         public double Rmse;
         public double Span;
         public int N;
@@ -115,19 +116,31 @@ namespace ModbusASCIIClient.Services
             return a;
         }
 
-        /* 电阻-温度直线：T = a + b·R。K1=截距 a，K2=斜率 b。 */
+        /* 电阻-温度二阶：T = a + b·R + c·R²。K1=a，K2=b，K3=c。 */
         public static t_FitAns FitRt(double[] r, double[] t, int n)
         {
             t_FitAns a;
             int m;
             int i;
-            double sx;
-            double sy;
-            double sxx;
-            double sxy;
-            double den;
+            double rm;
+            double u;
+            double u2;
+            double s00;
+            double s10;
+            double s20;
+            double s30;
+            double s40;
+            double t0s;
+            double t1s;
+            double t2s;
+            double[] g;
+            double[] s;
+            double a0;
+            double a1;
+            double a2;
             double aa;
             double bb;
+            double cc;
             double se;
             double d;
             double r25;
@@ -135,10 +148,11 @@ namespace ModbusASCIIClient.Services
             m = ClampN(r, t, n);
             a.N = m;
             a.Span = SpanOf(t, m);
-            switch ((m < 3) ? 0 : ((a.Span <= 1.0) ? 1 : 2))
+            switch ((m < 4) ? 0 : ((a.Span <= 1.0) ? 1 : 2))
             {
                 case 0:
-                    a.Msg = "点数不足 (" + m.ToString(CultureInfo.InvariantCulture) + "/3)，请先监控或记录稳定点";
+                    a.Msg = "二阶需至少 4 点 (现有 " + m.ToString(CultureInfo.InvariantCulture)
+                        + ")，请先监控或记录稳定点";
                     return a;
                 case 1:
                     a.Msg = "温度跨度不足 (" + a.Span.ToString("F2", CultureInfo.InvariantCulture) + "℃，需大于 1℃)";
@@ -146,45 +160,111 @@ namespace ModbusASCIIClient.Services
                 default:
                     break;
             }
-            sx = 0;
-            sy = 0;
-            sxx = 0;
-            sxy = 0;
+            rm = MeanOf(r, m);
+            s00 = 0;
+            s10 = 0;
+            s20 = 0;
+            s30 = 0;
+            s40 = 0;
+            t0s = 0;
+            t1s = 0;
+            t2s = 0;
             for (i = 0; i < m; i++)
             {
-                sx += r[i];
-                sy += t[i];
-                sxx += r[i] * r[i];
-                sxy += r[i] * t[i];
+                u = r[i] - rm;
+                u2 = u * u;
+                s00 += 1.0;
+                s10 += u;
+                s20 += u2;
+                s30 += u2 * u;
+                s40 += u2 * u2;
+                t0s += t[i];
+                t1s += t[i] * u;
+                t2s += t[i] * u2;
             }
-            den = (m * sxx) - (sx * sx);
-            switch (Math.Abs(den) < FitEps ? 1 : 0)
+            g = new double[3];
+            s = new double[8];
+            s[0] = s00;
+            s[1] = s10;
+            s[2] = s20;
+            s[3] = s30;
+            s[4] = s40;
+            s[5] = t0s;
+            s[6] = t1s;
+            s[7] = t2s;
+            switch (SolveQuad(s, g))
             {
-                case 1:
-                    a.Msg = "电阻几乎不变，无法拟合";
+                case 0:
+                    a.Msg = "二阶拟合奇异（电阻变化不够或共线）";
                     return a;
                 default:
                     break;
             }
-            bb = ((m * sxy) - (sx * sy)) / den;
-            aa = (sy - (bb * sx)) / m;
+            a0 = g[0];
+            a1 = g[1];
+            a2 = g[2];
+            aa = a0 - (a1 * rm) + (a2 * rm * rm);
+            bb = a1 - (2.0 * a2 * rm);
+            cc = a2;
             se = 0;
             for (i = 0; i < m; i++)
             {
-                d = t[i] - (aa + (bb * r[i]));
+                d = t[i] - (aa + (bb * r[i]) + (cc * r[i] * r[i]));
                 se += d * d;
             }
             a.Ok = 1;
             a.K1 = aa;
             a.K2 = bb;
+            a.K3 = cc;
             a.Rmse = Math.Sqrt(se / m);
-            r25 = (Math.Abs(bb) < FitEps) ? double.NaN : ((25.0 - aa) / bb);
+            r25 = RtAtTemp(aa, bb, cc, 25.0, rm);
             a.Msg = "T=" + aa.ToString("G5", CultureInfo.InvariantCulture)
-                + (bb >= 0 ? "+" : "") + bb.ToString("G5", CultureInfo.InvariantCulture)
-                + "·R  RMSE=" + a.Rmse.ToString("F3", CultureInfo.InvariantCulture)
+                + (bb >= 0 ? "+" : "") + bb.ToString("G5", CultureInfo.InvariantCulture) + "·R"
+                + (cc >= 0 ? "+" : "") + cc.ToString("G5", CultureInfo.InvariantCulture) + "·R²"
+                + "  RMSE=" + a.Rmse.ToString("F3", CultureInfo.InvariantCulture)
                 + "℃  n=" + m.ToString(CultureInfo.InvariantCulture)
                 + (double.IsNaN(r25) ? "" : ("  25℃电阻≈" + r25.ToString("F1", CultureInfo.InvariantCulture)));
             return a;
+        }
+
+        public static double RtPred(double a, double b, double c, double r)
+        {
+            return a + (b * r) + (c * r * r);
+        }
+
+        public static double RtAtTemp(double a, double b, double c, double t, double hint)
+        {
+            double aa;
+            double bb;
+            double cc;
+            double disc;
+            double s;
+            double r1;
+            double r2;
+            double d1;
+            double d2;
+            cc = c;
+            bb = b;
+            aa = a - t;
+            switch (Math.Abs(cc) < FitEps ? 1 : 0)
+            {
+                case 1:
+                    return (Math.Abs(bb) < FitEps) ? double.NaN : ((t - a) / bb);
+                default:
+                    disc = (bb * bb) - (4.0 * cc * aa);
+                    switch (disc < 0 ? 1 : 0)
+                    {
+                        case 1:
+                            return double.NaN;
+                        default:
+                            s = Math.Sqrt(disc);
+                            r1 = (-bb + s) / (2.0 * cc);
+                            r2 = (-bb - s) / (2.0 * cc);
+                            d1 = Math.Abs(r1 - hint);
+                            d2 = Math.Abs(r2 - hint);
+                            return (d1 <= d2) ? r1 : r2;
+                    }
+            }
         }
 
         public static t_RelPack RelPack(int kind, double t0, int mode, double k1, double k2,

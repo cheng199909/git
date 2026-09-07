@@ -98,14 +98,14 @@
             </GroupBox>
             <GroupBox Grid.Column="2" Header="电阻-温度拟合" Margin="0,0,0,6">
                 <StackPanel>
-                    <TextBlock Text="横轴 00D0 电阻，纵轴 TEC 温度。稳定后可记录点再拟合。"
+                    <TextBlock Text="横轴 00D0 电阻，纵轴 TEC 温度。稳定后记录点，做二阶拟合。"
                                TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,6"/>
                     <WrapPanel>
                         <Button Content="记录稳定点" Style="{StaticResource PrimaryBtn}" Click="BtnMark_Click"/>
                         <Button Content="清除记录点" Style="{StaticResource NeutralBtn}" Click="BtnClrMark_Click"/>
                     </WrapPanel>
                     <WrapPanel>
-                        <Button Content="拟合 T=a+b·R" Style="{StaticResource OkBtn}" Click="BtnFit_Click"/>
+                        <Button Content="二阶拟合 T=a+bR+cR²" Style="{StaticResource OkBtn}" Click="BtnFit_Click"/>
                         <Button Content="填入建议 R25" Style="{StaticResource NeutralBtn}" Click="BtnFillR25_Click"/>
                     </WrapPanel>
                     <TextBlock x:Name="LblFit" TextWrapping="Wrap" Margin="4,8,4,0"
