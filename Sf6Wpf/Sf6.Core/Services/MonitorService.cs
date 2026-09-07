@@ -189,7 +189,7 @@ namespace ModbusASCIIClient.Services
                 tr = proto.ReadRawAt(ModbusRegisterMap.TempAddr);
                 ck = (proto.ConcK > 0) ? proto.ConcK : ModbusRegisterMap.ConcUnit;
                 tk = (proto.TempK > 0) ? proto.TempK : ModbusRegisterMap.TempUnit;
-                PushSample(cr * ck, tr * tk, cr, tr);
+                PushSample(cr * ck, tr * tk, cr, tr, TryReadPtc(proto));
                 PullFlag(proto);
                 ReadCustomChannels(proto);
                 result = true;
@@ -199,6 +199,22 @@ namespace ModbusASCIIClient.Services
                 _log.LogThrottled("mon_ex", $"监控读取失败: {ex.Message}");
             }
             return result;
+        }
+
+        /* 00D0 失败不打断浓度/温度采样，返回 NaN 表示本拍未读到。 */
+        private short? TryReadPtc(ModbusASCIIProtocol proto)
+        {
+            short? v;
+            v = null;
+            try
+            {
+                v = proto.ReadRawAt(ModbusRegisterMap.PtcAddr);
+            }
+            catch (Exception ex)
+            {
+                _log.LogThrottled("ptc", "读 PTC 00D0 失败: " + ex.Message);
+            }
+            return v;
         }
 
         private void PullFlag(ModbusASCIIProtocol proto)
@@ -226,7 +242,7 @@ namespace ModbusASCIIClient.Services
             }
         }
 
-        private void PushSample(double concentration, double temperature, short concRaw, short tempRaw)
+        private void PushSample(double concentration, double temperature, short concRaw, short tempRaw, short? ptcRaw)
         {
             DateTime now;
             lock (_state.DataLock)
@@ -244,6 +260,15 @@ namespace ModbusASCIIClient.Services
                 mon.PendingTemp = temperature;
                 mon.PendingConcRaw = concRaw;
                 mon.PendingTempRaw = tempRaw;
+                switch (ptcRaw.HasValue ? 1 : 0)
+                {
+                    case 1:
+                        mon.PendingPtcRaw = ptcRaw.Value;
+                        mon.HasPendingPtc = true;
+                        break;
+                    default:
+                        break;
+                }
                 mon.HasPendingSample = true;
                 _filter.Flt_Process(concentration, _enMed(), _enKal(), _enMk(),
                     (_enStd != null) && _enStd(), now);

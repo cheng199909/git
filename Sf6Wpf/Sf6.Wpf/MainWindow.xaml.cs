@@ -445,6 +445,7 @@ namespace Sf6.Wpf
                     FillConcUi(v, cr);
                     PushManual(v, Hub.State.Monitor.LastTemperature, cr, Hub.State.Monitor.PendingTempRaw);
                     PaintCorrBox(v, Hub.State.Monitor.LastTemperature);
+                    TryReadPtcNow();
                     break;
                 default:
                     break;
@@ -463,6 +464,7 @@ namespace Sf6.Wpf
                     FillTempUi(v, tr);
                     Hub.State.Monitor.LastTemperature = v;
                     Hub.State.Monitor.PendingTempRaw = tr;
+                    TryReadPtcNow();
                     switch ((Corr.Src == TempCorr.SrcBoot) && !Corr.Caught ? 1 : 0)
                     {
                         case 1:
@@ -471,6 +473,29 @@ namespace Sf6.Wpf
                             break;
                         default:
                             break;
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void TryReadPtcNow()
+        {
+            short raw;
+            switch (Hub.Proto.IsConnected ? 1 : 0)
+            {
+                case 1:
+                    try
+                    {
+                        raw = Hub.Proto.ReadRawAt(ModbusRegisterMap.PtcAddr);
+                        Hub.State.Monitor.PendingPtcRaw = raw;
+                        Hub.State.Monitor.HasPendingPtc = true;
+                        FillPtcUi(raw);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log("读 PTC 00D0 失败: " + ex.Message);
                     }
                     break;
                 default:
@@ -1163,8 +1188,10 @@ namespace Sf6.Wpf
                             FillConcUi(conc, m.PendingConcRaw);
                             PaintCorrBox(conc, temp);
                             PaintFltBox();
+                            PaintPtcBox(m);
                             break;
                         default:
+                            PaintPtcBox(m);
                             break;
                     }
                     switch (double.IsNaN(temp) ? 1 : 0)
@@ -1196,6 +1223,26 @@ namespace Sf6.Wpf
             TxtTemp2.Text = TxtTemp.Text;
             TxtTempDec.Text = raw.ToString(CultureInfo.InvariantCulture);
             TxtTempHex.Text = ((ushort)raw).ToString("X4");
+        }
+
+        private void PaintPtcBox(t_MonitorBuf m)
+        {
+            switch ((m != null) && m.HasPendingPtc ? 1 : 0)
+            {
+                case 1:
+                    FillPtcUi(m.PendingPtcRaw);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void FillPtcUi(short raw)
+        {
+            string s;
+            s = FmtReg(raw, 0);
+            TxtPtc2.Text = s;
+            TxtRegPtc.Text = s;
         }
 
         private void PaintCorrBox(double c, double t)
@@ -2281,6 +2328,7 @@ namespace Sf6.Wpf
             TxtRegSn.Text = s.Sn;
             TxtRegVer.Text = s.Ver;
             CmbRegFilt.SelectedIndex = s.Filt;
+            TxtPtc2.Text = string.IsNullOrWhiteSpace(TxtRegPtc.Text) ? "—" : TxtRegPtc.Text;
             Hub.State.Probe.FiltMode = s.Filt;
             Hub.State.Probe.Text = s.FlagHint;
             Hub.State.Probe.At = DateTime.Now;

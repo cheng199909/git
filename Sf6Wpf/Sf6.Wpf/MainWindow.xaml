@@ -205,6 +205,9 @@
                             <TextBox x:Name="TxtConc2" Width="80" IsReadOnly="True"/>
                             <Label Content="修正浓度"/>
                             <TextBox x:Name="TxtCorr2" Width="80" IsReadOnly="True" Text="—"/>
+                            <Label Content="PTC 00D0"/>
+                            <TextBox x:Name="TxtPtc2" Width="80" IsReadOnly="True" Text="—"
+                                     ToolTip="探头 PTC 电阻原始值，与温度对照便于修正电阻-温度关系。监控时随浓度一起刷新。"/>
                             <Label Content="温度"/>
                             <TextBox x:Name="TxtTemp2" Width="80" IsReadOnly="True"/>
                             <CheckBox x:Name="ChkTempCorr" Content="温度修正" VerticalAlignment="Center" Margin="8,0"/>

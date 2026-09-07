@@ -18,6 +18,8 @@ namespace ModbusASCIIClient.Models
         public double PendingTemp = double.NaN;
         public short PendingConcRaw;
         public short PendingTempRaw;
+        public short PendingPtcRaw;
+        public bool HasPendingPtc;
         public volatile bool HasPendingSample;
         public int ChartSyncedCount;
         public int MaxPoints = ModbusRegisterMap.DefaultMaxPoints;
@@ -45,8 +47,10 @@ namespace ModbusASCIIClient.Models
             TimeStamps.Clear();
             ChartSyncedCount = 0;
             HasPendingSample = false;
+            HasPendingPtc = false;
             PendingConc = double.NaN;
             PendingTemp = double.NaN;
+            PendingPtcRaw = 0;
         }
     }
 
