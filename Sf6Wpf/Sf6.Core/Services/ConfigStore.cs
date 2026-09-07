@@ -322,6 +322,8 @@ namespace ModbusASCIIClient.Services
         public int IntervalMs = 500;
         public double ConcK = 0.01;
         public double TempK = 0.1;
+        public string TecPort = "";
+        public string TecBaud = "57600";
     }
 
     public sealed class t_HostCfg

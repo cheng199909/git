@@ -21,6 +21,7 @@ namespace ModbusASCIIClient.Services
         private readonly Func<bool> _enStd;
         private readonly Func<double, double, double> _tempCorrect;
         private readonly Func<bool> _tryReconnect;
+        private readonly Func<double?> _readTec;
         private Action<double, double> _onSample;
         private CancellationTokenSource _cts;
         private Task _task;
@@ -41,7 +42,8 @@ namespace ModbusASCIIClient.Services
             Func<bool> enStd,
             Func<double, double, double> tempCorrect,
             Action<double, double> onSample = null,
-            Func<bool> tryReconnect = null)
+            Func<bool> tryReconnect = null,
+            Func<double?> readTec = null)
         {
             _state = state;
             _getProtocol = getProtocol;
@@ -54,6 +56,7 @@ namespace ModbusASCIIClient.Services
             _tempCorrect = tempCorrect;
             _onSample = onSample;
             _tryReconnect = tryReconnect;
+            _readTec = readTec;
         }
 
         #endregion
@@ -189,7 +192,7 @@ namespace ModbusASCIIClient.Services
                 tr = proto.ReadRawAt(ModbusRegisterMap.TempAddr);
                 ck = (proto.ConcK > 0) ? proto.ConcK : ModbusRegisterMap.ConcUnit;
                 tk = (proto.TempK > 0) ? proto.TempK : ModbusRegisterMap.TempUnit;
-                PushSample(cr * ck, tr * tk, cr, tr, TryReadPtc(proto));
+                PushSample(cr * ck, tr * tk, cr, tr, TryReadPtc(proto), TryReadTec());
                 PullFlag(proto);
                 ReadCustomChannels(proto);
                 result = true;
@@ -213,6 +216,28 @@ namespace ModbusASCIIClient.Services
             catch (Exception ex)
             {
                 _log.LogThrottled("ptc", "读 PTC 00D0 失败: " + ex.Message);
+            }
+            return v;
+        }
+
+        private double? TryReadTec()
+        {
+            double? v;
+            v = null;
+            switch (_readTec != null ? 1 : 0)
+            {
+                case 1:
+                    try
+                    {
+                        v = _readTec();
+                    }
+                    catch (Exception ex)
+                    {
+                        _log.LogThrottled("tec", "读 TEC 温度失败: " + ex.Message);
+                    }
+                    break;
+                default:
+                    break;
             }
             return v;
         }
@@ -242,7 +267,7 @@ namespace ModbusASCIIClient.Services
             }
         }
 
-        private void PushSample(double concentration, double temperature, short concRaw, short tempRaw, short? ptcRaw)
+        private void PushSample(double concentration, double temperature, short concRaw, short tempRaw, short? ptcRaw, double? tecTemp)
         {
             DateTime now;
             lock (_state.DataLock)
@@ -265,6 +290,24 @@ namespace ModbusASCIIClient.Services
                     case 1:
                         mon.PendingPtcRaw = ptcRaw.Value;
                         mon.HasPendingPtc = true;
+                        break;
+                    default:
+                        break;
+                }
+                switch ((tecTemp.HasValue && !double.IsNaN(tecTemp.Value)) ? 1 : 0)
+                {
+                    case 1:
+                        mon.PendingTecTemp = tecTemp.Value;
+                        mon.HasPendingTec = true;
+                        break;
+                    default:
+                        break;
+                }
+                switch ((ptcRaw.HasValue && tecTemp.HasValue && !double.IsNaN(tecTemp.Value)) ? 1 : 0)
+                {
+                    case 1:
+                        mon.PtcRaw.Add((ushort)ptcRaw.Value);
+                        mon.TecTemp.Add(tecTemp.Value);
                         break;
                     default:
                         break;

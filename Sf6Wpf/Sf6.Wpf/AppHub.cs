@@ -22,6 +22,7 @@ namespace Sf6.Wpf
         public FilterPipeline Filter;
         public MonitorService Monitor;
         public SensorManager Sensors;
+        public readonly TecRs232Client Tec = new TecRs232Client();
         public t_AppConfig Cfg = new t_AppConfig();
         public Action<string> Log = s => { };
 
@@ -41,8 +42,9 @@ namespace Sf6.Wpf
             Sess = new SessionLog(dir);
             Alarms = new AlarmLog(Sess.Log_Dir);
             Filter = new FilterPipeline(State, Log);
+            Tec.Log = Log;
             Monitor = new MonitorService(State, () => Proto, Filter, Rate, enMed, enKal, enMk, enStd,
-                tempCorrect, onSample, tryReconnect);
+                tempCorrect, onSample, tryReconnect, ReadTecTemp);
             Sensors = new SensorManager(State, Store, Rate, Log, Ports, Sess);
             Cfg = Store.App_Load() ?? new t_AppConfig();
             int i;
@@ -73,6 +75,19 @@ namespace Sf6.Wpf
                     default:
                         break;
                 }
+            }
+        }
+
+        private double? ReadTecTemp()
+        {
+            double t;
+            t = double.NaN;
+            switch (Tec.IsConnected && Tec.TryActTemp(out t) ? 1 : 0)
+            {
+                case 1:
+                    return t;
+                default:
+                    return null;
             }
         }
 

@@ -12,6 +12,8 @@ namespace ModbusASCIIClient.Models
         public RingBuffer<double> CorrectedConc;
         public RingBuffer<short> ConcRaw;
         public RingBuffer<short> TempRaw;
+        public RingBuffer<double> PtcRaw;
+        public RingBuffer<double> TecTemp;
         public RingBuffer<DateTime> TimeStamps;
         public double LastTemperature = 25.0;
         public double PendingConc = double.NaN;
@@ -20,6 +22,8 @@ namespace ModbusASCIIClient.Models
         public short PendingTempRaw;
         public short PendingPtcRaw;
         public bool HasPendingPtc;
+        public double PendingTecTemp = double.NaN;
+        public bool HasPendingTec;
         public volatile bool HasPendingSample;
         public int ChartSyncedCount;
         public int MaxPoints = ModbusRegisterMap.DefaultMaxPoints;
@@ -32,6 +36,8 @@ namespace ModbusASCIIClient.Models
             CorrectedConc = new RingBuffer<double>(maxPoints);
             ConcRaw = new RingBuffer<short>(maxPoints);
             TempRaw = new RingBuffer<short>(maxPoints);
+            PtcRaw = new RingBuffer<double>(maxPoints);
+            TecTemp = new RingBuffer<double>(maxPoints);
             TimeStamps = new RingBuffer<DateTime>(maxPoints);
             ChartSyncedCount = 0;
             HasPendingSample = false;
@@ -44,12 +50,16 @@ namespace ModbusASCIIClient.Models
             CorrectedConc.Clear();
             ConcRaw.Clear();
             TempRaw.Clear();
+            PtcRaw.Clear();
+            TecTemp.Clear();
             TimeStamps.Clear();
             ChartSyncedCount = 0;
             HasPendingSample = false;
             HasPendingPtc = false;
+            HasPendingTec = false;
             PendingConc = double.NaN;
             PendingTemp = double.NaN;
+            PendingTecTemp = double.NaN;
             PendingPtcRaw = 0;
         }
     }

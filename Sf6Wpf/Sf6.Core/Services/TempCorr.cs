@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 
 namespace ModbusASCIIClient.Services
 {
@@ -111,6 +112,78 @@ namespace ModbusASCIIClient.Services
             t_FitAns a;
             a = NewAns(n);
             RunFit(PreChk(mode, t, n, a), mode, t0, c, t, n, a);
+            return a;
+        }
+
+        /* 电阻-温度直线：T = a + b·R。K1=截距 a，K2=斜率 b。 */
+        public static t_FitAns FitRt(double[] r, double[] t, int n)
+        {
+            t_FitAns a;
+            int m;
+            int i;
+            double sx;
+            double sy;
+            double sxx;
+            double sxy;
+            double den;
+            double aa;
+            double bb;
+            double se;
+            double d;
+            double r25;
+            a = NewAns(n);
+            m = ClampN(r, t, n);
+            a.N = m;
+            a.Span = SpanOf(t, m);
+            switch ((m < 3) ? 0 : ((a.Span <= 1.0) ? 1 : 2))
+            {
+                case 0:
+                    a.Msg = "点数不足 (" + m.ToString(CultureInfo.InvariantCulture) + "/3)，请先监控或记录稳定点";
+                    return a;
+                case 1:
+                    a.Msg = "温度跨度不足 (" + a.Span.ToString("F2", CultureInfo.InvariantCulture) + "℃，需大于 1℃)";
+                    return a;
+                default:
+                    break;
+            }
+            sx = 0;
+            sy = 0;
+            sxx = 0;
+            sxy = 0;
+            for (i = 0; i < m; i++)
+            {
+                sx += r[i];
+                sy += t[i];
+                sxx += r[i] * r[i];
+                sxy += r[i] * t[i];
+            }
+            den = (m * sxx) - (sx * sx);
+            switch (Math.Abs(den) < FitEps ? 1 : 0)
+            {
+                case 1:
+                    a.Msg = "电阻几乎不变，无法拟合";
+                    return a;
+                default:
+                    break;
+            }
+            bb = ((m * sxy) - (sx * sy)) / den;
+            aa = (sy - (bb * sx)) / m;
+            se = 0;
+            for (i = 0; i < m; i++)
+            {
+                d = t[i] - (aa + (bb * r[i]));
+                se += d * d;
+            }
+            a.Ok = 1;
+            a.K1 = aa;
+            a.K2 = bb;
+            a.Rmse = Math.Sqrt(se / m);
+            r25 = (Math.Abs(bb) < FitEps) ? double.NaN : ((25.0 - aa) / bb);
+            a.Msg = "T=" + aa.ToString("G5", CultureInfo.InvariantCulture)
+                + (bb >= 0 ? "+" : "") + bb.ToString("G5", CultureInfo.InvariantCulture)
+                + "·R  RMSE=" + a.Rmse.ToString("F3", CultureInfo.InvariantCulture)
+                + "℃  n=" + m.ToString(CultureInfo.InvariantCulture)
+                + (double.IsNaN(r25) ? "" : ("  25℃电阻≈" + r25.ToString("F1", CultureInfo.InvariantCulture)));
             return a;
         }
 

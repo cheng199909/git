@@ -79,6 +79,7 @@ namespace Sf6.Wpf
         private Host718ChartView HostChart;
         private PipeView Pipe;
         private MultiView Multi;
+        private TecView TecPage;
         private int WorkMode;
         private string SingleHeldPort = "";
         private bool WantSingle;
@@ -185,6 +186,16 @@ namespace Sf6.Wpf
             {
                 Log("链路页初始化: " + ex.Message);
             }
+            try
+            {
+                TecPage = new TecView(Hub, () => CmbPort.Text, Log);
+                TabTec.Content = TecPage;
+                TecPage.Tec_Load(Hub.Cfg);
+            }
+            catch (Exception ex)
+            {
+                Log("TEC页初始化: " + ex.Message);
+            }
             LoadAiCfg();
             SyncMonOpt();
             UiTimer.Interval = TimeSpan.FromMilliseconds(ModbusRegisterMap.UiRefreshMs);
@@ -244,6 +255,11 @@ namespace Sf6.Wpf
                 if (string.IsNullOrWhiteSpace(port))
                 {
                     MessageBox.Show("请选择有效的串口");
+                    return;
+                }
+                if (Hub.Tec.IsConnected && string.Equals(port, Hub.Tec.PortName, StringComparison.OrdinalIgnoreCase))
+                {
+                    MessageBox.Show("该口已被 TEC 占用，请换探头串口", "串口占用");
                     return;
                 }
                 string reason;
@@ -1159,6 +1175,9 @@ namespace Sf6.Wpf
                         case "信号分析":
                             RefreshSig();
                             break;
+                        case "TEC温控":
+                            if (TecPage != null) { TecPage.Tec_Live(); }
+                            break;
                         case "数据记录":
                             RefreshGrid();
                             break;
@@ -1995,12 +2014,21 @@ namespace Sf6.Wpf
             SetTab(TabFlt, mode == 1);
             SetTab(TabRel, mode == 1);
             SetTab(TabSig, mode == 1);
+            SetTab(TabTec, mode == 1);
             SetTab(TabMulti, mode == 2);
             SetTab(TabHost, mode == 3);
             SetTab(TabHostChart, mode == 3);
             SetTab(TabPipe, mode == 3);
             SetTab(TabLog, mode != 0);
             SetTab(TabAi, mode != 0);
+            switch ((mode != 1) && (TecPage != null) ? 1 : 0)
+            {
+                case 1:
+                    TecPage.Tec_Disconnect();
+                    break;
+                default:
+                    break;
+            }
             found = -1;
             for (i = 0; i < Tabs.Items.Count; i++)
             {
@@ -2050,6 +2078,14 @@ namespace Sf6.Wpf
                     Hub.Proto.Disconnect();
                     Hub.Ports.ReleaseOwner(t_PortOwner.Single);
                     SetConnUi(false);
+                    break;
+                default:
+                    break;
+            }
+            switch (TecPage != null ? 1 : 0)
+            {
+                case 1:
+                    TecPage.Tec_Disconnect();
                     break;
                 default:
                     break;
@@ -3206,6 +3242,7 @@ namespace Sf6.Wpf
             if (RelLive != null) { RelLive.Ch_Reset(); RelLive.Ch_Xy("温度差 ΔT (℃)", "浓度差 ΔC (ppm)"); }
             if (SigTime != null) { SigTime.Ch_Reset(); SigTime.Ch_AxisName("ppm", "残差 ppm"); }
             if (SigFft != null) { SigFft.Ch_Reset(); SigFft.Ch_Xy("频率 Hz", "幅值 ppm"); }
+            if (TecPage != null) { TecPage.Tec_ClrChart(); }
             LastSig = new t_SigPack();
             switch (Host != null ? 1 : 0)
             {
@@ -3457,6 +3494,14 @@ namespace Sf6.Wpf
             Hub.Cfg.Host.AiReason = ChkAiReason.IsChecked == true;
             Hub.Cfg.Host.AiAllPage = ChkAiAll.IsChecked == true;
             Hub.Cfg.Host.AiAutoAlm = ChkAiAlm.IsChecked == true;
+            switch (TecPage != null ? 1 : 0)
+            {
+                case 1:
+                    TecPage.Tec_Save(Hub.Cfg);
+                    break;
+                default:
+                    break;
+            }
             Hub.Store.App_Save(Hub.Cfg);
         }
 
@@ -3521,6 +3566,7 @@ namespace Sf6.Wpf
                     Hub.Monitor.Mon_Stop();
                     Hub.Sensors.Sns_DisconnectAll();
                     if (Host != null) { Host.Host_Stop(); }
+                    if (TecPage != null) { TecPage.Tec_Disconnect(); }
                     Hub.Proto.Disconnect();
                     Hub.Sess.Log_Flush();
                     break;
