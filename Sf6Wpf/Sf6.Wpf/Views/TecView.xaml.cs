@@ -51,7 +51,8 @@ namespace Sf6.Wpf.Views
         }
 
         private const double BinW = 0.3;
-        private const int BinNeed = 3;
+        private const int BinNeed = 1;
+        private const int ChartPts = 2000;
 
         #endregion
 
@@ -136,7 +137,7 @@ namespace Sf6.Wpf.Views
             {
                 case 1:
                     Live.Ch_Reset();
-                    Live.Ch_Xy("TEC 温度 ℃", "00D0 电阻");
+                    Live.Ch_Xy("TEC温度 ℃", "PTC电阻");
                     break;
                 default:
                     break;
@@ -170,10 +171,9 @@ namespace Sf6.Wpf.Views
                     try
                     {
                         Live = new ChartLive(PlotRt, 1);
-                        Live.Ch_Xy("TEC 温度 ℃", "00D0 电阻");
-                        Live.Ch_Skin("rt", 2, "#90CAF9", 3);
-                        Live.Ch_Skin("bin", 2, "#43A047", 9);
-                        Live.Ch_Skin("mark", 2, "#E53935", 10);
+                        Live.Ch_Cap(ChartPts);
+                        Live.Ch_Xy("TEC温度 ℃", "PTC电阻");
+                        Live.Ch_Skin("rt", 2, "#1976D2", 6);
                         Live.Ch_Skin("now", 2, "#FB8C00", 12);
                         Live.Ch_Skin("fit", 1, "#8E24AA");
                     }
@@ -329,7 +329,7 @@ namespace Sf6.Wpf.Views
             FitC = double.NaN;
             FitR25 = double.NaN;
             LastFitBins = -1;
-            LblFit.Text = "温区已重置，改目标温等稳住后会重新自动拟合。";
+            LblFit.Text = "温段已清空，改目标温扫过去就会重新自动拟合。";
             PaintMarkLbl();
             Tec_Live();
         }
@@ -499,34 +499,14 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
-            n = CopyPairTail((m != null) ? m.TecTemp : null, (m != null) ? m.PtcRaw : null, 200, out xs, out ys);
+            n = CopyPairTail((m != null) ? m.TecTemp : null, (m != null) ? m.PtcRaw : null, ChartPts, out xs, out ys);
             switch (n >= 1 ? 1 : 0)
             {
                 case 1:
-                    Live.Ch_PutXy("rt", "实时", xs, ys, n);
+                    Live.Ch_PutXy("rt", "采样", xs, ys, n);
                     break;
                 default:
                     Live.Ch_Show("rt", false);
-                    break;
-            }
-            n = CollectReady(out ys, out xs);
-            switch (n >= 1 ? 1 : 0)
-            {
-                case 1:
-                    Live.Ch_PutXy("bin", "温区", xs, ys, n);
-                    break;
-                default:
-                    Live.Ch_Show("bin", false);
-                    break;
-            }
-            n = CopyList(MarkT, MarkR, out xs, out ys);
-            switch (n >= 1 ? 1 : 0)
-            {
-                case 1:
-                    Live.Ch_PutXy("mark", "手记", xs, ys, n);
-                    break;
-                default:
-                    Live.Ch_Show("mark", false);
                     break;
             }
             switch (CurPair(out nowR, out nowT) ? 1 : 0)
@@ -739,12 +719,8 @@ namespace Sf6.Wpf.Views
 
         private void PaintMarkLbl()
         {
-            int ready;
-            ready = ReadyBinCount();
-            LblMark.Text = "手记 " + MarkR.Count.ToString(CultureInfo.InvariantCulture)
-                + "　温区 " + ready.ToString(CultureInfo.InvariantCulture)
-                + "/" + Bins.Count.ToString(CultureInfo.InvariantCulture)
-                + "（满" + BinNeed.ToString(CultureInfo.InvariantCulture) + "拍计入）";
+            LblMark.Text = "拟合温段 " + ReadyBinCount().ToString(CultureInfo.InvariantCulture)
+                + "（每 " + BinW.ToString("0.0", CultureInfo.InvariantCulture) + "℃ 一段平均）";
         }
 
         private void PaintChartLbl()
@@ -752,7 +728,7 @@ namespace Sf6.Wpf.Views
             int ready;
             string s;
             ready = ReadyBinCount();
-            s = "横轴 TEC ℃　　纵轴 00D0　　温区 " + ready.ToString(CultureInfo.InvariantCulture);
+            s = "TEC温度℃ → PTC电阻　　温段 " + ready.ToString(CultureInfo.InvariantCulture);
             switch (double.IsNaN(FitR25) ? 1 : 0)
             {
                 case 0:
@@ -760,7 +736,7 @@ namespace Sf6.Wpf.Views
                     s += (double.IsNaN(LastFitRmse) ? "" : ("　　RMSE " + LastFitRmse.ToString("F1", CultureInfo.InvariantCulture)));
                     break;
                 default:
-                    s += (ready < 4) ? "　　再扫几个稳定温度即可自动拟合" : "　　温度跨度需大于 1℃";
+                    s += (ready < 4) ? "　　多扫几个温度就会自动拟合" : "　　温度跨度需大于 1℃";
                     break;
             }
             LblChart.Text = s;
