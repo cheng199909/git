@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using ModbusASCIIClient.Models;
 
 namespace ModbusASCIIClient.Services
 {
@@ -116,13 +117,14 @@ namespace ModbusASCIIClient.Services
             return a;
         }
 
-        /* 电阻-温度二阶：T = a + b·R + c·R²。K1=a，K2=b，K3=c。 */
+        /* PTC：R = R25*(1+α·ΔT+β·ΔT²)，ΔT=T-25。K1=R25，K2=α，K3=β。 */
         public static t_FitAns FitRt(double[] r, double[] t, int n)
         {
             t_FitAns a;
             int m;
             int i;
-            double rm;
+            double xm;
+            double x;
             double u;
             double u2;
             double s00;
@@ -130,9 +132,9 @@ namespace ModbusASCIIClient.Services
             double s20;
             double s30;
             double s40;
-            double t0s;
-            double t1s;
-            double t2s;
+            double y0;
+            double y1;
+            double y2;
             double[] g;
             double[] s;
             double a0;
@@ -143,7 +145,9 @@ namespace ModbusASCIIClient.Services
             double cc;
             double se;
             double d;
-            double r25;
+            double pred;
+            short bhi;
+            ushort blo;
             a = NewAns(n);
             m = ClampN(r, t, n);
             a.N = m;
@@ -151,8 +155,7 @@ namespace ModbusASCIIClient.Services
             switch ((m < 4) ? 0 : ((a.Span <= 1.0) ? 1 : 2))
             {
                 case 0:
-                    a.Msg = "二阶需至少 4 点 (现有 " + m.ToString(CultureInfo.InvariantCulture)
-                        + ")，请先监控或记录稳定点";
+                    a.Msg = "PTC 二阶需至少 4 点 (现有 " + m.ToString(CultureInfo.InvariantCulture) + ")";
                     return a;
                 case 1:
                     a.Msg = "温度跨度不足 (" + a.Span.ToString("F2", CultureInfo.InvariantCulture) + "℃，需大于 1℃)";
@@ -160,27 +163,32 @@ namespace ModbusASCIIClient.Services
                 default:
                     break;
             }
-            rm = MeanOf(r, m);
+            xm = 0;
+            for (i = 0; i < m; i++)
+            {
+                xm += (t[i] - ModbusRegisterMap.PtcT0);
+            }
+            xm /= m;
             s00 = 0;
             s10 = 0;
             s20 = 0;
             s30 = 0;
             s40 = 0;
-            t0s = 0;
-            t1s = 0;
-            t2s = 0;
+            y0 = 0;
+            y1 = 0;
+            y2 = 0;
             for (i = 0; i < m; i++)
             {
-                u = r[i] - rm;
+                u = (t[i] - ModbusRegisterMap.PtcT0) - xm;
                 u2 = u * u;
                 s00 += 1.0;
                 s10 += u;
                 s20 += u2;
                 s30 += u2 * u;
                 s40 += u2 * u2;
-                t0s += t[i];
-                t1s += t[i] * u;
-                t2s += t[i] * u2;
+                y0 += r[i];
+                y1 += r[i] * u;
+                y2 += r[i] * u2;
             }
             g = new double[3];
             s = new double[8];
@@ -189,13 +197,13 @@ namespace ModbusASCIIClient.Services
             s[2] = s20;
             s[3] = s30;
             s[4] = s40;
-            s[5] = t0s;
-            s[6] = t1s;
-            s[7] = t2s;
+            s[5] = y0;
+            s[6] = y1;
+            s[7] = y2;
             switch (SolveQuad(s, g))
             {
                 case 0:
-                    a.Msg = "二阶拟合奇异（电阻变化不够或共线）";
+                    a.Msg = "PTC 拟合奇异（温度或电阻变化不够）";
                     return a;
                 default:
                     break;
@@ -203,68 +211,69 @@ namespace ModbusASCIIClient.Services
             a0 = g[0];
             a1 = g[1];
             a2 = g[2];
-            aa = a0 - (a1 * rm) + (a2 * rm * rm);
-            bb = a1 - (2.0 * a2 * rm);
+            aa = a0 - (a1 * xm) + (a2 * xm * xm);
+            bb = a1 - (2.0 * a2 * xm);
             cc = a2;
+            switch (Math.Abs(aa) < 1.0 ? 1 : 0)
+            {
+                case 1:
+                    a.Msg = "R25 过小，无法算 α/β";
+                    return a;
+                default:
+                    break;
+            }
             se = 0;
             for (i = 0; i < m; i++)
             {
-                d = t[i] - (aa + (bb * r[i]) + (cc * r[i] * r[i]));
+                x = t[i] - ModbusRegisterMap.PtcT0;
+                pred = aa + (bb * x) + (cc * x * x);
+                d = r[i] - pred;
                 se += d * d;
             }
             a.Ok = 1;
             a.K1 = aa;
-            a.K2 = bb;
-            a.K3 = cc;
+            a.K2 = bb / aa;
+            a.K3 = cc / aa;
             a.Rmse = Math.Sqrt(se / m);
-            r25 = RtAtTemp(aa, bb, cc, 25.0, rm);
-            a.Msg = "T=" + aa.ToString("G5", CultureInfo.InvariantCulture)
-                + (bb >= 0 ? "+" : "") + bb.ToString("G5", CultureInfo.InvariantCulture) + "·R"
-                + (cc >= 0 ? "+" : "") + cc.ToString("G5", CultureInfo.InvariantCulture) + "·R²"
-                + "  RMSE=" + a.Rmse.ToString("F3", CultureInfo.InvariantCulture)
-                + "℃  n=" + m.ToString(CultureInfo.InvariantCulture)
-                + (double.IsNaN(r25) ? "" : ("  25℃电阻≈" + r25.ToString("F1", CultureInfo.InvariantCulture)));
+            PtcPackBeta(a.K3, out bhi, out blo);
+            a.Msg = "R=" + aa.ToString("F1", CultureInfo.InvariantCulture)
+                + "·(1+αΔT+βΔT²)  R25=" + aa.ToString("F1", CultureInfo.InvariantCulture)
+                + "  α=" + a.K2.ToString("G5", CultureInfo.InvariantCulture)
+                + "  β=" + a.K3.ToString("G5", CultureInfo.InvariantCulture)
+                + "  寄存 α=" + PtcPackAlpha(a.K2).ToString(CultureInfo.InvariantCulture)
+                + " β高=" + bhi.ToString(CultureInfo.InvariantCulture)
+                + " β低=" + blo.ToString(CultureInfo.InvariantCulture)
+                + "  RMSE=" + a.Rmse.ToString("F1", CultureInfo.InvariantCulture)
+                + "  n=" + m.ToString(CultureInfo.InvariantCulture);
             return a;
         }
 
-        public static double RtPred(double a, double b, double c, double r)
+        public static double PtcR(double r25, double alpha, double beta, double t)
         {
-            return a + (b * r) + (c * r * r);
+            double d;
+            d = t - ModbusRegisterMap.PtcT0;
+            return r25 * (1.0 + (alpha * d) + (beta * d * d));
         }
 
-        public static double RtAtTemp(double a, double b, double c, double t, double hint)
+        public static int PtcPackAlpha(double alpha)
         {
-            double aa;
-            double bb;
-            double cc;
-            double disc;
-            double s;
-            double r1;
-            double r2;
-            double d1;
-            double d2;
-            cc = c;
-            bb = b;
-            aa = a - t;
-            switch (Math.Abs(cc) < FitEps ? 1 : 0)
-            {
-                case 1:
-                    return (Math.Abs(bb) < FitEps) ? double.NaN : ((t - a) / bb);
-                default:
-                    disc = (bb * bb) - (4.0 * cc * aa);
-                    switch (disc < 0 ? 1 : 0)
-                    {
-                        case 1:
-                            return double.NaN;
-                        default:
-                            s = Math.Sqrt(disc);
-                            r1 = (-bb + s) / (2.0 * cc);
-                            r2 = (-bb - s) / (2.0 * cc);
-                            d1 = Math.Abs(r1 - hint);
-                            d2 = Math.Abs(r2 - hint);
-                            return (d1 <= d2) ? r1 : r2;
-                    }
-            }
+            long v;
+            v = (long)Math.Round(alpha * ModbusRegisterMap.PtcAlphaScale);
+            v = (v > 32767) ? 32767 : v;
+            v = (v < -32768) ? -32768 : v;
+            return (int)v;
+        }
+
+        public static void PtcPackBeta(double beta, out short hi, out ushort lo)
+        {
+            long v;
+            int n;
+            v = (long)Math.Round(beta * ModbusRegisterMap.PtcBetaScale);
+            v = (v > int.MaxValue) ? int.MaxValue : v;
+            v = (v < int.MinValue) ? int.MinValue : v;
+            n = (int)v;
+            hi = (short)(n >> 16);
+            lo = (ushort)(n & 0xFFFF);
         }
 
         public static t_RelPack RelPack(int kind, double t0, int mode, double k1, double k2,

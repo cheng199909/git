@@ -2463,19 +2463,19 @@ namespace Sf6.Wpf
                     break;
                 case "ktyr":
                     ok = FillOne(TxtKtyR, ModbusRegisterMap.KtyR25Addr,
-                        ToU16(ParseInt(TxtKtyR.Text, 10000)), "KTY R25", out row);
+                        ToU16(ParseInt(TxtKtyR.Text, 10000)), "PTC R25", out row);
                     break;
                 case "ktya":
                     ok = FillOne(TxtKtyA, ModbusRegisterMap.KtyAAddr,
-                        ToI16(ParseInt(TxtKtyA.Text, 2800)), "KTY α", out row);
+                        ToI16(ParseInt(TxtKtyA.Text, 2800)), "PTC α", out row);
                     break;
                 case "ktybh":
                     ok = FillOne(TxtKtyBh, ModbusRegisterMap.KtyBhAddr,
-                        ToI16(ParseInt(TxtKtyBh.Text, 0)), "KTY βH", out row);
+                        ToI16(ParseInt(TxtKtyBh.Text, 0)), "PTC β高", out row);
                     break;
                 case "ktybl":
                     ok = FillOne(TxtKtyBl, ModbusRegisterMap.KtyBlAddr,
-                        ToU16(ParseInt(TxtKtyBl.Text, 0)), "KTY βL", out row);
+                        ToU16(ParseInt(TxtKtyBl.Text, 0)), "PTC β低", out row);
                     break;
                 default:
                     break;

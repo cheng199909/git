@@ -277,7 +277,7 @@ namespace Sf6.Wpf.Views
                     TxtKtyA.Text = ReadReg(ModbusRegisterMap.KtyAAddr, 1);
                     TxtKtyBh.Text = ReadReg(ModbusRegisterMap.KtyBhAddr, 1);
                     TxtKtyBl.Text = ReadReg(ModbusRegisterMap.KtyBlAddr, 0);
-                    Tip("KTY 已读取");
+                    Tip("PTC 参数已读取");
                     break;
                 default:
                     Tip("请先连接探头");
@@ -358,7 +358,7 @@ namespace Sf6.Wpf.Views
             switch (ans.Ok)
             {
                 case 1:
-                    ApplyFit(ans, r, n, 0);
+                    ApplyFit(ans, n, 0);
                     Tec_Live();
                     break;
                 default:
@@ -370,20 +370,23 @@ namespace Sf6.Wpf.Views
 
         private void BtnFillR25_Click(object sender, RoutedEventArgs e)
         {
-            int v;
+            FillPtcBoxes();
             switch (double.IsNaN(FitR25) ? 1 : 0)
             {
                 case 1:
-                    Tip("请先拟合");
                     break;
                 default:
-                    v = (int)Math.Round(FitR25);
-                    v = (v < 0) ? 0 : v;
-                    v = (v > 65535) ? 65535 : v;
-                    TxtKtyR.Text = v.ToString(CultureInfo.InvariantCulture);
-                    Tip("已填建议 R25=" + TxtKtyR.Text + "（需点写入才下发探头）");
+                    Tip("已填 R25/α/β高/β低（需点写入才下发探头）");
                     break;
             }
+        }
+
+        private void BtnKtyWriteAll_Click(object sender, RoutedEventArgs e)
+        {
+            WriteKty("ktyr");
+            WriteKty("ktya");
+            WriteKty("ktybh");
+            WriteKty("ktybl");
         }
 
         #endregion
@@ -541,7 +544,7 @@ namespace Sf6.Wpf.Views
             switch (n >= 2 ? 1 : 0)
             {
                 case 1:
-                    Live.Ch_PutXy("fit", "二阶", xs, ys, n);
+                    Live.Ch_PutXy("fit", "PTC", xs, ys, n);
                     break;
                 default:
                     Live.Ch_Show("fit", false);
@@ -629,30 +632,56 @@ namespace Sf6.Wpf.Views
             switch (ans.Ok)
             {
                 case 1:
-                    ApplyFit(ans, r, n, 1);
+                    ApplyFit(ans, n, 1);
                     break;
                 default:
                     break;
             }
         }
 
-        private void ApplyFit(t_FitAns ans, double[] r, int n, int auto)
+        private void ApplyFit(t_FitAns ans, int n, int auto)
         {
             FitA = ans.K1;
             FitB = ans.K2;
             FitC = ans.K3;
-            FitR25 = TempCorr.RtAtTemp(FitA, FitB, FitC, 25.0, MeanHint(r, n));
+            FitR25 = ans.K1;
             LastFitBins = n;
             LastFitRmse = ans.Rmse;
             LblFit.Text = ((auto == 1) ? "自动 " : "") + ans.Msg;
+            FillPtcBoxes();
             switch (auto)
             {
                 case 1:
                     break;
                 default:
-                    AppLog("TEC 拟合 " + ans.Msg);
+                    AppLog("PTC 拟合 " + ans.Msg);
                     break;
             }
+        }
+
+        private void FillPtcBoxes()
+        {
+            int r25;
+            int a;
+            short hi;
+            ushort lo;
+            switch (double.IsNaN(FitR25) || double.IsNaN(FitB) || double.IsNaN(FitC) ? 1 : 0)
+            {
+                case 1:
+                    Tip("请先拟合");
+                    return;
+                default:
+                    break;
+            }
+            r25 = (int)Math.Round(FitR25);
+            r25 = (r25 < 0) ? 0 : r25;
+            r25 = (r25 > 65535) ? 65535 : r25;
+            a = TempCorr.PtcPackAlpha(FitB);
+            TempCorr.PtcPackBeta(FitC, out hi, out lo);
+            TxtKtyR.Text = r25.ToString(CultureInfo.InvariantCulture);
+            TxtKtyA.Text = a.ToString(CultureInfo.InvariantCulture);
+            TxtKtyBh.Text = hi.ToString(CultureInfo.InvariantCulture);
+            TxtKtyBl.Text = lo.ToString(CultureInfo.InvariantCulture);
         }
 
         private int CollectReady(out double[] r, out double[] t)
@@ -727,8 +756,8 @@ namespace Sf6.Wpf.Views
             switch (double.IsNaN(FitR25) ? 1 : 0)
             {
                 case 0:
-                    s += "　　25℃电阻≈" + FitR25.ToString("F1", CultureInfo.InvariantCulture);
-                    s += (double.IsNaN(LastFitRmse) ? "" : ("　　RMSE " + LastFitRmse.ToString("F3", CultureInfo.InvariantCulture) + "℃"));
+                    s += "　　R25≈" + FitR25.ToString("F1", CultureInfo.InvariantCulture);
+                    s += (double.IsNaN(LastFitRmse) ? "" : ("　　RMSE " + LastFitRmse.ToString("F1", CultureInfo.InvariantCulture)));
                     break;
                 default:
                     s += (ready < 4) ? "　　再扫几个稳定温度即可自动拟合" : "　　温度跨度需大于 1℃";
@@ -739,8 +768,9 @@ namespace Sf6.Wpf.Views
 
         private int FitLine(out double[] xs, out double[] ys)
         {
-            double r0;
-            double r1;
+            double t0;
+            double t1;
+            double t;
             double step;
             int i;
             int n;
@@ -758,14 +788,14 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
-            r0 = 0;
-            r1 = 1;
+            t0 = 0;
+            t1 = 1;
             has = 0;
-            switch (MarkR.Count >= 2 ? 1 : 0)
+            switch (MarkT.Count >= 2 ? 1 : 0)
             {
                 case 1:
-                    r0 = MinOf(MarkR);
-                    r1 = MaxOf(MarkR);
+                    t0 = MinOf(MarkT);
+                    t1 = MaxOf(MarkT);
                     has = 1;
                     break;
                 default:
@@ -775,38 +805,39 @@ namespace Sf6.Wpf.Views
             switch (n >= 2 ? 1 : 0)
             {
                 case 1:
-                    r0 = (has == 1) ? Math.Min(r0, MinOf(br)) : MinOf(br);
-                    r1 = (has == 1) ? Math.Max(r1, MaxOf(br)) : MaxOf(br);
+                    t0 = (has == 1) ? Math.Min(t0, MinOf(bt)) : MinOf(bt);
+                    t1 = (has == 1) ? Math.Max(t1, MaxOf(bt)) : MaxOf(bt);
                     has = 1;
                     break;
                 default:
                     break;
             }
-            switch ((Hub.State.Monitor.PtcRaw != null) && (Hub.State.Monitor.PtcRaw.Count >= 2) ? 1 : 0)
+            switch ((Hub.State.Monitor.TecTemp != null) && (Hub.State.Monitor.TecTemp.Count >= 2) ? 1 : 0)
             {
                 case 1:
-                    r0 = (has == 1) ? Math.Min(r0, MinOf(Hub.State.Monitor.PtcRaw)) : MinOf(Hub.State.Monitor.PtcRaw);
-                    r1 = (has == 1) ? Math.Max(r1, MaxOf(Hub.State.Monitor.PtcRaw)) : MaxOf(Hub.State.Monitor.PtcRaw);
+                    t0 = (has == 1) ? Math.Min(t0, MinOf(Hub.State.Monitor.TecTemp)) : MinOf(Hub.State.Monitor.TecTemp);
+                    t1 = (has == 1) ? Math.Max(t1, MaxOf(Hub.State.Monitor.TecTemp)) : MaxOf(Hub.State.Monitor.TecTemp);
                     has = 1;
                     break;
                 default:
                     break;
             }
-            switch (Math.Abs(r1 - r0) < 1e-9 ? 1 : 0)
+            switch (Math.Abs(t1 - t0) < 1e-9 ? 1 : 0)
             {
                 case 1:
-                    r1 = r0 + 1;
+                    t1 = t0 + 1;
                     break;
                 default:
                     break;
             }
             xs = new double[pts];
             ys = new double[pts];
-            step = (r1 - r0) / (pts - 1);
+            step = (t1 - t0) / (pts - 1);
             for (i = 0; i < pts; i++)
             {
-                xs[i] = r0 + (step * i);
-                ys[i] = TempCorr.RtPred(FitA, FitB, FitC, xs[i]);
+                t = t0 + (step * i);
+                ys[i] = t;
+                xs[i] = TempCorr.PtcR(FitA, FitB, FitC, t);
             }
             n = pts;
             return n;
@@ -833,27 +864,6 @@ namespace Sf6.Wpf.Views
                     break;
             }
             return n;
-        }
-
-        private static double MeanHint(double[] r, int n)
-        {
-            int i;
-            int m;
-            double s;
-            s = 0;
-            m = (r == null) ? 0 : n;
-            m = ((r != null) && (m > r.Length)) ? r.Length : m;
-            switch (m < 1 ? 1 : 0)
-            {
-                case 1:
-                    return 0;
-                default:
-                    for (i = 0; i < m; i++)
-                    {
-                        s += r[i];
-                    }
-                    return s / m;
-            }
         }
 
         private bool CurPair(out double r, out double t)
@@ -890,25 +900,25 @@ namespace Sf6.Wpf.Views
                     addr = ModbusRegisterMap.KtyR25Addr;
                     box = TxtKtyR;
                     kind = 0;
-                    name = "KTY R25";
+                    name = "PTC R25";
                     break;
                 case "ktya":
                     addr = ModbusRegisterMap.KtyAAddr;
                     box = TxtKtyA;
                     kind = 1;
-                    name = "KTY α";
+                    name = "PTC α";
                     break;
                 case "ktybh":
                     addr = ModbusRegisterMap.KtyBhAddr;
                     box = TxtKtyBh;
                     kind = 1;
-                    name = "KTY βH";
+                    name = "PTC β高";
                     break;
                 case "ktybl":
                     addr = ModbusRegisterMap.KtyBlAddr;
                     box = TxtKtyBl;
                     kind = 0;
-                    name = "KTY βL";
+                    name = "PTC β低";
                     break;
                 default:
                     Tip("未知参数");

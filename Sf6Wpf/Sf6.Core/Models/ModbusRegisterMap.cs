@@ -29,6 +29,10 @@ namespace ModbusASCIIClient.Models
         public const ushort KtyAAddr = 0x00E1;
         public const ushort KtyBhAddr = 0x00E2;
         public const ushort KtyBlAddr = 0x00E3;
+        public const double PtcT0 = 25.0;
+        /* 探头：R = R25*(1 + (α寄存/1e6)*ΔT + (β32/1e9)*ΔT²)，β32=高16<<16|低16 */
+        public const double PtcAlphaScale = 1000000.0;
+        public const double PtcBetaScale = 1000000000.0;
 
         #endregion
 

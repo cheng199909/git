@@ -70,7 +70,8 @@
                         <TextBox x:Name="TxtTempK" Width="80" Text="0.1"/>
                         <Button Content="应用" Style="{StaticResource NeutralBtn}" Click="BtnTempK_Click"/>
                     </DockPanel>
-                    <TextBlock Text="KTY 重校（写探头）" Margin="4,10,4,4" Foreground="{StaticResource Muted}"/>
+                    <TextBlock Text="PTC：25℃ 电阻约 10000 写入 R25。α 为一阶；二阶 β 拆到 00E2 高 16 位 + 00E3 低 16 位。"
+                               TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,10,4,4"/>
                     <DockPanel LastChildFill="False">
                         <Label Content="R25 00E0" Width="88"/>
                         <TextBox x:Name="TxtKtyR" Width="80"/>
@@ -82,23 +83,24 @@
                         <Button Content="写入" Tag="ktya" Style="{StaticResource NeutralBtn}" Click="BtnKtyWrite_Click"/>
                     </DockPanel>
                     <DockPanel LastChildFill="False">
-                        <Label Content="βH 00E2" Width="88"/>
+                        <Label Content="β高 00E2" Width="88"/>
                         <TextBox x:Name="TxtKtyBh" Width="80"/>
                         <Button Content="写入" Tag="ktybh" Style="{StaticResource NeutralBtn}" Click="BtnKtyWrite_Click"/>
                     </DockPanel>
                     <DockPanel LastChildFill="False">
-                        <Label Content="βL 00E3" Width="88"/>
+                        <Label Content="β低 00E3" Width="88"/>
                         <TextBox x:Name="TxtKtyBl" Width="80"/>
                         <Button Content="写入" Tag="ktybl" Style="{StaticResource NeutralBtn}" Click="BtnKtyWrite_Click"/>
                     </DockPanel>
                     <WrapPanel>
-                        <Button Content="读取 KTY" Style="{StaticResource OkBtn}" Click="BtnKtyRead_Click"/>
+                        <Button Content="读取 PTC" Style="{StaticResource OkBtn}" Click="BtnKtyRead_Click"/>
+                        <Button Content="写入全部" Style="{StaticResource PrimaryBtn}" Click="BtnKtyWriteAll_Click"/>
                     </WrapPanel>
                 </StackPanel>
             </GroupBox>
             <GroupBox Grid.Column="2" Header="电阻-温度拟合" Margin="0,0,0,6">
                 <StackPanel>
-                    <TextBlock Text="勾选自动拟合后，TEC 在某温度停稳（同一 0.3℃ 温区满 3 拍）即计入，满 4 区且跨度&gt;1℃ 自动做二阶。"
+                    <TextBlock Text="勾选自动拟合后，TEC 停稳计入温区。满 4 区且跨度&gt;1℃ 按 PTC：R=R25(1+αΔT+βΔT²) 拟合，β 拆成两个寄存器。"
                                TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,6"/>
                     <CheckBox x:Name="ChkAutoFit" Content="自动拟合（推荐）" IsChecked="True"
                               VerticalAlignment="Center" Checked="ChkAuto_Changed" Unchecked="ChkAuto_Changed"/>
@@ -111,7 +113,7 @@
                         <Button Content="重置温区" Style="{StaticResource NeutralBtn}" Click="BtnClrBin_Click"/>
                     </WrapPanel>
                     <WrapPanel>
-                        <Button Content="填入建议 R25" Style="{StaticResource NeutralBtn}" Click="BtnFillR25_Click"/>
+                        <Button Content="填入建议参数" Style="{StaticResource NeutralBtn}" Click="BtnFillR25_Click"/>
                     </WrapPanel>
                     <TextBlock x:Name="LblFit" TextWrapping="Wrap" Margin="4,8,4,0"
                                Foreground="{StaticResource Text}" Text="先连 TEC 并开始单机监控。改目标温，等稳住即可自动拟合。"/>
@@ -122,7 +124,7 @@
         </Grid>
         <DockPanel Grid.Row="1">
             <WrapPanel DockPanel.Dock="Top" Margin="4,0,4,4">
-                <TextBlock Text="灰点=实时　绿点=已稳住温区（拟合用）　红点=手记　橙点=当前　紫线=二阶"
+                <TextBlock Text="灰点=实时　绿点=温区　红点=手记　橙点=当前　紫线=PTC 模型"
                            Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="4,0"/>
             </WrapPanel>
             <Grid>
