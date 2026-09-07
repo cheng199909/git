@@ -98,28 +98,39 @@
             </GroupBox>
             <GroupBox Grid.Column="2" Header="电阻-温度拟合" Margin="0,0,0,6">
                 <StackPanel>
-                    <TextBlock Text="横轴 00D0 电阻，纵轴 TEC 温度。稳定后记录点，做二阶拟合。"
+                    <TextBlock Text="勾选自动拟合后，TEC 在某温度停稳（同一 0.3℃ 温区满 3 拍）即计入，满 4 区且跨度&gt;1℃ 自动做二阶。"
                                TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,6"/>
+                    <CheckBox x:Name="ChkAutoFit" Content="自动拟合（推荐）" IsChecked="True"
+                              VerticalAlignment="Center" Checked="ChkAuto_Changed" Unchecked="ChkAuto_Changed"/>
                     <WrapPanel>
                         <Button Content="记录稳定点" Style="{StaticResource PrimaryBtn}" Click="BtnMark_Click"/>
                         <Button Content="清除记录点" Style="{StaticResource NeutralBtn}" Click="BtnClrMark_Click"/>
                     </WrapPanel>
                     <WrapPanel>
-                        <Button Content="二阶拟合 T=a+bR+cR²" Style="{StaticResource OkBtn}" Click="BtnFit_Click"/>
+                        <Button Content="立即拟合" Style="{StaticResource OkBtn}" Click="BtnFit_Click"/>
+                        <Button Content="重置温区" Style="{StaticResource NeutralBtn}" Click="BtnClrBin_Click"/>
+                    </WrapPanel>
+                    <WrapPanel>
                         <Button Content="填入建议 R25" Style="{StaticResource NeutralBtn}" Click="BtnFillR25_Click"/>
                     </WrapPanel>
                     <TextBlock x:Name="LblFit" TextWrapping="Wrap" Margin="4,8,4,0"
-                               Foreground="{StaticResource Text}" Text="先连 TEC 并开始单机监控。"/>
+                               Foreground="{StaticResource Text}" Text="先连 TEC 并开始单机监控。改目标温，等稳住即可自动拟合。"/>
                     <TextBlock x:Name="LblMark" TextWrapping="Wrap" Margin="4,8,4,0"
-                               Foreground="{StaticResource Muted}" Text="记录点 0"/>
+                               Foreground="{StaticResource Muted}" Text="记录点 0　温区 0"/>
                 </StackPanel>
             </GroupBox>
         </Grid>
-        <Grid Grid.Row="1">
-            <scott:WpfPlot x:Name="PlotRt"/>
-            <TextBlock Text="横轴 00D0 电阻　　纵轴 TEC 温度 ℃"
-                       IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top"
-                       Margin="12,8,0,0" Foreground="{StaticResource Muted}"/>
-        </Grid>
+        <DockPanel Grid.Row="1">
+            <WrapPanel DockPanel.Dock="Top" Margin="4,0,4,4">
+                <TextBlock Text="灰点=实时　绿点=已稳住温区（拟合用）　红点=手记　橙点=当前　紫线=二阶"
+                           Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="4,0"/>
+            </WrapPanel>
+            <Grid>
+                <scott:WpfPlot x:Name="PlotRt"/>
+                <TextBlock x:Name="LblChart" Text="横轴 00D0 电阻　　纵轴 TEC 温度 ℃"
+                           IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top"
+                           Margin="12,8,0,0" Background="#CC1B2834" Foreground="White" Padding="8,4"/>
+            </Grid>
+        </DockPanel>
     </Grid>
 </UserControl>

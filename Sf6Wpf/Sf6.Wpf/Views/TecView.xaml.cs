@@ -21,13 +21,37 @@ namespace Sf6.Wpf.Views
         private readonly Action<string> AppLog;
         private readonly List<double> MarkR = new List<double>();
         private readonly List<double> MarkT = new List<double>();
+        private readonly Dictionary<int, t_RtBin> Bins = new Dictionary<int, t_RtBin>();
         private ChartLive Live;
         private string HeldPort = "";
         private double FitA = double.NaN;
         private double FitB = double.NaN;
         private double FitC = double.NaN;
         private double FitR25 = double.NaN;
+        private int LastRtN;
+        private int LastFitBins = -1;
+        private double LastFitRmse = double.NaN;
         private bool Ready;
+
+        private sealed class t_RtBin
+        {
+            public int N;
+            public double SumR;
+            public double SumT;
+
+            public double R
+            {
+                get { return SumR / N; }
+            }
+
+            public double T
+            {
+                get { return SumT / N; }
+            }
+        }
+
+        private const double BinW = 0.3;
+        private const int BinNeed = 3;
 
         #endregion
 
@@ -81,7 +105,10 @@ namespace Sf6.Wpf.Views
                 case 1:
                     m = Hub.State.Monitor;
                     PaintLive(m);
+                    IngestRt(m);
+                    TryAutoFit();
                     DrawChart(m);
+                    PaintMarkLbl();
                     break;
                 default:
                     break;
@@ -100,6 +127,7 @@ namespace Sf6.Wpf.Views
         {
             MarkR.Clear();
             MarkT.Clear();
+            ClrBins();
             FitA = double.NaN;
             FitB = double.NaN;
             FitC = double.NaN;
@@ -114,7 +142,7 @@ namespace Sf6.Wpf.Views
                     break;
             }
             LblFit.Text = "图已清空。";
-            LblMark.Text = "记录点 0";
+            PaintMarkLbl();
         }
 
         #endregion
@@ -143,8 +171,10 @@ namespace Sf6.Wpf.Views
                     {
                         Live = new ChartLive(PlotRt, 1);
                         Live.Ch_Xy("00D0 电阻", "TEC 温度 ℃");
-                        Live.Ch_Skin("rt", 2, "#1E88E5");
-                        Live.Ch_Skin("mark", 2, "#E53935");
+                        Live.Ch_Skin("rt", 2, "#90CAF9", 3);
+                        Live.Ch_Skin("bin", 2, "#43A047", 9);
+                        Live.Ch_Skin("mark", 2, "#E53935", 10);
+                        Live.Ch_Skin("now", 2, "#FB8C00", 12);
                         Live.Ch_Skin("fit", 1, "#8E24AA");
                     }
                     catch (Exception ex)
@@ -273,9 +303,8 @@ namespace Sf6.Wpf.Views
                 case 1:
                     MarkR.Add(r);
                     MarkT.Add(t);
-                    LblMark.Text = "记录点 " + MarkR.Count.ToString(CultureInfo.InvariantCulture)
-                        + "  末点 R=" + r.ToString("F0", CultureInfo.InvariantCulture)
-                        + "  T=" + t.ToString("0.00", CultureInfo.InvariantCulture);
+                    PaintMarkLbl();
+                    TryAutoFit();
                     Tec_Live();
                     break;
                 default:
@@ -288,8 +317,34 @@ namespace Sf6.Wpf.Views
         {
             MarkR.Clear();
             MarkT.Clear();
-            LblMark.Text = "记录点 0";
+            PaintMarkLbl();
             Tec_Live();
+        }
+
+        private void BtnClrBin_Click(object sender, RoutedEventArgs e)
+        {
+            ClrBins();
+            FitA = double.NaN;
+            FitB = double.NaN;
+            FitC = double.NaN;
+            FitR25 = double.NaN;
+            LastFitBins = -1;
+            LblFit.Text = "温区已重置，改目标温等稳住后会重新自动拟合。";
+            PaintMarkLbl();
+            Tec_Live();
+        }
+
+        private void ChkAuto_Changed(object sender, RoutedEventArgs e)
+        {
+            switch (Ready ? 1 : 0)
+            {
+                case 1:
+                    TryAutoFit();
+                    DrawChart(Hub.State.Monitor);
+                    break;
+                default:
+                    break;
+            }
         }
 
         private void BtnFit_Click(object sender, RoutedEventArgs e)
@@ -303,12 +358,7 @@ namespace Sf6.Wpf.Views
             switch (ans.Ok)
             {
                 case 1:
-                    FitA = ans.K1;
-                    FitB = ans.K2;
-                    FitC = ans.K3;
-                    FitR25 = TempCorr.RtAtTemp(FitA, FitB, FitC, 25.0, MeanHint(r, n));
-                    LblFit.Text = ans.Msg;
-                    AppLog("TEC 拟合 " + ans.Msg);
+                    ApplyFit(ans, r, n, 0);
                     Tec_Live();
                     break;
                 default:
@@ -437,6 +487,8 @@ namespace Sf6.Wpf.Views
             double[] xs;
             double[] ys;
             int n;
+            double nowR;
+            double nowT;
             switch (Live == null ? 1 : 0)
             {
                 case 1:
@@ -444,7 +496,7 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
-            n = CopyPair((m != null) ? m.PtcRaw : null, (m != null) ? m.TecTemp : null, out xs, out ys);
+            n = CopyPairTail((m != null) ? m.PtcRaw : null, (m != null) ? m.TecTemp : null, 200, out xs, out ys);
             switch (n >= 1 ? 1 : 0)
             {
                 case 1:
@@ -454,27 +506,235 @@ namespace Sf6.Wpf.Views
                     Live.Ch_Show("rt", false);
                     break;
             }
+            n = CollectReady(out xs, out ys);
+            switch (n >= 1 ? 1 : 0)
+            {
+                case 1:
+                    Live.Ch_PutXy("bin", "温区", xs, ys, n);
+                    break;
+                default:
+                    Live.Ch_Show("bin", false);
+                    break;
+            }
             n = CopyList(MarkR, MarkT, out xs, out ys);
             switch (n >= 1 ? 1 : 0)
             {
                 case 1:
-                    Live.Ch_PutXy("mark", "记录点", xs, ys, n);
+                    Live.Ch_PutXy("mark", "手记", xs, ys, n);
                     break;
                 default:
                     Live.Ch_Show("mark", false);
+                    break;
+            }
+            switch (CurPair(out nowR, out nowT) ? 1 : 0)
+            {
+                case 1:
+                    xs = new[] { nowR };
+                    ys = new[] { nowT };
+                    Live.Ch_PutXy("now", "当前", xs, ys, 1);
+                    break;
+                default:
+                    Live.Ch_Show("now", false);
                     break;
             }
             n = FitLine(out xs, out ys);
             switch (n >= 2 ? 1 : 0)
             {
                 case 1:
-                    Live.Ch_PutXy("fit", "二阶拟合", xs, ys, n);
+                    Live.Ch_PutXy("fit", "二阶", xs, ys, n);
                     break;
                 default:
                     Live.Ch_Show("fit", false);
                     break;
             }
+            PaintChartLbl();
             Live.Ch_Refresh();
+        }
+
+        private void IngestRt(t_MonitorBuf m)
+        {
+            int n;
+            int i;
+            switch ((m == null) || (m.PtcRaw == null) || (m.TecTemp == null) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            n = Math.Min(m.PtcRaw.Count, m.TecTemp.Count);
+            switch (n < LastRtN ? 1 : 0)
+            {
+                case 1:
+                    LastRtN = 0;
+                    break;
+                default:
+                    break;
+            }
+            for (i = LastRtN; i < n; i++)
+            {
+                AddBin(m.PtcRaw[i], m.TecTemp[i]);
+            }
+            LastRtN = n;
+        }
+
+        private void AddBin(double r, double t)
+        {
+            int k;
+            t_RtBin b;
+            k = (int)Math.Round(t / BinW);
+            switch (Bins.TryGetValue(k, out b) ? 1 : 0)
+            {
+                case 0:
+                    b = new t_RtBin();
+                    Bins[k] = b;
+                    break;
+                default:
+                    break;
+            }
+            b.N++;
+            b.SumR += r;
+            b.SumT += t;
+        }
+
+        private void TryAutoFit()
+        {
+            double[] r;
+            double[] t;
+            int n;
+            t_FitAns ans;
+            switch ((ChkAutoFit != null) && (ChkAutoFit.IsChecked == true) ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            n = CollectReady(out r, out t);
+            switch ((n < 4) || (SpanOf(t, n) <= 1.0) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            switch ((n == LastFitBins) && !double.IsNaN(LastFitRmse) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            ans = TempCorr.FitRt(r, t, n);
+            switch (ans.Ok)
+            {
+                case 1:
+                    ApplyFit(ans, r, n, 1);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void ApplyFit(t_FitAns ans, double[] r, int n, int auto)
+        {
+            FitA = ans.K1;
+            FitB = ans.K2;
+            FitC = ans.K3;
+            FitR25 = TempCorr.RtAtTemp(FitA, FitB, FitC, 25.0, MeanHint(r, n));
+            LastFitBins = n;
+            LastFitRmse = ans.Rmse;
+            LblFit.Text = ((auto == 1) ? "自动 " : "") + ans.Msg;
+            switch (auto)
+            {
+                case 1:
+                    break;
+                default:
+                    AppLog("TEC 拟合 " + ans.Msg);
+                    break;
+            }
+        }
+
+        private int CollectReady(out double[] r, out double[] t)
+        {
+            List<double> rs;
+            List<double> ts;
+            int n;
+            r = null;
+            t = null;
+            rs = new List<double>();
+            ts = new List<double>();
+            foreach (t_RtBin b in Bins.Values)
+            {
+                switch ((b != null) && (b.N >= BinNeed) ? 1 : 0)
+                {
+                    case 1:
+                        rs.Add(b.R);
+                        ts.Add(b.T);
+                        break;
+                    default:
+                        break;
+                }
+            }
+            n = rs.Count;
+            switch (n < 1 ? 1 : 0)
+            {
+                case 1:
+                    return 0;
+                default:
+                    SortByR(rs, ts);
+                    r = rs.ToArray();
+                    t = ts.ToArray();
+                    return n;
+            }
+        }
+
+        private int ReadyBinCount()
+        {
+            int n;
+            n = 0;
+            foreach (t_RtBin b in Bins.Values)
+            {
+                n += ((b != null) && (b.N >= BinNeed)) ? 1 : 0;
+            }
+            return n;
+        }
+
+        private void ClrBins()
+        {
+            Bins.Clear();
+            LastRtN = 0;
+            LastFitBins = -1;
+            LastFitRmse = double.NaN;
+        }
+
+        private void PaintMarkLbl()
+        {
+            int ready;
+            ready = ReadyBinCount();
+            LblMark.Text = "手记 " + MarkR.Count.ToString(CultureInfo.InvariantCulture)
+                + "　温区 " + ready.ToString(CultureInfo.InvariantCulture)
+                + "/" + Bins.Count.ToString(CultureInfo.InvariantCulture)
+                + "（满" + BinNeed.ToString(CultureInfo.InvariantCulture) + "拍计入）";
+        }
+
+        private void PaintChartLbl()
+        {
+            int ready;
+            string s;
+            ready = ReadyBinCount();
+            s = "横轴 00D0　　纵轴 TEC ℃　　温区 " + ready.ToString(CultureInfo.InvariantCulture);
+            switch (double.IsNaN(FitR25) ? 1 : 0)
+            {
+                case 0:
+                    s += "　　25℃电阻≈" + FitR25.ToString("F1", CultureInfo.InvariantCulture);
+                    s += (double.IsNaN(LastFitRmse) ? "" : ("　　RMSE " + LastFitRmse.ToString("F3", CultureInfo.InvariantCulture) + "℃"));
+                    break;
+                default:
+                    s += (ready < 4) ? "　　再扫几个稳定温度即可自动拟合" : "　　温度跨度需大于 1℃";
+                    break;
+            }
+            LblChart.Text = s;
         }
 
         private int FitLine(out double[] xs, out double[] ys)
@@ -484,7 +744,10 @@ namespace Sf6.Wpf.Views
             double step;
             int i;
             int n;
-            const int pts = 41;
+            const int pts = 81;
+            double[] br;
+            double[] bt;
+            int has;
             xs = null;
             ys = null;
             n = 0;
@@ -497,11 +760,24 @@ namespace Sf6.Wpf.Views
             }
             r0 = 0;
             r1 = 1;
+            has = 0;
             switch (MarkR.Count >= 2 ? 1 : 0)
             {
                 case 1:
                     r0 = MinOf(MarkR);
                     r1 = MaxOf(MarkR);
+                    has = 1;
+                    break;
+                default:
+                    break;
+            }
+            n = CollectReady(out br, out bt);
+            switch (n >= 2 ? 1 : 0)
+            {
+                case 1:
+                    r0 = (has == 1) ? Math.Min(r0, MinOf(br)) : MinOf(br);
+                    r1 = (has == 1) ? Math.Max(r1, MaxOf(br)) : MaxOf(br);
+                    has = 1;
                     break;
                 default:
                     break;
@@ -509,8 +785,9 @@ namespace Sf6.Wpf.Views
             switch ((Hub.State.Monitor.PtcRaw != null) && (Hub.State.Monitor.PtcRaw.Count >= 2) ? 1 : 0)
             {
                 case 1:
-                    r0 = Math.Min(r0, MinOf(Hub.State.Monitor.PtcRaw));
-                    r1 = Math.Max(r1, MaxOf(Hub.State.Monitor.PtcRaw));
+                    r0 = (has == 1) ? Math.Min(r0, MinOf(Hub.State.Monitor.PtcRaw)) : MinOf(Hub.State.Monitor.PtcRaw);
+                    r1 = (has == 1) ? Math.Max(r1, MaxOf(Hub.State.Monitor.PtcRaw)) : MaxOf(Hub.State.Monitor.PtcRaw);
+                    has = 1;
                     break;
                 default:
                     break;
@@ -544,7 +821,15 @@ namespace Sf6.Wpf.Views
                     n = CopyList(MarkR, MarkT, out r, out t);
                     break;
                 default:
-                    n = CopyPair(Hub.State.Monitor.PtcRaw, Hub.State.Monitor.TecTemp, out r, out t);
+                    n = CollectReady(out r, out t);
+                    switch (n >= 4 ? 1 : 0)
+                    {
+                        case 1:
+                            break;
+                        default:
+                            n = CopyPair(Hub.State.Monitor.PtcRaw, Hub.State.Monitor.TecTemp, out r, out t);
+                            break;
+                    }
                     break;
             }
             return n;
@@ -759,6 +1044,76 @@ namespace Sf6.Wpf.Views
                         ys[i] = b[i];
                     }
                     return n;
+            }
+        }
+
+        private static int CopyPairTail(RingBuffer<double> a, RingBuffer<double> b, int max, out double[] xs, out double[] ys)
+        {
+            int n;
+            int i;
+            int start;
+            n = CopyPair(a, b, out xs, out ys);
+            switch ((n <= max) || (max < 1) ? 1 : 0)
+            {
+                case 1:
+                    return n;
+                default:
+                    start = n - max;
+                    {
+                        double[] x2 = new double[max];
+                        double[] y2 = new double[max];
+                        for (i = 0; i < max; i++)
+                        {
+                            x2[i] = xs[start + i];
+                            y2[i] = ys[start + i];
+                        }
+                        xs = x2;
+                        ys = y2;
+                    }
+                    return max;
+            }
+        }
+
+        private static void SortByR(List<double> r, List<double> t)
+        {
+            int i;
+            int j;
+            double x;
+            double y;
+            for (i = 1; i < r.Count; i++)
+            {
+                x = r[i];
+                y = t[i];
+                j = i;
+                while ((j > 0) && (r[j - 1] > x))
+                {
+                    r[j] = r[j - 1];
+                    t[j] = t[j - 1];
+                    j--;
+                }
+                r[j] = x;
+                t[j] = y;
+            }
+        }
+
+        private static double SpanOf(double[] v, int n)
+        {
+            int i;
+            double lo;
+            double hi;
+            switch ((v == null) || (n < 1) ? 1 : 0)
+            {
+                case 1:
+                    return 0;
+                default:
+                    lo = v[0];
+                    hi = v[0];
+                    for (i = 1; i < n; i++)
+                    {
+                        lo = (v[i] < lo) ? v[i] : lo;
+                        hi = (v[i] > hi) ? v[i] : hi;
+                    }
+                    return hi - lo;
             }
         }
 

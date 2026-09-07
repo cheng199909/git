@@ -15,6 +15,7 @@ namespace Sf6.Wpf
     {
         public int Kind = 1;
         public string Hex = "#1E88E5";
+        public float Mark = 5;
     }
 
     // ==================== 区域：ScottPlot 增量曲线 ====================
@@ -108,11 +109,17 @@ namespace Sf6.Wpf
 
         public void Ch_Skin(string id, int kind, string hex)
         {
+            Ch_Skin(id, kind, hex, 5);
+        }
+
+        public void Ch_Skin(string id, int kind, string hex, float mark)
+        {
             t_Skin s;
             t_Line line;
             s = new t_Skin();
             s.Kind = ((kind < 0) || (kind > 2)) ? 1 : kind;
             s.Hex = string.IsNullOrEmpty(hex) ? "#1E88E5" : hex;
+            s.Mark = (mark < 1) ? 1 : mark;
             Skin[id] = s;
             switch (Map.TryGetValue(id, out line) && (line != null) && (line.Plot != null) ? 1 : 0)
             {
@@ -389,6 +396,7 @@ namespace Sf6.Wpf
             s = new t_Skin();
             s.Kind = kind;
             s.Hex = hex;
+            s.Mark = 5;
             Skin[id] = s;
         }
 
@@ -495,7 +503,7 @@ namespace Sf6.Wpf
                     break;
                 case 2:
                     p.LineWidth = 0;
-                    p.MarkerSize = 5;
+                    p.MarkerSize = (s != null) ? s.Mark : 5;
                     p.Smooth = false;
                     break;
                 default:
