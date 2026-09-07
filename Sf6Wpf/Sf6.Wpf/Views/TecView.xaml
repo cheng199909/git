@@ -2,131 +2,124 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:scott="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF">
-    <Grid Margin="8">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
-        <Grid Grid.Row="0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" MinWidth="280"/>
-                <ColumnDefinition Width="*" MinWidth="280"/>
-                <ColumnDefinition Width="*" MinWidth="260"/>
-            </Grid.ColumnDefinitions>
-            <GroupBox Grid.Column="0" Header="TEC 第二串口" Margin="0,0,6,6">
-                <StackPanel>
-                    <TextBlock Text="独立 COM，业贤协议 57600 8N1。不要与探头口相同。"
-                               TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,6"/>
-                    <DockPanel LastChildFill="False">
-                        <Label Content="串口" Width="72"/>
-                        <ComboBox x:Name="CmbPort" IsEditable="True" Width="140"/>
-                        <Button Content="刷新" Style="{StaticResource NeutralBtn}" Click="BtnPorts_Click"/>
-                    </DockPanel>
-                    <DockPanel LastChildFill="False">
-                        <Label Content="波特率" Width="72"/>
-                        <ComboBox x:Name="CmbBaud" Width="140"/>
-                    </DockPanel>
-                    <WrapPanel>
-                        <Button x:Name="BtnConn" Content="连接 TEC" Style="{StaticResource PrimaryBtn}" Click="BtnConn_Click"/>
-                        <Button Content="读一次" Style="{StaticResource OkBtn}" Click="BtnReadNow_Click"/>
-                    </WrapPanel>
-                    <TextBlock x:Name="LblConn" Text="TEC 未连接" FontWeight="Bold" Margin="4,4,4,6"
-                               Foreground="{StaticResource Danger}"/>
-                    <DockPanel LastChildFill="False">
-                        <Label Content="实际温" Width="72"/>
-                        <TextBox x:Name="TxtAct" Width="100" IsReadOnly="True" Text="—"/>
-                        <Label Content="℃"/>
-                    </DockPanel>
-                    <DockPanel LastChildFill="False">
-                        <Label Content="目标温" Width="72"/>
-                        <TextBox x:Name="TxtSp" Width="100" Text="25"/>
-                        <Button Content="下发" Style="{StaticResource NeutralBtn}" Click="BtnSetSp_Click"/>
-                    </DockPanel>
-                    <WrapPanel>
-                        <Button Content="TEC 开" Style="{StaticResource OkBtn}" Click="BtnTecOn_Click"/>
-                        <Button Content="TEC 关" Style="{StaticResource DangerBtn}" Click="BtnTecOff_Click"/>
-                    </WrapPanel>
-                    <TextBlock x:Name="LblTecMsg" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,4,4,0"/>
-                </StackPanel>
-            </GroupBox>
-            <GroupBox Grid.Column="1" Header="探头温度 / 00D0" Margin="0,0,6,6">
-                <StackPanel>
-                    <TextBlock Text="随单机监控刷新。00D0 为 PTC 电阻原始值。"
-                               TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,6"/>
-                    <DockPanel LastChildFill="False">
-                        <Label Content="PTC 00D0" Width="88"/>
-                        <TextBox x:Name="TxtPtc" Width="120" IsReadOnly="True" Text="—"/>
-                    </DockPanel>
-                    <DockPanel LastChildFill="False">
-                        <Label Content="探头温度" Width="88"/>
-                        <TextBox x:Name="TxtProbeT" Width="120" IsReadOnly="True" Text="—"/>
-                    </DockPanel>
-                    <DockPanel LastChildFill="False">
-                        <Label Content="温度原始" Width="88"/>
-                        <TextBox x:Name="TxtProbeRaw" Width="120" IsReadOnly="True" Text="—"/>
-                    </DockPanel>
-                    <DockPanel LastChildFill="False">
-                        <Label Content="温度系数" Width="88"/>
-                        <TextBox x:Name="TxtTempK" Width="80" Text="0.1"/>
-                        <Button Content="应用" Style="{StaticResource NeutralBtn}" Click="BtnTempK_Click"/>
-                    </DockPanel>
-                    <TextBlock Text="PTC：25℃ 电阻约 10000 写入 R25。α 为一阶；二阶 β 拆到 00E2 高 16 位 + 00E3 低 16 位。"
-                               TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,10,4,4"/>
-                    <DockPanel LastChildFill="False">
-                        <Label Content="R25 00E0" Width="88"/>
-                        <TextBox x:Name="TxtKtyR" Width="80"/>
-                        <Button Content="写入" Tag="ktyr" Style="{StaticResource NeutralBtn}" Click="BtnKtyWrite_Click"/>
-                    </DockPanel>
-                    <DockPanel LastChildFill="False">
-                        <Label Content="α 00E1" Width="88"/>
-                        <TextBox x:Name="TxtKtyA" Width="80"/>
-                        <Button Content="写入" Tag="ktya" Style="{StaticResource NeutralBtn}" Click="BtnKtyWrite_Click"/>
-                    </DockPanel>
-                    <DockPanel LastChildFill="False">
-                        <Label Content="β高 00E2" Width="88"/>
-                        <TextBox x:Name="TxtKtyBh" Width="80"/>
-                        <Button Content="写入" Tag="ktybh" Style="{StaticResource NeutralBtn}" Click="BtnKtyWrite_Click"/>
-                    </DockPanel>
-                    <DockPanel LastChildFill="False">
-                        <Label Content="β低 00E3" Width="88"/>
-                        <TextBox x:Name="TxtKtyBl" Width="80"/>
-                        <Button Content="写入" Tag="ktybl" Style="{StaticResource NeutralBtn}" Click="BtnKtyWrite_Click"/>
-                    </DockPanel>
-                    <WrapPanel>
-                        <Button Content="读取 PTC" Style="{StaticResource OkBtn}" Click="BtnKtyRead_Click"/>
-                        <Button Content="写入全部" Style="{StaticResource PrimaryBtn}" Click="BtnKtyWriteAll_Click"/>
-                    </WrapPanel>
-                </StackPanel>
-            </GroupBox>
-            <GroupBox Grid.Column="2" Header="电阻-温度拟合" Margin="0,0,0,6">
-                <StackPanel>
-                    <TextBlock Text="勾选自动拟合后，TEC 停稳计入温区。满 4 区且跨度&gt;1℃ 按 PTC：R=R25(1+αΔT+βΔT²) 拟合，β 拆成两个寄存器。"
-                               TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,6"/>
-                    <CheckBox x:Name="ChkAutoFit" Content="自动拟合（推荐）" IsChecked="True"
-                              VerticalAlignment="Center" Checked="ChkAuto_Changed" Unchecked="ChkAuto_Changed"/>
-                    <WrapPanel>
-                        <Button Content="记录稳定点" Style="{StaticResource PrimaryBtn}" Click="BtnMark_Click"/>
-                        <Button Content="清除记录点" Style="{StaticResource NeutralBtn}" Click="BtnClrMark_Click"/>
-                    </WrapPanel>
-                    <WrapPanel>
-                        <Button Content="立即拟合" Style="{StaticResource OkBtn}" Click="BtnFit_Click"/>
-                        <Button Content="重置温区" Style="{StaticResource NeutralBtn}" Click="BtnClrBin_Click"/>
-                    </WrapPanel>
-                    <WrapPanel>
-                        <Button Content="填入建议参数" Style="{StaticResource NeutralBtn}" Click="BtnFillR25_Click"/>
-                    </WrapPanel>
-                    <TextBlock x:Name="LblFit" TextWrapping="Wrap" Margin="4,8,4,0"
-                               Foreground="{StaticResource Text}" Text="先连 TEC 并开始单机监控。改目标温，等稳住即可自动拟合。"/>
-                    <TextBlock x:Name="LblMark" TextWrapping="Wrap" Margin="4,8,4,0"
-                               Foreground="{StaticResource Muted}" Text="记录点 0　温区 0"/>
-                </StackPanel>
-            </GroupBox>
-        </Grid>
-        <DockPanel Grid.Row="1">
-            <WrapPanel DockPanel.Dock="Top" Margin="4,0,4,4">
-                <TextBlock Text="灰点=实时　绿点=温区　红点=手记　橙点=当前　紫线=PTC 模型"
-                           Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="4,0"/>
-            </WrapPanel>
+    <Grid Margin="6">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="320"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+        <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
+            <StackPanel>
+                <GroupBox Header="TEC 第二串口" Margin="0,0,0,6">
+                    <StackPanel>
+                        <TextBlock Text="独立 COM，业贤 57600 8N1。不要与探头口相同。"
+                                   TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,4"/>
+                        <DockPanel LastChildFill="False">
+                            <Label Content="串口" Width="72"/>
+                            <ComboBox x:Name="CmbPort" IsEditable="True" Width="140"/>
+                            <Button Content="刷新" Style="{StaticResource NeutralBtn}" Click="BtnPorts_Click"/>
+                        </DockPanel>
+                        <DockPanel LastChildFill="False">
+                            <Label Content="波特率" Width="72"/>
+                            <ComboBox x:Name="CmbBaud" Width="140"/>
+                        </DockPanel>
+                        <WrapPanel>
+                            <Button x:Name="BtnConn" Content="连接 TEC" Style="{StaticResource PrimaryBtn}" Click="BtnConn_Click"/>
+                            <Button Content="读一次" Style="{StaticResource OkBtn}" Click="BtnReadNow_Click"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="LblConn" Text="TEC 未连接" FontWeight="Bold" Margin="4,4,4,4"
+                                   Foreground="{StaticResource Danger}"/>
+                        <DockPanel LastChildFill="False">
+                            <Label Content="实际温" Width="72"/>
+                            <TextBox x:Name="TxtAct" Width="100" IsReadOnly="True" Text="—"/>
+                            <Label Content="℃"/>
+                        </DockPanel>
+                        <DockPanel LastChildFill="False">
+                            <Label Content="目标温" Width="72"/>
+                            <TextBox x:Name="TxtSp" Width="100" Text="25"/>
+                            <Button Content="下发" Style="{StaticResource NeutralBtn}" Click="BtnSetSp_Click"/>
+                        </DockPanel>
+                        <WrapPanel>
+                            <Button Content="TEC 开" Style="{StaticResource OkBtn}" Click="BtnTecOn_Click"/>
+                            <Button Content="TEC 关" Style="{StaticResource DangerBtn}" Click="BtnTecOff_Click"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="LblTecMsg" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,4,4,0"/>
+                    </StackPanel>
+                </GroupBox>
+                <GroupBox Header="探头温度 / 00D0" Margin="0,0,0,6">
+                    <StackPanel>
+                        <DockPanel LastChildFill="False">
+                            <Label Content="PTC 00D0" Width="88"/>
+                            <TextBox x:Name="TxtPtc" Width="120" IsReadOnly="True" Text="—"/>
+                        </DockPanel>
+                        <DockPanel LastChildFill="False">
+                            <Label Content="探头温度" Width="88"/>
+                            <TextBox x:Name="TxtProbeT" Width="120" IsReadOnly="True" Text="—"/>
+                        </DockPanel>
+                        <DockPanel LastChildFill="False">
+                            <Label Content="温度原始" Width="88"/>
+                            <TextBox x:Name="TxtProbeRaw" Width="120" IsReadOnly="True" Text="—"/>
+                        </DockPanel>
+                        <DockPanel LastChildFill="False">
+                            <Label Content="温度系数" Width="88"/>
+                            <TextBox x:Name="TxtTempK" Width="80" Text="0.1"/>
+                            <Button Content="应用" Style="{StaticResource NeutralBtn}" Click="BtnTempK_Click"/>
+                        </DockPanel>
+                        <TextBlock Text="R25≈10000。α 一阶；β 拆 00E2 高 16 位 + 00E3 低 16 位。"
+                                   TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,8,4,4"/>
+                        <DockPanel LastChildFill="False">
+                            <Label Content="R25 00E0" Width="88"/>
+                            <TextBox x:Name="TxtKtyR" Width="80"/>
+                            <Button Content="写入" Tag="ktyr" Style="{StaticResource NeutralBtn}" Click="BtnKtyWrite_Click"/>
+                        </DockPanel>
+                        <DockPanel LastChildFill="False">
+                            <Label Content="α 00E1" Width="88"/>
+                            <TextBox x:Name="TxtKtyA" Width="80"/>
+                            <Button Content="写入" Tag="ktya" Style="{StaticResource NeutralBtn}" Click="BtnKtyWrite_Click"/>
+                        </DockPanel>
+                        <DockPanel LastChildFill="False">
+                            <Label Content="β高 00E2" Width="88"/>
+                            <TextBox x:Name="TxtKtyBh" Width="80"/>
+                            <Button Content="写入" Tag="ktybh" Style="{StaticResource NeutralBtn}" Click="BtnKtyWrite_Click"/>
+                        </DockPanel>
+                        <DockPanel LastChildFill="False">
+                            <Label Content="β低 00E3" Width="88"/>
+                            <TextBox x:Name="TxtKtyBl" Width="80"/>
+                            <Button Content="写入" Tag="ktybl" Style="{StaticResource NeutralBtn}" Click="BtnKtyWrite_Click"/>
+                        </DockPanel>
+                        <WrapPanel>
+                            <Button Content="读取 PTC" Style="{StaticResource OkBtn}" Click="BtnKtyRead_Click"/>
+                            <Button Content="写入全部" Style="{StaticResource PrimaryBtn}" Click="BtnKtyWriteAll_Click"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </GroupBox>
+                <GroupBox Header="电阻-温度拟合" Margin="0,0,0,0">
+                    <StackPanel>
+                        <TextBlock Text="停稳计入温区。满 4 区且跨度&gt;1℃ 按 R=R25(1+αΔT+βΔT²) 拟合。"
+                                   TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,4"/>
+                        <CheckBox x:Name="ChkAutoFit" Content="自动拟合（推荐）" IsChecked="True"
+                                  VerticalAlignment="Center" Checked="ChkAuto_Changed" Unchecked="ChkAuto_Changed"/>
+                        <WrapPanel>
+                            <Button Content="记录稳定点" Style="{StaticResource PrimaryBtn}" Click="BtnMark_Click"/>
+                            <Button Content="清除记录点" Style="{StaticResource NeutralBtn}" Click="BtnClrMark_Click"/>
+                        </WrapPanel>
+                        <WrapPanel>
+                            <Button Content="立即拟合" Style="{StaticResource OkBtn}" Click="BtnFit_Click"/>
+                            <Button Content="重置温区" Style="{StaticResource NeutralBtn}" Click="BtnClrBin_Click"/>
+                        </WrapPanel>
+                        <WrapPanel>
+                            <Button Content="填入建议参数" Style="{StaticResource NeutralBtn}" Click="BtnFillR25_Click"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="LblFit" TextWrapping="Wrap" Margin="4,6,4,0"
+                                   Foreground="{StaticResource Text}" Text="先连 TEC 并开始单机监控。改目标温，等稳住即可自动拟合。"/>
+                        <TextBlock x:Name="LblMark" TextWrapping="Wrap" Margin="4,6,4,0"
+                                   Foreground="{StaticResource Muted}" Text="记录点 0　温区 0"/>
+                    </StackPanel>
+                </GroupBox>
+            </StackPanel>
+        </ScrollViewer>
+        <DockPanel Grid.Column="1">
+            <TextBlock DockPanel.Dock="Top" Text="灰点=实时　绿点=温区　红点=手记　橙点=当前　紫线=PTC 模型"
+                       Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="4,0,4,4"/>
             <Grid>
                 <scott:WpfPlot x:Name="PlotRt"/>
                 <TextBlock x:Name="LblChart" Text="横轴 TEC 温度 ℃　　纵轴 00D0 电阻"
