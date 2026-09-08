@@ -2188,9 +2188,19 @@ namespace Sf6.Wpf
         {
             t_RegW[] rows;
             int i;
+            int split;
             switch (NeedLink() ? 1 : 0)
             {
                 case 1:
+                    split = SyncKtyB32ToHl();
+                    switch (split)
+                    {
+                        case -1:
+                            Tip("β 请填十进制整数（有符号 32 位）");
+                            return;
+                        default:
+                            break;
+                    }
                     rows = RegWriteList();
                     for (i = 0; i < rows.Length; i++)
                     {
@@ -2222,26 +2232,44 @@ namespace Sf6.Wpf
             switch (NeedLink() && !string.IsNullOrEmpty(key) ? 1 : 0)
             {
                 case 1:
-                    ok = TryRegWriteOne(key, out row);
-                    switch (ok)
+                    switch (key)
                     {
-                        case 1:
-                            switch (ConfirmZeroWrite(row) ? 1 : 0)
+                        case "ktyb32":
+                            ok = PutKtyB32();
+                            switch (ok)
                             {
                                 case 1:
-                                    ApplyPutReg(row);
-                                    Hub.Hub_RecOp("写寄存器", row.Name, CurTab());
+                                    Hub.Hub_RecOp("写寄存器", "PTC β32", CurTab());
                                     await ReadRegsAsync();
                                     break;
                                 default:
+                                    Tip("β 请填十进制整数（有符号 32 位）");
                                     break;
                             }
                             break;
-                        case 0:
-                            Tip("该项为空或无效，无法写入");
-                            break;
                         default:
-                            Tip("未知可写项: " + key);
+                            ok = TryRegWriteOne(key, out row);
+                            switch (ok)
+                            {
+                                case 1:
+                                    switch (ConfirmZeroWrite(row) ? 1 : 0)
+                                    {
+                                        case 1:
+                                            ApplyPutReg(row);
+                                            Hub.Hub_RecOp("写寄存器", row.Name, CurTab());
+                                            await ReadRegsAsync();
+                                            break;
+                                        default:
+                                            break;
+                                    }
+                                    break;
+                                case 0:
+                                    Tip("该项为空或无效，无法写入");
+                                    break;
+                                default:
+                                    Tip("未知可写项: " + key);
+                                    break;
+                            }
                             break;
                     }
                     break;
@@ -2363,6 +2391,7 @@ namespace Sf6.Wpf
             LblRegFlag.Text = s.FlagHint;
             TxtRegSn.Text = s.Sn;
             TxtRegVer.Text = s.Ver;
+            FillKtyB32FromHl();
             CmbRegFilt.SelectedIndex = s.Filt;
             TxtPtc2.Text = string.IsNullOrWhiteSpace(TxtRegPtc.Text) ? "—" : TxtRegPtc.Text;
             Hub.State.Probe.FiltMode = s.Filt;
@@ -2418,6 +2447,103 @@ namespace Sf6.Wpf
                 }
             }
             return xs.ToArray();
+        }
+
+        private void TxtKtyB32_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            SyncKtyB32ToHl();
+        }
+
+        /* 1=已拆 0=空未填 -1=格式无效 */
+        private int SyncKtyB32ToHl()
+        {
+            int n;
+            short hi;
+            ushort lo;
+            int ok;
+            string t;
+            ok = 0;
+            t = (TxtKtyB32 != null) ? (TxtKtyB32.Text ?? "") : "";
+            t = t.Trim();
+            switch ((t.Length == 0) || (t == "失败") ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    switch (int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out n)
+                        || int.TryParse(t, out n) ? 1 : 0)
+                    {
+                        case 1:
+                            TempCorr.PtcSplitI32(n, out hi, out lo);
+                            TxtKtyBh.Text = hi.ToString(CultureInfo.InvariantCulture);
+                            TxtKtyBl.Text = lo.ToString(CultureInfo.InvariantCulture);
+                            ok = 1;
+                            break;
+                        default:
+                            ok = -1;
+                            break;
+                    }
+                    break;
+            }
+            return ok;
+        }
+
+        private int PutKtyB32()
+        {
+            int ok;
+            t_RegW rowH;
+            t_RegW rowL;
+            int hOk;
+            int lOk;
+            ok = 0;
+            rowH = new t_RegW();
+            rowL = new t_RegW();
+            switch (SyncKtyB32ToHl())
+            {
+                case 1:
+                    hOk = FillOne(TxtKtyBh, ModbusRegisterMap.KtyBhAddr,
+                        ToI16(ParseInt(TxtKtyBh.Text, 0)), "PTC β高", out rowH);
+                    lOk = FillOne(TxtKtyBl, ModbusRegisterMap.KtyBlAddr,
+                        ToU16(ParseInt(TxtKtyBl.Text, 0)), "PTC β低", out rowL);
+                    switch ((hOk == 1) && (lOk == 1) ? 1 : 0)
+                    {
+                        case 1:
+                            ApplyPutReg(rowH);
+                            ApplyPutReg(rowL);
+                            ok = 1;
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                default:
+                    break;
+            }
+            return ok;
+        }
+
+        private void FillKtyB32FromHl()
+        {
+            int hi;
+            int lo;
+            int n;
+            string a;
+            string b;
+            a = (TxtKtyBh != null) ? (TxtKtyBh.Text ?? "") : "";
+            b = (TxtKtyBl != null) ? (TxtKtyBl.Text ?? "") : "";
+            a = a.Trim();
+            b = b.Trim();
+            switch ((a.Length == 0) || (b.Length == 0) || (a == "失败") || (b == "失败") ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    hi = ParseInt(a, 0);
+                    lo = ParseInt(b, 0);
+                    n = TempCorr.PtcJoinI32(hi, lo);
+                    TxtKtyB32.Text = n.ToString(CultureInfo.InvariantCulture);
+                    break;
+            }
         }
 
         /* 1=可写 0=空/无效 -1=未知 key */

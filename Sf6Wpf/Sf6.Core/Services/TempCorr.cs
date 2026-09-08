@@ -272,8 +272,21 @@ namespace ModbusASCIIClient.Services
             v = (v > int.MaxValue) ? int.MaxValue : v;
             v = (v < int.MinValue) ? int.MinValue : v;
             n = (int)v;
+            PtcSplitI32(n, out hi, out lo);
+        }
+
+        /* 十进制有符号 32 位 β → 00E2 高 16 位 + 00E3 低 16 位 */
+        public static void PtcSplitI32(int n, out short hi, out ushort lo)
+        {
             hi = (short)(n >> 16);
             lo = (ushort)(n & 0xFFFF);
+        }
+
+        public static int PtcJoinI32(int hi, int lo)
+        {
+            uint u;
+            u = ((uint)(hi & 0xFFFF) << 16) | (uint)(lo & 0xFFFF);
+            return (int)u;
         }
 
         public static t_RelPack RelPack(int kind, double t0, int mode, double k1, double k2,

@@ -476,7 +476,8 @@
                                             <DockPanel><Label Content="版本" Width="96"/><TextBox x:Name="TxtRegVer" IsReadOnly="True"/></DockPanel>
                                             <DockPanel><Label Content="序列号" Width="96"/><TextBox x:Name="TxtRegSn" IsReadOnly="True"/></DockPanel>
                                             <DockPanel><Label Content="PTC 00D0" Width="96"/><TextBox x:Name="TxtRegPtc" IsReadOnly="True"/></DockPanel>
-                                            <TextBlock Text="PTC 重校：R25；α 一阶；β 二阶拆成高/低 16 位" Margin="0,8,0,4" Foreground="{StaticResource Muted}"/>
+                                            <TextBlock Text="PTC 重校：R25、α 填十进制。β 填有符号 32 位十进制，写入时自动拆成 00E2 高 16 位 + 00E3 低 16 位。"
+                                                       TextWrapping="Wrap" Margin="0,8,0,4" Foreground="{StaticResource Muted}"/>
                                             <DockPanel>
                                                 <Label Content="R25 00E0" Width="96"/>
                                                 <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
@@ -490,16 +491,22 @@
                                                 <TextBox x:Name="TxtKtyA"/>
                                             </DockPanel>
                                             <DockPanel>
+                                                <Label Content="β 32位" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="ktyb32" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtKtyB32" TextChanged="TxtKtyB32_TextChanged"/>
+                                            </DockPanel>
+                                            <DockPanel>
                                                 <Label Content="β高 00E2" Width="96"/>
                                                 <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
                                                         Tag="ktybh" Click="BtnRegWriteOne_Click"/>
-                                                <TextBox x:Name="TxtKtyBh"/>
+                                                <TextBox x:Name="TxtKtyBh" IsReadOnly="True"/>
                                             </DockPanel>
                                             <DockPanel>
                                                 <Label Content="β低 00E3" Width="96"/>
                                                 <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
                                                         Tag="ktybl" Click="BtnRegWriteOne_Click"/>
-                                                <TextBox x:Name="TxtKtyBl"/>
+                                                <TextBox x:Name="TxtKtyBl" IsReadOnly="True"/>
                                             </DockPanel>
                                             <WrapPanel Margin="0,8,0,0">
                                                 <Button x:Name="BtnRegAll" Content="读取全部" Style="{StaticResource OkBtn}" Click="BtnRegRead_Click"/>
