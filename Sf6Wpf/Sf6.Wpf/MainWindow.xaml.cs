@@ -2196,7 +2196,7 @@ namespace Sf6.Wpf
                     switch (split)
                     {
                         case -1:
-                            Tip("β 请填十进制整数（有符号 32 位）");
+                            Tip("β 请填十进制（如 29951）");
                             return;
                         default:
                             break;
@@ -2243,7 +2243,7 @@ namespace Sf6.Wpf
                                     await ReadRegsAsync();
                                     break;
                                 default:
-                                    Tip("β 请填十进制整数（有符号 32 位）");
+                                    Tip("β 请填十进制（如 29951）");
                                     break;
                             }
                             break;
@@ -2420,8 +2420,8 @@ namespace Sf6.Wpf
                 new t_RegBox { Addr = ModbusRegisterMap.PtcAddr, Box = TxtRegPtc, Kind = 0 },
                 new t_RegBox { Addr = ModbusRegisterMap.KtyR25Addr, Box = TxtKtyR, Kind = 0 },
                 new t_RegBox { Addr = ModbusRegisterMap.KtyAAddr, Box = TxtKtyA, Kind = 1 },
-                new t_RegBox { Addr = ModbusRegisterMap.KtyBhAddr, Box = TxtKtyBh, Kind = 1 },
-                new t_RegBox { Addr = ModbusRegisterMap.KtyBlAddr, Box = TxtKtyBl, Kind = 0 }
+                new t_RegBox { Addr = ModbusRegisterMap.KtyBhAddr, Box = TxtKtyBh, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.KtyBlAddr, Box = TxtKtyBl, Kind = 2 }
             };
         }
 
@@ -2457,8 +2457,9 @@ namespace Sf6.Wpf
         /* 1=已拆 0=空未填 -1=格式无效 */
         private int SyncKtyB32ToHl()
         {
-            int n;
-            short hi;
+            double d;
+            float f;
+            ushort hi;
             ushort lo;
             int ok;
             string t;
@@ -2470,13 +2471,14 @@ namespace Sf6.Wpf
                 case 1:
                     break;
                 default:
-                    switch (int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out n)
-                        || int.TryParse(t, out n) ? 1 : 0)
+                    switch (double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out d)
+                        || double.TryParse(t, out d) ? 1 : 0)
                     {
                         case 1:
-                            TempCorr.PtcSplitI32(n, out hi, out lo);
-                            TxtKtyBh.Text = hi.ToString(CultureInfo.InvariantCulture);
-                            TxtKtyBl.Text = lo.ToString(CultureInfo.InvariantCulture);
+                            f = (float)d;
+                            TempCorr.PtcPackF32(f, out hi, out lo);
+                            TxtKtyBh.Text = hi.ToString("X4", CultureInfo.InvariantCulture);
+                            TxtKtyBl.Text = lo.ToString("X4", CultureInfo.InvariantCulture);
                             ok = 1;
                             break;
                         default:
@@ -2502,9 +2504,9 @@ namespace Sf6.Wpf
             {
                 case 1:
                     hOk = FillOne(TxtKtyBh, ModbusRegisterMap.KtyBhAddr,
-                        ToI16(ParseInt(TxtKtyBh.Text, 0)), "PTC β高", out rowH);
+                        ToU16(ParseWord16(TxtKtyBh.Text, 0)), "PTC β高", out rowH);
                     lOk = FillOne(TxtKtyBl, ModbusRegisterMap.KtyBlAddr,
-                        ToU16(ParseInt(TxtKtyBl.Text, 0)), "PTC β低", out rowL);
+                        ToU16(ParseWord16(TxtKtyBl.Text, 0)), "PTC β低", out rowL);
                     switch ((hOk == 1) && (lOk == 1) ? 1 : 0)
                     {
                         case 1:
@@ -2526,7 +2528,7 @@ namespace Sf6.Wpf
         {
             int hi;
             int lo;
-            int n;
+            float f;
             string a;
             string b;
             a = (TxtKtyBh != null) ? (TxtKtyBh.Text ?? "") : "";
@@ -2538,10 +2540,12 @@ namespace Sf6.Wpf
                 case 1:
                     break;
                 default:
-                    hi = ParseInt(a, 0);
-                    lo = ParseInt(b, 0);
-                    n = TempCorr.PtcJoinI32(hi, lo);
-                    TxtKtyB32.Text = n.ToString(CultureInfo.InvariantCulture);
+                    hi = ParseWord16(a, 0);
+                    lo = ParseWord16(b, 0);
+                    f = TempCorr.PtcUnpackF32(hi, lo);
+                    TxtKtyB32.Text = TempCorr.PtcFmtF32(f);
+                    TxtKtyBh.Text = ((ushort)(hi & 0xFFFF)).ToString("X4", CultureInfo.InvariantCulture);
+                    TxtKtyBl.Text = ((ushort)(lo & 0xFFFF)).ToString("X4", CultureInfo.InvariantCulture);
                     break;
             }
         }
@@ -2597,11 +2601,11 @@ namespace Sf6.Wpf
                     break;
                 case "ktybh":
                     ok = FillOne(TxtKtyBh, ModbusRegisterMap.KtyBhAddr,
-                        ToI16(ParseInt(TxtKtyBh.Text, 0)), "PTC β高", out row);
+                        ToU16(ParseWord16(TxtKtyBh.Text, 0)), "PTC β高", out row);
                     break;
                 case "ktybl":
                     ok = FillOne(TxtKtyBl, ModbusRegisterMap.KtyBlAddr,
-                        ToU16(ParseInt(TxtKtyBl.Text, 0)), "PTC β低", out row);
+                        ToU16(ParseWord16(TxtKtyBl.Text, 0)), "PTC β低", out row);
                     break;
                 default:
                     break;
@@ -4389,6 +4393,44 @@ namespace Sf6.Wpf
                     break;
             }
             return r;
+        }
+
+        private static int ParseWord16(string s, int def)
+        {
+            string t;
+            int n;
+            uint u;
+            int ok;
+            t = (s ?? "").Trim();
+            n = def;
+            switch (t.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+            {
+                case 1:
+                    t = t.Substring(2);
+                    ok = uint.TryParse(t, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out u) ? 1 : 0;
+                    n = (ok == 1) ? (int)(u & 0xFFFF) : def;
+                    return n;
+                default:
+                    break;
+            }
+            switch (int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out n)
+                || int.TryParse(t, out n) ? 1 : 0)
+            {
+                case 1:
+                    return n & 0xFFFF;
+                default:
+                    break;
+            }
+            switch (uint.TryParse(t, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out u) ? 1 : 0)
+            {
+                case 1:
+                    n = (int)(u & 0xFFFF);
+                    break;
+                default:
+                    n = def;
+                    break;
+            }
+            return n;
         }
 
         private static int ParseInt(string s, int def)

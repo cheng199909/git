@@ -289,6 +289,46 @@ namespace ModbusASCIIClient.Services
             return (int)u;
         }
 
+        /* 十进制浮点 → IEEE754 float32 位，再拆 00E2 高 16 位 + 00E3 低 16 位。29951 → 46E9 FE00 */
+        public static void PtcPackF32(float v, out ushort hi, out ushort lo)
+        {
+            int bits;
+            bits = BitConverter.SingleToInt32Bits(v);
+            hi = (ushort)((uint)bits >> 16);
+            lo = (ushort)(bits & 0xFFFF);
+        }
+
+        public static float PtcUnpackF32(int hi, int lo)
+        {
+            uint u;
+            u = ((uint)(hi & 0xFFFF) << 16) | (uint)(lo & 0xFFFF);
+            return BitConverter.Int32BitsToSingle((int)u);
+        }
+
+        public static string PtcFmtF32(float v)
+        {
+            string s;
+            double d;
+            d = v;
+            s = v.ToString("G9", CultureInfo.InvariantCulture);
+            switch (float.IsNaN(v) || float.IsInfinity(v) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    switch ((d == Math.Truncate(d)) && (Math.Abs(d) <= 2147483647.0) ? 1 : 0)
+                    {
+                        case 1:
+                            s = ((int)d).ToString(CultureInfo.InvariantCulture);
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
+            return s;
+        }
+
         public static t_RelPack RelPack(int kind, double t0, int mode, double k1, double k2,
             double[] c, double[] t, double[] corr, int n)
         {
