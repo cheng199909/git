@@ -2457,9 +2457,8 @@ namespace Sf6.Wpf
         /* 1=已拆 0=空未填 -1=格式无效 */
         private int SyncKtyB32ToHl()
         {
-            double d;
-            float f;
-            ushort hi;
+            int n;
+            short hi;
             ushort lo;
             int ok;
             string t;
@@ -2471,14 +2470,12 @@ namespace Sf6.Wpf
                 case 1:
                     break;
                 default:
-                    switch (double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out d)
-                        || double.TryParse(t, out d) ? 1 : 0)
+                    switch (TempCorr.PtcParseI32(t, out n))
                     {
                         case 1:
-                            f = (float)d;
-                            TempCorr.PtcPackF32(f, out hi, out lo);
-                            TxtKtyBh.Text = hi.ToString("X4", CultureInfo.InvariantCulture);
-                            TxtKtyBl.Text = lo.ToString("X4", CultureInfo.InvariantCulture);
+                            TempCorr.PtcSplitI32(n, out hi, out lo);
+                            TxtKtyBh.Text = TempCorr.PtcFmtHex16(hi);
+                            TxtKtyBl.Text = TempCorr.PtcFmtHex16(lo);
                             ok = 1;
                             break;
                         default:
@@ -2528,7 +2525,7 @@ namespace Sf6.Wpf
         {
             int hi;
             int lo;
-            float f;
+            int n;
             string a;
             string b;
             a = (TxtKtyBh != null) ? (TxtKtyBh.Text ?? "") : "";
@@ -2542,10 +2539,10 @@ namespace Sf6.Wpf
                 default:
                     hi = ParseWord16(a, 0);
                     lo = ParseWord16(b, 0);
-                    f = TempCorr.PtcUnpackF32(hi, lo);
-                    TxtKtyB32.Text = TempCorr.PtcFmtF32(f);
-                    TxtKtyBh.Text = ((ushort)(hi & 0xFFFF)).ToString("X4", CultureInfo.InvariantCulture);
-                    TxtKtyBl.Text = ((ushort)(lo & 0xFFFF)).ToString("X4", CultureInfo.InvariantCulture);
+                    n = TempCorr.PtcJoinI32(hi, lo);
+                    TxtKtyB32.Text = n.ToString(CultureInfo.InvariantCulture);
+                    TxtKtyBh.Text = TempCorr.PtcFmtHex16(hi);
+                    TxtKtyBl.Text = TempCorr.PtcFmtHex16(lo);
                     break;
             }
         }

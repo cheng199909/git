@@ -476,7 +476,7 @@
                                             <DockPanel><Label Content="版本" Width="96"/><TextBox x:Name="TxtRegVer" IsReadOnly="True"/></DockPanel>
                                             <DockPanel><Label Content="序列号" Width="96"/><TextBox x:Name="TxtRegSn" IsReadOnly="True"/></DockPanel>
                                             <DockPanel><Label Content="PTC 00D0" Width="96"/><TextBox x:Name="TxtRegPtc" IsReadOnly="True"/></DockPanel>
-                                            <TextBlock Text="PTC 重校：R25、α 填十进制。β 填十进制（如 29951），自动按 IEEE754 拆成 00E2/00E3（如 46E9 / FE00）并刷新高低位。"
+                                            <TextBlock Text="PTC 重校：R25、α 填十进制。β 填有符号 32 位十进制（如 -123457），自动拆成 00E2/00E3 十六进制（FFFE / 1DBF）。也可直接填 FFFE1DBF。"
                                                        TextWrapping="Wrap" Margin="0,8,0,4" Foreground="{StaticResource Muted}"/>
                                             <DockPanel>
                                                 <Label Content="R25 00E0" Width="96"/>

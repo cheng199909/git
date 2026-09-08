@@ -241,8 +241,10 @@ namespace ModbusASCIIClient.Services
                 + "  α=" + a.K2.ToString("G5", CultureInfo.InvariantCulture)
                 + "  β=" + a.K3.ToString("G5", CultureInfo.InvariantCulture)
                 + "  寄存 α=" + PtcPackAlpha(a.K2).ToString(CultureInfo.InvariantCulture)
-                + " β高=" + bhi.ToString(CultureInfo.InvariantCulture)
-                + " β低=" + blo.ToString(CultureInfo.InvariantCulture)
+                + " β32=" + PtcJoinI32(bhi, blo).ToString(CultureInfo.InvariantCulture)
+                + " (" + PtcFmtHex32(PtcJoinI32(bhi, blo)) + ")"
+                + " β高=" + PtcFmtHex16(bhi)
+                + " β低=" + PtcFmtHex16(blo)
                 + "  RMSE=" + a.Rmse.ToString("F1", CultureInfo.InvariantCulture)
                 + "  n=" + m.ToString(CultureInfo.InvariantCulture);
             return a;
@@ -289,44 +291,66 @@ namespace ModbusASCIIClient.Services
             return (int)u;
         }
 
-        /* 十进制浮点 → IEEE754 float32 位，再拆 00E2 高 16 位 + 00E3 低 16 位。29951 → 46E9 FE00 */
-        public static void PtcPackF32(float v, out ushort hi, out ushort lo)
+        public static string PtcFmtHex16(int w)
         {
-            int bits;
-            bits = BitConverter.SingleToInt32Bits(v);
-            hi = (ushort)((uint)bits >> 16);
-            lo = (ushort)(bits & 0xFFFF);
+            return ((ushort)(w & 0xFFFF)).ToString("X4", CultureInfo.InvariantCulture);
         }
 
-        public static float PtcUnpackF32(int hi, int lo)
+        public static string PtcFmtHex32(int n)
         {
+            return ((uint)n).ToString("X8", CultureInfo.InvariantCulture);
+        }
+
+        /* 十进制 -123457 或十六进制 FFFE1DBF → 有符号 32 位。1=成功 0=失败 */
+        public static int PtcParseI32(string s, out int n)
+        {
+            string t;
             uint u;
-            u = ((uint)(hi & 0xFFFF) << 16) | (uint)(lo & 0xFFFF);
-            return BitConverter.Int32BitsToSingle((int)u);
-        }
-
-        public static string PtcFmtF32(float v)
-        {
-            string s;
-            double d;
-            d = v;
-            s = v.ToString("G9", CultureInfo.InvariantCulture);
-            switch (float.IsNaN(v) || float.IsInfinity(v) ? 1 : 0)
+            int ok;
+            n = 0;
+            t = (s ?? "").Trim();
+            switch (string.IsNullOrEmpty(t) ? 1 : 0)
             {
                 case 1:
-                    break;
+                    return 0;
                 default:
-                    switch ((d == Math.Truncate(d)) && (Math.Abs(d) <= 2147483647.0) ? 1 : 0)
-                    {
-                        case 1:
-                            s = ((int)d).ToString(CultureInfo.InvariantCulture);
-                            break;
-                        default:
-                            break;
-                    }
                     break;
             }
-            return s;
+            switch (t.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+            {
+                case 1:
+                    t = t.Substring(2);
+                    ok = uint.TryParse(t, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out u) ? 1 : 0;
+                    n = (ok == 1) ? (int)u : 0;
+                    return ok;
+                default:
+                    break;
+            }
+            switch (HasHexLetter(t))
+            {
+                case 1:
+                    ok = uint.TryParse(t, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out u) ? 1 : 0;
+                    n = (ok == 1) ? (int)u : 0;
+                    return ok;
+                default:
+                    ok = int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out n) ? 1 : 0;
+                    ok = (ok == 1) ? 1 : (int.TryParse(t, out n) ? 1 : 0);
+                    return ok;
+            }
+        }
+
+        private static int HasHexLetter(string t)
+        {
+            int i;
+            int r;
+            char c;
+            r = 0;
+            for (i = 0; i < t.Length; i++)
+            {
+                c = t[i];
+                r = (((c >= 'A') && (c <= 'F')) || ((c >= 'a') && (c <= 'f'))) ? 1 : r;
+            }
+            return r;
         }
 
         public static t_RelPack RelPack(int kind, double t0, int mode, double k1, double k2,

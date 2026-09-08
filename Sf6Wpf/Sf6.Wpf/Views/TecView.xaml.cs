@@ -275,8 +275,8 @@ namespace Sf6.Wpf.Views
                 case 1:
                     TxtKtyR.Text = ReadReg(ModbusRegisterMap.KtyR25Addr, 0);
                     TxtKtyA.Text = ReadReg(ModbusRegisterMap.KtyAAddr, 1);
-                    TxtKtyBh.Text = ReadReg(ModbusRegisterMap.KtyBhAddr, 1);
-                    TxtKtyBl.Text = ReadReg(ModbusRegisterMap.KtyBlAddr, 0);
+                    TxtKtyBh.Text = ReadReg(ModbusRegisterMap.KtyBhAddr, 2);
+                    TxtKtyBl.Text = ReadReg(ModbusRegisterMap.KtyBlAddr, 2);
                     Tip("PTC 参数已读取");
                     break;
                 default:
@@ -660,8 +660,8 @@ namespace Sf6.Wpf.Views
             TempCorr.PtcPackBeta(FitC, out hi, out lo);
             TxtKtyR.Text = r25.ToString(CultureInfo.InvariantCulture);
             TxtKtyA.Text = a.ToString(CultureInfo.InvariantCulture);
-            TxtKtyBh.Text = hi.ToString(CultureInfo.InvariantCulture);
-            TxtKtyBl.Text = lo.ToString(CultureInfo.InvariantCulture);
+            TxtKtyBh.Text = TempCorr.PtcFmtHex16(hi);
+            TxtKtyBl.Text = TempCorr.PtcFmtHex16(lo);
         }
 
         private int CollectReady(out double[] r, out double[] t)
@@ -887,13 +887,13 @@ namespace Sf6.Wpf.Views
                 case "ktybh":
                     addr = ModbusRegisterMap.KtyBhAddr;
                     box = TxtKtyBh;
-                    kind = 1;
+                    kind = 2;
                     name = "PTC β高";
                     break;
                 case "ktybl":
                     addr = ModbusRegisterMap.KtyBlAddr;
                     box = TxtKtyBl;
-                    kind = 0;
+                    kind = 2;
                     name = "PTC β低";
                     break;
                 default:
@@ -908,9 +908,19 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
-            val = (kind == 1)
-                ? (ushort)((short)ParseI(box.Text, 0))
-                : (ushort)ParseI(box.Text, 0);
+            val = 0;
+            switch (kind)
+            {
+                case 1:
+                    val = (ushort)((short)ParseI(box.Text, 0));
+                    break;
+                case 2:
+                    val = (ushort)(ParseWord(box.Text) & 0xFFFF);
+                    break;
+                default:
+                    val = (ushort)ParseI(box.Text, 0);
+                    break;
+            }
             try
             {
                 Hub.Proto.WriteSingleRegister(addr, val);
@@ -935,7 +945,18 @@ namespace Sf6.Wpf.Views
                 raw = Hub.Proto.ReadHoldingRegister(addr);
                 u = (ushort)raw;
                 n = (short)raw;
-                s = (kind == 1) ? n.ToString(CultureInfo.InvariantCulture) : u.ToString(CultureInfo.InvariantCulture);
+                switch (kind)
+                {
+                    case 1:
+                        s = n.ToString(CultureInfo.InvariantCulture);
+                        break;
+                    case 2:
+                        s = TempCorr.PtcFmtHex16(u);
+                        break;
+                    default:
+                        s = u.ToString(CultureInfo.InvariantCulture);
+                        break;
+                }
             }
             catch (Exception ex)
             {
@@ -1178,6 +1199,19 @@ namespace Sf6.Wpf.Views
         {
             int v;
             return int.TryParse((s ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out v) ? v : d;
+        }
+
+        private static int ParseWord(string s)
+        {
+            int n;
+            n = 0;
+            switch (TempCorr.PtcParseI32(s, out n))
+            {
+                case 1:
+                    return n;
+                default:
+                    return 0;
+            }
         }
 
         private static double ParseD(string s, double d)

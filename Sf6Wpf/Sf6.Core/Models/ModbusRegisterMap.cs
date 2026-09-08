@@ -30,7 +30,7 @@ namespace ModbusASCIIClient.Models
         public const ushort KtyBhAddr = 0x00E2;
         public const ushort KtyBlAddr = 0x00E3;
         public const double PtcT0 = 25.0;
-        /* α：寄存 = α*1e6。β：IEEE754 float32，高16位 00E2、低16位 00E3。例 29951 → 46E9 FE00 */
+        /* 探头：R = R25*(1 + (α寄存/1e6)*ΔT + (β32)*ΔT²/1e9)。β32 为有符号 32 位，高16=00E2、低16=00E3。例 -123457 → FFFE1DBF */
         public const double PtcAlphaScale = 1000000.0;
         public const double PtcBetaScale = 1000000000.0;
 
