@@ -301,6 +301,34 @@ namespace ModbusASCIIClient.Services
             return ((uint)n).ToString("X8", CultureInfo.InvariantCulture);
         }
 
+        /* 00E2/00E3 十六进制字（8871、0x8871）→ 0..65535。无 A-F 时也按十六进制，避免 8871 被当成十进制写成 22A7。1=成功 */
+        public static int PtcParseHex16(string s, out int n)
+        {
+            string t;
+            uint u;
+            int ok;
+            n = 0;
+            t = (s ?? "").Trim();
+            switch (string.IsNullOrEmpty(t) ? 1 : 0)
+            {
+                case 1:
+                    return 0;
+                default:
+                    break;
+            }
+            switch (t.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+            {
+                case 1:
+                    t = t.Substring(2);
+                    break;
+                default:
+                    break;
+            }
+            ok = uint.TryParse(t, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out u) ? 1 : 0;
+            n = (ok == 1) ? (int)(u & 0xFFFF) : 0;
+            return ok;
+        }
+
         /* 十进制 -123457 或十六进制 FFFE1DBF → 有符号 32 位。1=成功 0=失败 */
         public static int PtcParseI32(string s, out int n)
         {

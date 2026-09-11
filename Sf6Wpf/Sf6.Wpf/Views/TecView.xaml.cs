@@ -1205,7 +1205,7 @@ namespace Sf6.Wpf.Views
         {
             int n;
             n = 0;
-            switch (TempCorr.PtcParseI32(s, out n))
+            switch (TempCorr.PtcParseHex16(s, out n))
             {
                 case 1:
                     return n;

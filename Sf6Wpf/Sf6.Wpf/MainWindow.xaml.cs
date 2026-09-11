@@ -2196,7 +2196,7 @@ namespace Sf6.Wpf
                     switch (split)
                     {
                         case -1:
-                            Tip("β 请填十进制（如 29951）");
+                            Tip("β 请填十进制（如 297073）或十六进制 00048871");
                             return;
                         default:
                             break;
@@ -2243,7 +2243,7 @@ namespace Sf6.Wpf
                                     await ReadRegsAsync();
                                     break;
                                 default:
-                                    Tip("β 请填十进制（如 29951）");
+                                    Tip("β 请填十进制（如 297073）或十六进制 00048871");
                                     break;
                             }
                             break;
@@ -2490,30 +2490,26 @@ namespace Sf6.Wpf
         private int PutKtyB32()
         {
             int ok;
+            int n;
+            short hi;
+            ushort lo;
+            string t;
             t_RegW rowH;
             t_RegW rowL;
-            int hOk;
-            int lOk;
             ok = 0;
-            rowH = new t_RegW();
-            rowL = new t_RegW();
-            switch (SyncKtyB32ToHl())
+            t = (TxtKtyB32 != null) ? (TxtKtyB32.Text ?? "") : "";
+            t = t.Trim();
+            switch (TempCorr.PtcParseI32(t, out n))
             {
                 case 1:
-                    hOk = FillOne(TxtKtyBh, ModbusRegisterMap.KtyBhAddr,
-                        ToU16(ParseWord16(TxtKtyBh.Text, 0)), "PTC β高", out rowH);
-                    lOk = FillOne(TxtKtyBl, ModbusRegisterMap.KtyBlAddr,
-                        ToU16(ParseWord16(TxtKtyBl.Text, 0)), "PTC β低", out rowL);
-                    switch ((hOk == 1) && (lOk == 1) ? 1 : 0)
-                    {
-                        case 1:
-                            ApplyPutReg(rowH);
-                            ApplyPutReg(rowL);
-                            ok = 1;
-                            break;
-                        default:
-                            break;
-                    }
+                    TempCorr.PtcSplitI32(n, out hi, out lo);
+                    TxtKtyBh.Text = TempCorr.PtcFmtHex16(hi);
+                    TxtKtyBl.Text = TempCorr.PtcFmtHex16(lo);
+                    rowH = new t_RegW { Addr = ModbusRegisterMap.KtyBhAddr, Val = (ushort)hi, Name = "PTC β高" };
+                    rowL = new t_RegW { Addr = ModbusRegisterMap.KtyBlAddr, Val = lo, Name = "PTC β低" };
+                    ApplyPutReg(rowH);
+                    ApplyPutReg(rowL);
+                    ok = 1;
                     break;
                 default:
                     break;
@@ -4394,40 +4390,15 @@ namespace Sf6.Wpf
 
         private static int ParseWord16(string s, int def)
         {
-            string t;
             int n;
-            uint u;
-            int ok;
-            t = (s ?? "").Trim();
             n = def;
-            switch (t.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+            switch (TempCorr.PtcParseHex16(s, out n))
             {
                 case 1:
-                    t = t.Substring(2);
-                    ok = uint.TryParse(t, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out u) ? 1 : 0;
-                    n = (ok == 1) ? (int)(u & 0xFFFF) : def;
                     return n;
                 default:
-                    break;
+                    return def;
             }
-            switch (int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out n)
-                || int.TryParse(t, out n) ? 1 : 0)
-            {
-                case 1:
-                    return n & 0xFFFF;
-                default:
-                    break;
-            }
-            switch (uint.TryParse(t, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out u) ? 1 : 0)
-            {
-                case 1:
-                    n = (int)(u & 0xFFFF);
-                    break;
-                default:
-                    n = def;
-                    break;
-            }
-            return n;
         }
 
         private static int ParseInt(string s, int def)
