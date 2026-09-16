@@ -21,6 +21,10 @@ namespace ModbusASCIIClient.Services
         public bool Caught;
         public bool DirtyUi;
         public bool NeedRebuild;
+        /* 时间滞后：先对温度做 (τz s+1)/(τp s+1)，再套 k1/k2。τz>τp 超前。 */
+        public bool LlEn;
+        public double LlTauZ = 5.0;
+        public double LlTauP = 2.0;
     }
 
     public sealed class t_FitAns

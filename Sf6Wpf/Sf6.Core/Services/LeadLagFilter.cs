@@ -89,11 +89,17 @@ namespace ModbusASCIIClient.Services
         public string Msg = "";
     }
 
-    /* 搜 τ：使 raw+k*(Tll-T0) 在序列上峰峰值最小（变温段温补最平）。 */
+        /* 搜 τ：使 Apply(raw, Tll) 峰峰值最小（变温段温补最平）。 */
     public static class LeadLagFit
     {
         public static t_LlFitAns FitFlatConc(double[] raw, double[] irT, double[] dtSec, int n,
             double k, double t0)
+        {
+            return FitFlatConc(raw, irT, dtSec, n, TempCorr.ModeLin, k, 0.0, t0);
+        }
+
+        public static t_LlFitAns FitFlatConc(double[] raw, double[] irT, double[] dtSec, int n,
+            int mode, double k1, double k2, double t0)
         {
             t_LlFitAns a;
             double[] tll;
@@ -121,7 +127,7 @@ namespace ModbusASCIIClient.Services
             switch (n < 20 ? 1 : 0)
             {
                 case 1:
-                    a.Msg = "点数不足，请先采集红外温度与原始浓度";
+                    a.Msg = "点数不足，请先采集温度与浓度";
                     return a;
                 default:
                     break;
@@ -144,7 +150,7 @@ namespace ModbusASCIIClient.Services
                     mean = 0.0;
                     for (i = 0; i < n; i++)
                     {
-                        mean += raw[i] + (k * (tll[i] - t0));
+                        mean += TempCorr.Apply(mode, raw[i], tll[i], t0, k1, k2);
                     }
                     mean /= n;
                     sse = 0.0;
@@ -152,7 +158,7 @@ namespace ModbusASCIIClient.Services
                     mx = -1.0e30;
                     for (i = 0; i < n; i++)
                     {
-                        c = raw[i] + (k * (tll[i] - t0));
+                        c = TempCorr.Apply(mode, raw[i], tll[i], t0, k1, k2);
                         v = c - mean;
                         sse += v * v;
                         if (c < mn) { mn = c; }

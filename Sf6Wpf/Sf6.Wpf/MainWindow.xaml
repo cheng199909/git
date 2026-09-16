@@ -288,8 +288,21 @@
                                                 <Label Grid.Row="5" Content="告警阈"/>
                                                 <TextBox x:Name="TxtAbn" Grid.Row="5" Grid.Column="1" Text="50"/>
                                             </Grid>
+                                            <TextBlock Text="时间滞后：对 PTC 温度做超前/滞后后再套 k。τz&gt;τp 为超前。先慢段拟合 k，再自动τ。"
+                                                       TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,8,0,4"/>
+                                            <CheckBox x:Name="ChkCorrLl" Content="时间滞后" VerticalAlignment="Center"/>
+                                            <DockPanel Margin="0,4,0,0">
+                                                <Label Content="τz" Width="72"/>
+                                                <TextBox x:Name="TxtLlTz" Text="5"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="τp" Width="72"/>
+                                                <TextBox x:Name="TxtLlTp" Text="2"/>
+                                            </DockPanel>
                                             <WrapPanel Margin="0,10,0,4">
                                                 <Button Content="自动拟合" Style="{StaticResource OkBtn}" Click="BtnCorrFit_Click"/>
+                                                <Button Content="自动τ" Style="{StaticResource OkBtn}" Click="BtnCorrLlAuto_Click"/>
+                                                <Button Content="复位τ" Style="{StaticResource NeutralBtn}" Click="BtnCorrLlReset_Click"/>
                                             </WrapPanel>
                                             <TextBlock x:Name="LblCorrFit" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
                                         </StackPanel>

@@ -376,6 +376,9 @@ namespace ModbusASCIIClient.Services
         public double[] CorrK1s;
         public double[] CorrK2s;
         public bool CorrOn;
+        public bool CorrLlOn;
+        public double CorrLlTauZ = 5.0;
+        public double CorrLlTauP = 2.0;
         public int ChartCap = 400;
         public bool ShowTemp;
         public bool ShowFa;

@@ -97,6 +97,7 @@ namespace Sf6.Wpf
         private bool EnMk;
         private bool EnStd;
         private readonly t_CorrOpt Corr = new t_CorrOpt();
+        private readonly LeadLagFilter CorrLl = new LeadLagFilter();
         private int SetPage = -1;
         private double LastCk = 0.01;
         private double LastTk = 0.1;
@@ -633,11 +634,15 @@ namespace Sf6.Wpf
             UiDirty = true;
         }
 
-        /* 温度修正只读缓存字段，监控线程可安全调用。 */
+        /* 温度修正只读缓存字段，监控线程可安全调用（已持 DataLock）。 */
         private double TempCorrect(double c, double t)
         {
+            t_MonitorBuf m;
+            int n;
             BootCatch(t);
-            return CorrAt(c, t);
+            m = Hub.State.Monitor;
+            n = m.TimeStamps.Count;
+            return CorrAt(c, TakeLlT(t, DtAt(m, n - 1)));
         }
 
         private void BootCatch(double t)
@@ -667,6 +672,48 @@ namespace Sf6.Wpf
             return r;
         }
 
+        private static double ClampLlDt(double dt)
+        {
+            double r;
+            r = dt;
+            r = (r < 0.02) ? 0.02 : r;
+            r = (r > 5.0) ? 5.0 : r;
+            return r;
+        }
+
+        private static double DtAt(t_MonitorBuf m, int i)
+        {
+            double dt;
+            dt = 0.2;
+            switch ((m != null) && (i > 0) && (m.TimeStamps.Count > i) ? 1 : 0)
+            {
+                case 1:
+                    dt = ClampLlDt((m.TimeStamps[i] - m.TimeStamps[i - 1]).TotalSeconds);
+                    break;
+                default:
+                    break;
+            }
+            return dt;
+        }
+
+        /* LlEn 时推进滤波器；Rebuild 前须 Reset。调用方持 DataLock。 */
+        private double TakeLlT(double t, double dt)
+        {
+            double y;
+            y = t;
+            switch (Corr.LlEn ? 1 : 0)
+            {
+                case 1:
+                    CorrLl.TauZSec = (Corr.LlTauZ < 0.0) ? 0.0 : Corr.LlTauZ;
+                    CorrLl.TauPSec = (Corr.LlTauP < 0.0) ? 0.0 : Corr.LlTauP;
+                    y = CorrLl.Step(t, dt);
+                    break;
+                default:
+                    break;
+            }
+            return y;
+        }
+
         private void SyncMonOpt()
         {
             int mode;
@@ -674,22 +721,30 @@ namespace Sf6.Wpf
             double k1;
             double k2;
             double t0;
+            double tz;
+            double tp;
             bool en;
+            bool ll;
             SyncFltChk();
             AbnTh = ParseDouble(TxtAbn.Text, 50);
             BeepOn = ChkBeep.IsChecked == true;
             Hub.Proto.SetUnit(ParseDouble(TxtConcK.Text, 0.01), ParseDouble(TxtTempK.Text, 0.1));
             ApplyUnit();
             en = ChkTempCorr.IsChecked == true;
+            ll = ChkCorrLl.IsChecked == true;
             FlushT0();
             mode = ClampIdx(CmbCorrMode.SelectedIndex, 2);
             src = CmbT0Src.SelectedIndex;
             src = (src < 0) ? TempCorr.SrcBoot : src;
             TakeModeK(mode, out k1, out k2);
             t0 = (src == TempCorr.SrcHand) ? ParseDouble(TxtRefT.Text, Corr.RefT) : Corr.RefT;
+            tz = ParseDouble(TxtLlTz.Text, Corr.LlTauZ);
+            tp = ParseDouble(TxtLlTp.Text, Corr.LlTauP);
+            tz = (tz < 0.0) ? 0.0 : tz;
+            tp = (tp < 0.0) ? 0.0 : tp;
             TxtRefT.IsReadOnly = (src != TempCorr.SrcHand);
             NoteSrcChg(src);
-            switch (DiffCorr(en, mode, src, t0, k1, k2))
+            switch (DiffCorr(en, mode, src, t0, k1, k2, ll, tz, tp))
             {
                 case 0:
                     break;
@@ -703,6 +758,9 @@ namespace Sf6.Wpf
             Corr.RefT = t0;
             Corr.K1 = k1;
             Corr.K2 = k2;
+            Corr.LlEn = ll;
+            Corr.LlTauZ = tz;
+            Corr.LlTauP = tp;
             Hub.State.Chart.EnableTempCorrection = en;
             Hub.State.Chart.RefTemperature = t0;
             Hub.State.Chart.TempCoefficient = k1;
@@ -928,7 +986,8 @@ namespace Sf6.Wpf
             }
         }
 
-        private int DiffCorr(bool en, int mode, int src, double t0, double k1, double k2)
+        private int DiffCorr(bool en, int mode, int src, double t0, double k1, double k2,
+            bool ll, double tz, double tp)
         {
             int d;
             d = 0;
@@ -938,6 +997,9 @@ namespace Sf6.Wpf
             d |= (Math.Abs(t0 - Corr.RefT) < 1.0e-9) ? 0 : 1;
             d |= (Math.Abs(k1 - Corr.K1) < 1.0e-12) ? 0 : 1;
             d |= (Math.Abs(k2 - Corr.K2) < 1.0e-12) ? 0 : 1;
+            d |= (ll == Corr.LlEn) ? 0 : 1;
+            d |= (Math.Abs(tz - Corr.LlTauZ) < 1.0e-12) ? 0 : 1;
+            d |= (Math.Abs(tp - Corr.LlTauP) < 1.0e-12) ? 0 : 1;
             return d;
         }
 
@@ -994,15 +1056,18 @@ namespace Sf6.Wpf
             t_MonitorBuf m;
             int i;
             int n;
+            double tll;
             lock (Hub.State.DataLock)
             {
                 m = Hub.State.Monitor;
                 n = m.Concentration.Count;
                 if (m.Temperature.Count < n) { n = m.Temperature.Count; }
                 if (m.CorrectedConc.Count < n) { n = m.CorrectedConc.Count; }
+                CorrLl.Reset();
                 for (i = 0; i < n; i++)
                 {
-                    m.CorrectedConc[i] = CorrAt(m.Concentration[i], m.Temperature[i]);
+                    tll = TakeLlT(m.Temperature[i], DtAt(m, i));
+                    m.CorrectedConc[i] = CorrAt(m.Concentration[i], tll);
                 }
             }
         }
@@ -1023,11 +1088,13 @@ namespace Sf6.Wpf
                 switch ((n > 0) ? 1 : 0)
                 {
                     case 1:
+                        CorrLl.Reset();
                         for (i = 0; i < n; i++)
                         {
                             m.Concentration[i] = m.ConcRaw[i] * ck;
                             m.Temperature[i] = m.TempRaw[i] * tk;
-                            m.CorrectedConc[i] = CorrAt(m.Concentration[i], m.Temperature[i]);
+                            m.CorrectedConc[i] = CorrAt(m.Concentration[i],
+                                TakeLlT(m.Temperature[i], DtAt(m, i)));
                         }
                         Hub.Filter.Flt_Replay(TakeFltPar(), m.Concentration, m.TimeStamps, n);
                         m.ChartSyncedCount = 0;
@@ -1127,6 +1194,73 @@ namespace Sf6.Wpf
                     Tip(ans.Msg);
                     break;
             }
+        }
+
+        private void BtnCorrLlAuto_Click(object sender, RoutedEventArgs e)
+        {
+            t_LlFitAns ans;
+            double[] c;
+            double[] t;
+            double[] dt;
+            int n;
+            int i;
+            t_MonitorBuf m;
+            SyncMonOpt();
+            m = Hub.State.Monitor;
+            lock (Hub.State.DataLock)
+            {
+                n = m.Concentration.Count;
+                if (m.Temperature.Count < n) { n = m.Temperature.Count; }
+                if (m.TimeStamps.Count < n) { n = m.TimeStamps.Count; }
+                c = new double[n];
+                t = new double[n];
+                dt = new double[n];
+                for (i = 0; i < n; i++)
+                {
+                    c[i] = m.Concentration[i];
+                    t[i] = m.Temperature[i];
+                    dt[i] = DtAt(m, i);
+                }
+            }
+            ans = LeadLagFit.FitFlatConc(c, t, dt, n, Corr.Mode, Corr.K1, Corr.K2, Corr.RefT);
+            switch (ans.Ok)
+            {
+                case 1:
+                    TxtLlTz.Text = ans.TauZ.ToString("0.###", CultureInfo.InvariantCulture);
+                    TxtLlTp.Text = ans.TauP.ToString("0.###", CultureInfo.InvariantCulture);
+                    ChkTempCorr.IsChecked = true;
+                    ChkCorrLl.IsChecked = true;
+                    Corr.LlTauZ = ans.TauZ;
+                    Corr.LlTauP = ans.TauP;
+                    Corr.LlEn = true;
+                    LblCorrFit.Text = ans.Msg;
+                    Log("温补 " + ans.Msg);
+                    Hub.Hub_RecOp("温补", ans.Msg, CurTab());
+                    Corr.NeedRebuild = true;
+                    UiDirty = true;
+                    break;
+                default:
+                    LblCorrFit.Text = ans.Msg;
+                    Tip(ans.Msg);
+                    break;
+            }
+        }
+
+        private void BtnCorrLlReset_Click(object sender, RoutedEventArgs e)
+        {
+            lock (Hub.State.DataLock)
+            {
+                CorrLl.Reset();
+            }
+            TxtLlTz.Text = "5";
+            TxtLlTp.Text = "2";
+            Corr.LlTauZ = 5.0;
+            Corr.LlTauP = 2.0;
+            Corr.NeedRebuild = true;
+            LblCorrFit.Text = "时间滞后已复位 τz=5s τp=2s";
+            Log("时间滞后滤波器已复位");
+            Hub.Hub_RecOp("温补", "复位τ", CurTab());
+            UiDirty = true;
         }
 
         #endregion
@@ -1273,10 +1407,15 @@ namespace Sf6.Wpf
 
         private void PaintCorrBox(double c, double t)
         {
+            t_MonitorBuf m;
+            double v;
             switch (Corr.En && !double.IsNaN(c) && !double.IsNaN(t) ? 1 : 0)
             {
                 case 1:
-                    TxtCorr2.Text = CorrAt(c, t).ToString("F2");
+                    m = Hub.State.Monitor;
+                    v = ((m != null) && (m.CorrectedConc.Count > 0))
+                        ? m.CorrectedConc.Last() : CorrAt(c, t);
+                    TxtCorr2.Text = v.ToString("F2");
                     break;
                 default:
                     TxtCorr2.Text = "—";
@@ -3615,6 +3754,7 @@ namespace Sf6.Wpf
         {
             Hub.State.Monitor.Clear();
             Hub.State.Filter.Clear();
+            CorrLl.Reset();
             if (TrendLive != null) { TrendLive.Ch_Reset(); }
             if (FltLive != null) { FltLive.Ch_Reset(); }
             if (RelLive != null) { RelLive.Ch_Reset(); RelLive.Ch_Xy("温度差 ΔT (℃)", "浓度差 ΔC (ppm)"); }
@@ -3652,6 +3792,9 @@ namespace Sf6.Wpf
                         + " TempK=" + Hub.Proto.TempK.ToString("G5", CultureInfo.InvariantCulture)
                         + " T0=" + Corr.RefT.ToString("F2", CultureInfo.InvariantCulture)
                         + " 温补=" + (Corr.En ? CorrName(Corr.Mode) : "关")
+                        + (Corr.LlEn
+                            ? (" 滞后τz=" + Corr.LlTauZ.ToString("0.###") + "s τp=" + Corr.LlTauP.ToString("0.###") + "s")
+                            : "")
                         + " 上位机滤波=" + HostFltName()
                         + " 0065=" + ((Hub.State.Probe.FiltMode == 1) ? "滤波" : "原始")
                         + " FLAGS=0x" + Hub.State.Probe.Flag.ToString("X4")
@@ -3840,6 +3983,16 @@ namespace Sf6.Wpf
             Corr.K1 = Corr.K1s[Corr.Mode];
             Corr.K2 = Corr.K2s[Corr.Mode];
             ChkTempCorr.IsChecked = Hub.Cfg.CorrOn;
+            ChkCorrLl.IsChecked = Hub.Cfg.CorrLlOn;
+            TxtLlTz.Text = ((Hub.Cfg.CorrLlTauZ > 0) ? Hub.Cfg.CorrLlTauZ : 5.0)
+                .ToString("0.###", CultureInfo.InvariantCulture);
+            TxtLlTp.Text = ((Hub.Cfg.CorrLlTauP > 0) ? Hub.Cfg.CorrLlTauP : 2.0)
+                .ToString("0.###", CultureInfo.InvariantCulture);
+            Corr.LlEn = Hub.Cfg.CorrLlOn;
+            Corr.LlTauZ = ParseDouble(TxtLlTz.Text, 5.0);
+            Corr.LlTauP = ParseDouble(TxtLlTp.Text, 2.0);
+            CorrLl.TauZSec = Corr.LlTauZ;
+            CorrLl.TauPSec = Corr.LlTauP;
             TxtRefT.IsReadOnly = (Hub.Cfg.CorrSrc != TempCorr.SrcHand);
             LoadChartUi(Hub.Cfg);
             Hub.Filter.Flt_Init(TakeFltPar());
@@ -3866,6 +4019,9 @@ namespace Sf6.Wpf
             Hub.Cfg.CorrK1s = (double[])Corr.K1s.Clone();
             Hub.Cfg.CorrK2s = (double[])Corr.K2s.Clone();
             Hub.Cfg.CorrOn = ChkTempCorr.IsChecked == true;
+            Hub.Cfg.CorrLlOn = ChkCorrLl.IsChecked == true;
+            Hub.Cfg.CorrLlTauZ = ParseDouble(TxtLlTz.Text, 5.0);
+            Hub.Cfg.CorrLlTauP = ParseDouble(TxtLlTp.Text, 2.0);
             SaveChartUi(Hub.Cfg);
             if (Hub.Cfg.Host == null) { Hub.Cfg.Host = new t_HostCfg(); }
             Hub.Cfg.Host.DeepSeekKey = TxtAiKey.Password ?? "";
