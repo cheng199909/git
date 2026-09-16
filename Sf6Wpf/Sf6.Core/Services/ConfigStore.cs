@@ -408,5 +408,7 @@ namespace ModbusASCIIClient.Services
         public double FltStdA = 0.70;
         public double FltStdThr = 0.5;
         public int FltStdN = 3;
+        /* 数据记录/保存 CSV 共用列：浓度,温度,修正,浓度原始,温度原始,滤波,PTC,PA0,PA1,R,FA,C,A1,A2,A3,A4 */
+        public bool[] RecCols;
     }
 }

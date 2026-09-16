@@ -24,6 +24,19 @@ namespace Sf6.Wpf
         public string Conc { get; set; }
         public string Temp { get; set; }
         public string Corr { get; set; }
+        public string ConcRaw { get; set; }
+        public string TempRaw { get; set; }
+        public string Flt { get; set; }
+        public string Ptc { get; set; }
+        public string Pa0 { get; set; }
+        public string Pa1 { get; set; }
+        public string Ratio { get; set; }
+        public string Fa { get; set; }
+        public string FaC { get; set; }
+        public string A1 { get; set; }
+        public string A2 { get; set; }
+        public string A3 { get; set; }
+        public string A4 { get; set; }
     }
 
     public sealed class t_AiBox
@@ -2424,21 +2437,253 @@ namespace Sf6.Wpf
 
         private void RefreshGrid()
         {
-            t_MonitorBuf m = Hub.State.Monitor;
-            List<t_RecRow> rows = new List<t_RecRow>();
-            int from = Math.Max(0, m.TimeStamps.Count - 400);
+            t_MonitorBuf m;
+            List<t_RecRow> rows;
+            int from;
             int i;
-            for (i = from; i < m.TimeStamps.Count; i++)
+            int n;
+            ApplyRecCols();
+            m = Hub.State.Monitor;
+            n = m.TimeStamps.Count;
+            rows = new List<t_RecRow>();
+            from = Math.Max(0, n - 400);
+            for (i = from; i < n; i++)
             {
-                rows.Add(new t_RecRow
-                {
-                    Time = m.TimeStamps[i].ToString("HH:mm:ss.fff"),
-                    Conc = m.Concentration[i].ToString("0.00"),
-                    Temp = m.Temperature[i].ToString("0.00"),
-                    Corr = m.CorrectedConc[i].ToString("0.00")
-                });
+                rows.Add(MakeRecRow(m, i, n));
             }
             GridRec.ItemsSource = rows;
+        }
+
+        private t_RecRow MakeRecRow(t_MonitorBuf m, int i, int n)
+        {
+            t_RecRow r;
+            double fv;
+            fv = PickFltAt(i);
+            r = new t_RecRow();
+            r.Time = m.TimeStamps[i].ToString("HH:mm:ss.fff");
+            r.Conc = RecDbl(m.Concentration, i, n, "0.00");
+            r.Temp = RecDbl(m.Temperature, i, n, "0.00");
+            r.Corr = RecDbl(m.CorrectedConc, i, n, "0.00");
+            r.ConcRaw = RecShort(m.ConcRaw, i, n);
+            r.TempRaw = RecShort(m.TempRaw, i, n);
+            r.Flt = double.IsNaN(fv) ? "" : fv.ToString("0.00", CultureInfo.InvariantCulture);
+            r.Ptc = RecDbl(m.PtcRaw, i, n, "0");
+            r.Pa0 = RecDbl(m.Pa0, i, n, "0");
+            r.Pa1 = RecDbl(m.Pa1, i, n, "0");
+            r.Ratio = RecDbl(m.Ratio, i, n, "G7");
+            r.Fa = RecDbl(m.Fa, i, n, "G7");
+            r.FaC = RecDbl(m.FaC, i, n, "0.00");
+            r.A1 = RecCustom(0, i, n);
+            r.A2 = RecCustom(1, i, n);
+            r.A3 = RecCustom(2, i, n);
+            r.A4 = RecCustom(3, i, n);
+            return r;
+        }
+
+        private static int TailIdx(int srcCount, int i, int nMon)
+        {
+            int j;
+            j = -1;
+            switch ((srcCount > 0) && (nMon > 0) ? 1 : 0)
+            {
+                case 1:
+                    j = i - (nMon - srcCount);
+                    j = ((j < 0) || (j >= srcCount)) ? -1 : j;
+                    break;
+                default:
+                    break;
+            }
+            return j;
+        }
+
+        private static string RecDbl(RingBuffer<double> xs, int i, int n, string fmt)
+        {
+            int j;
+            string s;
+            s = "";
+            j = (xs == null) ? -1 : TailIdx(xs.Count, i, n);
+            switch ((j >= 0) && !double.IsNaN(xs[j]) ? 1 : 0)
+            {
+                case 1:
+                    s = xs[j].ToString(fmt, CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
+            return s;
+        }
+
+        private static string RecShort(RingBuffer<short> xs, int i, int n)
+        {
+            int j;
+            string s;
+            s = "";
+            j = (xs == null) ? -1 : TailIdx(xs.Count, i, n);
+            switch (j >= 0 ? 1 : 0)
+            {
+                case 1:
+                    s = xs[j].ToString(CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
+            return s;
+        }
+
+        private string RecCustom(int k, int i, int n)
+        {
+            CustomRegChannel ch;
+            string s;
+            s = "";
+            ch = ((Hub.State.CustomChannels != null) && (k >= 0) && (k < Hub.State.CustomChannels.Length))
+                ? Hub.State.CustomChannels[k] : null;
+            switch (ch == null ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    s = RecDbl(ch.Data, i, n, "0.00");
+                    break;
+            }
+            return s;
+        }
+
+        private CheckBox[] RecBoxes()
+        {
+            return new CheckBox[]
+            {
+                ChkRecConc, ChkRecTemp, ChkRecCorr, ChkRecConcRaw, ChkRecTempRaw, ChkRecFlt,
+                ChkRecPtc, ChkRecPa0, ChkRecPa1, ChkRecRatio, ChkRecFa, ChkRecFaC,
+                ChkRecA1, ChkRecA2, ChkRecA3, ChkRecA4
+            };
+        }
+
+        private DataGridColumn[] RecGridCols()
+        {
+            return new DataGridColumn[]
+            {
+                ColRecConc, ColRecTemp, ColRecCorr, ColRecConcRaw, ColRecTempRaw, ColRecFlt,
+                ColRecPtc, ColRecPa0, ColRecPa1, ColRecRatio, ColRecFa, ColRecFaC,
+                ColRecA1, ColRecA2, ColRecA3, ColRecA4
+            };
+        }
+
+        private static bool RecOn(CheckBox c)
+        {
+            return (c != null) && (c.IsChecked == true);
+        }
+
+        private void RecCol_Changed(object sender, RoutedEventArgs e)
+        {
+            switch (Ready ? 1 : 0)
+            {
+                case 1:
+                    ApplyRecCols();
+                    switch (CurTab() == "数据记录" ? 1 : 0)
+                    {
+                        case 1:
+                            RefreshGrid();
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void ApplyRecCols()
+        {
+            CheckBox[] chks;
+            DataGridColumn[] cols;
+            int i;
+            chks = RecBoxes();
+            cols = RecGridCols();
+            for (i = 0; i < cols.Length; i++)
+            {
+                cols[i].Visibility = RecOn(chks[i]) ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
+        private void LoadRecCols(t_AppConfig cfg)
+        {
+            CheckBox[] chks;
+            bool[] def;
+            bool[] src;
+            int i;
+            def = RecColDef();
+            chks = RecBoxes();
+            src = ((cfg != null) && (cfg.RecCols != null) && (cfg.RecCols.Length > 0)) ? cfg.RecCols : def;
+            for (i = 0; i < chks.Length; i++)
+            {
+                chks[i].IsChecked = (i < src.Length) ? src[i] : def[i];
+            }
+            ApplyRecCols();
+        }
+
+        private void SaveRecCols(t_AppConfig cfg)
+        {
+            CheckBox[] chks;
+            int i;
+            chks = RecBoxes();
+            cfg.RecCols = new bool[chks.Length];
+            for (i = 0; i < chks.Length; i++)
+            {
+                cfg.RecCols[i] = RecOn(chks[i]);
+            }
+        }
+
+        private static bool[] RecColDef()
+        {
+            return new bool[]
+            {
+                true, true, true, true, true, true,
+                false, false, false, false, false, false,
+                false, false, false, false
+            };
+        }
+
+        private string RecCsvHead()
+        {
+            CheckBox[] chks;
+            string[] names;
+            StringBuilder sb;
+            int i;
+            names = new string[]
+            {
+                "浓度", "温度", "修正浓度", "浓度原始", "温度原始", "滤波",
+                "PTC", "参考0067", "测量0068", "R", "FA", "C",
+                "A1", "A2", "A3", "A4"
+            };
+            chks = RecBoxes();
+            sb = new StringBuilder();
+            for (i = 0; i < chks.Length; i++)
+            {
+                switch (RecOn(chks[i]) ? 1 : 0)
+                {
+                    case 1:
+                        sb.Append(',');
+                        sb.Append(names[i]);
+                        break;
+                    default:
+                        break;
+                }
+            }
+            return sb.ToString();
+        }
+
+        private static void CsvOpt(StringBuilder sb, bool on, string v)
+        {
+            switch (on ? 1 : 0)
+            {
+                case 1:
+                    sb.Append(',');
+                    sb.Append(v ?? "");
+                    break;
+                default:
+                    break;
+            }
         }
 
         private void SyncCustomBoxes()
@@ -4003,24 +4248,29 @@ namespace Sf6.Wpf
                         + " 0065=" + ((Hub.State.Probe.FiltMode == 1) ? "滤波" : "原始")
                         + " FLAGS=0x" + Hub.State.Probe.Flag.ToString("X4")
                         + " " + Hub.State.Probe.Text);
-                    sb.AppendLine("时间,浓度,温度,修正,浓度原始,温度原始,滤波");
+                    sb.AppendLine("时间" + RecCsvHead());
                     n = m.TimeStamps.Count;
                     for (i = 0; i < n; i++)
                     {
                         fv = PickFltAt(i);
                         sb.Append(m.TimeStamps[i].ToString("yyyy-MM-dd HH:mm:ss.fff"));
-                        sb.Append(',');
-                        sb.Append(CsvNum(m.Concentration, i, "0.00"));
-                        sb.Append(',');
-                        sb.Append(CsvNum(m.Temperature, i, "0.00"));
-                        sb.Append(',');
-                        sb.Append(CsvNum(m.CorrectedConc, i, "0.00"));
-                        sb.Append(',');
-                        sb.Append(CsvShort(m.ConcRaw, i));
-                        sb.Append(',');
-                        sb.Append(CsvShort(m.TempRaw, i));
-                        sb.Append(',');
-                        sb.Append(double.IsNaN(fv) ? "" : fv.ToString("0.00", CultureInfo.InvariantCulture));
+                        CsvOpt(sb, RecOn(ChkRecConc), RecDbl(m.Concentration, i, n, "0.00"));
+                        CsvOpt(sb, RecOn(ChkRecTemp), RecDbl(m.Temperature, i, n, "0.00"));
+                        CsvOpt(sb, RecOn(ChkRecCorr), RecDbl(m.CorrectedConc, i, n, "0.00"));
+                        CsvOpt(sb, RecOn(ChkRecConcRaw), RecShort(m.ConcRaw, i, n));
+                        CsvOpt(sb, RecOn(ChkRecTempRaw), RecShort(m.TempRaw, i, n));
+                        CsvOpt(sb, RecOn(ChkRecFlt),
+                            double.IsNaN(fv) ? "" : fv.ToString("0.00", CultureInfo.InvariantCulture));
+                        CsvOpt(sb, RecOn(ChkRecPtc), RecDbl(m.PtcRaw, i, n, "0"));
+                        CsvOpt(sb, RecOn(ChkRecPa0), RecDbl(m.Pa0, i, n, "0"));
+                        CsvOpt(sb, RecOn(ChkRecPa1), RecDbl(m.Pa1, i, n, "0"));
+                        CsvOpt(sb, RecOn(ChkRecRatio), RecDbl(m.Ratio, i, n, "G7"));
+                        CsvOpt(sb, RecOn(ChkRecFa), RecDbl(m.Fa, i, n, "G7"));
+                        CsvOpt(sb, RecOn(ChkRecFaC), RecDbl(m.FaC, i, n, "0.00"));
+                        CsvOpt(sb, RecOn(ChkRecA1), RecCustom(0, i, n));
+                        CsvOpt(sb, RecOn(ChkRecA2), RecCustom(1, i, n));
+                        CsvOpt(sb, RecOn(ChkRecA3), RecCustom(2, i, n));
+                        CsvOpt(sb, RecOn(ChkRecA4), RecCustom(3, i, n));
                         sb.AppendLine();
                     }
                     File.WriteAllText(dlg.FileName, sb.ToString(), Encoding.UTF8);
@@ -4199,6 +4449,7 @@ namespace Sf6.Wpf
             CorrLl.TauPSec = Corr.LlTauP;
             TxtRefT.IsReadOnly = (Hub.Cfg.CorrSrc != TempCorr.SrcHand);
             FillCorrHist();
+            LoadRecCols(Hub.Cfg);
             LoadChartUi(Hub.Cfg);
             Hub.Filter.Flt_Init(TakeFltPar());
         }
@@ -4227,6 +4478,7 @@ namespace Sf6.Wpf
             Hub.Cfg.CorrLlOn = ChkCorrLl.IsChecked == true;
             Hub.Cfg.CorrLlTauZ = ParseDouble(TxtLlTz.Text, 5.0);
             Hub.Cfg.CorrLlTauP = ParseDouble(TxtLlTp.Text, 2.0);
+            SaveRecCols(Hub.Cfg);
             SaveChartUi(Hub.Cfg);
             if (Hub.Cfg.Host == null) { Hub.Cfg.Host = new t_HostCfg(); }
             Hub.Cfg.Host.DeepSeekKey = TxtAiKey.Password ?? "";

@@ -612,14 +612,65 @@
                 </Grid>
             </TabItem>
             <TabItem Header="数据记录" x:Name="TabRec">
-                <DataGrid x:Name="GridRec">
-                    <DataGrid.Columns>
-                        <DataGridTextColumn Header="时间" Binding="{Binding Time}" Width="160"/>
-                        <DataGridTextColumn Header="浓度" Binding="{Binding Conc}" Width="100"/>
-                        <DataGridTextColumn Header="温度" Binding="{Binding Temp}" Width="100"/>
-                        <DataGridTextColumn Header="修正浓度" Binding="{Binding Corr}" Width="100"/>
-                    </DataGrid.Columns>
-                </DataGrid>
+                <DockPanel>
+                    <WrapPanel DockPanel.Dock="Top" Margin="8,6">
+                        <TextBlock Text="列（与保存数据相同）" VerticalAlignment="Center" Margin="0,0,8,0"
+                                   Foreground="{StaticResource Muted}"/>
+                        <CheckBox x:Name="ChkRecConc" Content="浓度" IsChecked="True" VerticalAlignment="Center" Margin="0,0,8,0"
+                                  Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
+                        <CheckBox x:Name="ChkRecTemp" Content="温度" IsChecked="True" VerticalAlignment="Center" Margin="0,0,8,0"
+                                  Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
+                        <CheckBox x:Name="ChkRecCorr" Content="修正浓度" IsChecked="True" VerticalAlignment="Center" Margin="0,0,8,0"
+                                  Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
+                        <CheckBox x:Name="ChkRecConcRaw" Content="浓度原始" IsChecked="True" VerticalAlignment="Center" Margin="0,0,8,0"
+                                  Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
+                        <CheckBox x:Name="ChkRecTempRaw" Content="温度原始" IsChecked="True" VerticalAlignment="Center" Margin="0,0,8,0"
+                                  Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
+                        <CheckBox x:Name="ChkRecFlt" Content="滤波" IsChecked="True" VerticalAlignment="Center" Margin="0,0,8,0"
+                                  Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
+                        <CheckBox x:Name="ChkRecPtc" Content="PTC" VerticalAlignment="Center" Margin="0,0,8,0"
+                                  Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
+                        <CheckBox x:Name="ChkRecPa0" Content="参考0067" VerticalAlignment="Center" Margin="0,0,8,0"
+                                  Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
+                        <CheckBox x:Name="ChkRecPa1" Content="测量0068" VerticalAlignment="Center" Margin="0,0,8,0"
+                                  Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
+                        <CheckBox x:Name="ChkRecRatio" Content="R" VerticalAlignment="Center" Margin="0,0,8,0"
+                                  Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
+                        <CheckBox x:Name="ChkRecFa" Content="FA" VerticalAlignment="Center" Margin="0,0,8,0"
+                                  Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
+                        <CheckBox x:Name="ChkRecFaC" Content="C" VerticalAlignment="Center" Margin="0,0,8,0"
+                                  Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
+                        <CheckBox x:Name="ChkRecA1" Content="A1" VerticalAlignment="Center" Margin="0,0,8,0"
+                                  Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
+                        <CheckBox x:Name="ChkRecA2" Content="A2" VerticalAlignment="Center" Margin="0,0,8,0"
+                                  Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
+                        <CheckBox x:Name="ChkRecA3" Content="A3" VerticalAlignment="Center" Margin="0,0,8,0"
+                                  Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
+                        <CheckBox x:Name="ChkRecA4" Content="A4" VerticalAlignment="Center" Margin="0,0,8,0"
+                                  Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
+                    </WrapPanel>
+                    <DataGrid x:Name="GridRec" AutoGenerateColumns="False">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="时间" Binding="{Binding Time}" Width="160"/>
+                            <DataGridTextColumn x:Name="ColRecConc" Header="浓度" Binding="{Binding Conc}" Width="90"/>
+                            <DataGridTextColumn x:Name="ColRecTemp" Header="温度" Binding="{Binding Temp}" Width="90"/>
+                            <DataGridTextColumn x:Name="ColRecCorr" Header="修正浓度" Binding="{Binding Corr}" Width="90"/>
+                            <DataGridTextColumn x:Name="ColRecConcRaw" Header="浓度原始" Binding="{Binding ConcRaw}" Width="90"/>
+                            <DataGridTextColumn x:Name="ColRecTempRaw" Header="温度原始" Binding="{Binding TempRaw}" Width="90"/>
+                            <DataGridTextColumn x:Name="ColRecFlt" Header="滤波" Binding="{Binding Flt}" Width="90"/>
+                            <DataGridTextColumn x:Name="ColRecPtc" Header="PTC" Binding="{Binding Ptc}" Width="90"/>
+                            <DataGridTextColumn x:Name="ColRecPa0" Header="参考0067" Binding="{Binding Pa0}" Width="90"/>
+                            <DataGridTextColumn x:Name="ColRecPa1" Header="测量0068" Binding="{Binding Pa1}" Width="90"/>
+                            <DataGridTextColumn x:Name="ColRecRatio" Header="R" Binding="{Binding Ratio}" Width="90"/>
+                            <DataGridTextColumn x:Name="ColRecFa" Header="FA" Binding="{Binding Fa}" Width="90"/>
+                            <DataGridTextColumn x:Name="ColRecFaC" Header="C" Binding="{Binding FaC}" Width="90"/>
+                            <DataGridTextColumn x:Name="ColRecA1" Header="A1" Binding="{Binding A1}" Width="90"/>
+                            <DataGridTextColumn x:Name="ColRecA2" Header="A2" Binding="{Binding A2}" Width="90"/>
+                            <DataGridTextColumn x:Name="ColRecA3" Header="A3" Binding="{Binding A3}" Width="90"/>
+                            <DataGridTextColumn x:Name="ColRecA4" Header="A4" Binding="{Binding A4}" Width="90"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
             </TabItem>
             <TabItem Header="手动调试" x:Name="TabDbg">
                 <WrapPanel>
