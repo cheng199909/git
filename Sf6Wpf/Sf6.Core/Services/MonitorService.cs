@@ -184,6 +184,8 @@ namespace ModbusASCIIClient.Services
             bool result = false;
             short cr;
             short tr;
+            short ax;
+            short ay;
             double ck;
             double tk;
             try
@@ -192,7 +194,8 @@ namespace ModbusASCIIClient.Services
                 tr = proto.ReadRawAt(ModbusRegisterMap.TempAddr);
                 ck = (proto.ConcK > 0) ? proto.ConcK : ModbusRegisterMap.ConcUnit;
                 tk = (proto.TempK > 0) ? proto.TempK : ModbusRegisterMap.TempUnit;
-                PushSample(cr * ck, tr * tk, cr, tr, TryReadPtc(proto), TryReadTec());
+                PushSample(cr * ck, tr * tk, cr, tr, TryReadPtc(proto), TryReadTec(),
+                    TryReadAmp(proto, out ax, out ay), ax, ay);
                 PullFlag(proto);
                 ReadCustomChannels(proto);
                 result = true;
@@ -242,6 +245,58 @@ namespace ModbusASCIIClient.Services
             return v;
         }
 
+        /* 0067/0068 失败不打断浓度采样。X=测量 PA1，Y=参考 PA0。 */
+        private bool TryReadAmp(ModbusASCIIProtocol proto, out short x, out short y)
+        {
+            bool ok;
+            ok = false;
+            x = 0;
+            y = 0;
+            try
+            {
+                y = proto.ReadRawAt(ModbusRegisterMap.RefAmpAddr);
+                x = proto.ReadRawAt(ModbusRegisterMap.ActAmpAddr);
+                ok = true;
+            }
+            catch (Exception ex)
+            {
+                _log.LogThrottled("amp", "读 0067/0068 失败: " + ex.Message);
+            }
+            return ok;
+        }
+
+        public static void FaEval(short x, short y, double rZero, double gain,
+            out double ratio, out double fa, out double c)
+        {
+            ratio = double.NaN;
+            fa = double.NaN;
+            c = double.NaN;
+            switch (y == 0 ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    ratio = (double)x / (double)y;
+                    switch (rZero > 1.0e-12 ? 1 : 0)
+                    {
+                        case 1:
+                            fa = 1.0 - (ratio / rZero);
+                            switch (gain > 0.0 ? 1 : 0)
+                            {
+                                case 1:
+                                    c = gain * fa;
+                                    break;
+                                default:
+                                    break;
+                            }
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
+        }
+
         private void PullFlag(ModbusASCIIProtocol proto)
         {
             DateTime now;
@@ -267,9 +322,13 @@ namespace ModbusASCIIClient.Services
             }
         }
 
-        private void PushSample(double concentration, double temperature, short concRaw, short tempRaw, short? ptcRaw, double? tecTemp)
+        private void PushSample(double concentration, double temperature, short concRaw, short tempRaw,
+            short? ptcRaw, double? tecTemp, bool ampOk, short ampX, short ampY)
         {
             DateTime now;
+            double ratio;
+            double fa;
+            double fac;
             lock (_state.DataLock)
             {
                 t_MonitorBuf mon = _state.Monitor;
@@ -285,6 +344,29 @@ namespace ModbusASCIIClient.Services
                 mon.PendingTemp = temperature;
                 mon.PendingConcRaw = concRaw;
                 mon.PendingTempRaw = tempRaw;
+                switch (ampOk ? 1 : 0)
+                {
+                    case 1:
+                        FaEval(ampX, ampY, mon.FaRZero, mon.FaGain, out ratio, out fa, out fac);
+                        mon.PendingPa0 = ampY;
+                        mon.PendingPa1 = ampX;
+                        break;
+                    default:
+                        ratio = double.NaN;
+                        fa = double.NaN;
+                        fac = double.NaN;
+                        mon.PendingPa0 = double.NaN;
+                        mon.PendingPa1 = double.NaN;
+                        break;
+                }
+                mon.Pa0.Add(mon.PendingPa0);
+                mon.Pa1.Add(mon.PendingPa1);
+                mon.Ratio.Add(ratio);
+                mon.Fa.Add(fa);
+                mon.FaC.Add(fac);
+                mon.PendingRatio = ratio;
+                mon.PendingFa = fa;
+                mon.PendingFaC = fac;
                 switch (ptcRaw.HasValue ? 1 : 0)
                 {
                     case 1:

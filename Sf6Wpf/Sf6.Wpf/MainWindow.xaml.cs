@@ -618,6 +618,11 @@ namespace Sf6.Wpf
                 m.CorrectedConc.Add(TempCorrect(c, t));
                 m.ConcRaw.Add(cr);
                 m.TempRaw.Add(tr);
+                m.Pa0.Add(double.NaN);
+                m.Pa1.Add(double.NaN);
+                m.Ratio.Add(double.NaN);
+                m.Fa.Add(double.NaN);
+                m.FaC.Add(double.NaN);
                 m.PendingConc = c;
                 m.PendingTemp = t;
                 m.PendingConcRaw = cr;
@@ -1137,6 +1142,7 @@ namespace Sf6.Wpf
                 return;
             }
             SyncMonOpt();
+            SyncFaParm();
             m = Hub.State.Monitor;
             switch (Corr.NeedRebuild ? 1 : 0)
             {
@@ -1208,6 +1214,7 @@ namespace Sf6.Wpf
                             PaintCorrBox(conc, temp);
                             PaintFltBox();
                             PaintPtcBox(m);
+                            PaintFaBox(m);
                             break;
                         default:
                             PaintPtcBox(m);
@@ -1282,6 +1289,212 @@ namespace Sf6.Wpf
             double v;
             v = PickFltLast();
             TxtFlt2.Text = double.IsNaN(v) ? "—" : v.ToString("F2");
+        }
+
+        private void PaintFaBox(t_MonitorBuf m)
+        {
+            switch (m == null ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    TxtFa.Text = double.IsNaN(m.PendingFa) ? "—" : m.PendingFa.ToString("F6", CultureInfo.InvariantCulture);
+                    TxtFaC.Text = double.IsNaN(m.PendingFaC) ? "—" : m.PendingFaC.ToString("F2", CultureInfo.InvariantCulture);
+                    switch (double.IsNaN(m.PendingPa0) ? 1 : 0)
+                    {
+                        case 0:
+                            TxtRegPa0.Text = ((short)m.PendingPa0).ToString(CultureInfo.InvariantCulture);
+                            TxtRegPa1.Text = ((short)m.PendingPa1).ToString(CultureInfo.InvariantCulture);
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        private void FillFaTxt(t_AppConfig cfg)
+        {
+            TxtRZero.Text = (cfg.FaRZero > 0) ? cfg.FaRZero.ToString("G7", CultureInfo.InvariantCulture) : "";
+            TxtFaGain.Text = (cfg.FaGain > 0) ? cfg.FaGain.ToString("G7", CultureInfo.InvariantCulture) : "";
+            TxtFaCalGas.Text = ((cfg.FaCalGas > 0) ? cfg.FaCalGas : 50).ToString("G7", CultureInfo.InvariantCulture);
+            Hub.State.Monitor.FaRZero = cfg.FaRZero;
+            Hub.State.Monitor.FaGain = cfg.FaGain;
+        }
+
+        private void SyncFaParm()
+        {
+            t_MonitorBuf m;
+            double z;
+            double g;
+            m = Hub.State.Monitor;
+            z = ParseDouble(TxtRZero.Text, 0);
+            g = ParseDouble(TxtFaGain.Text, 0);
+            switch (((Math.Abs(m.FaRZero - z) > 1.0e-12) || (Math.Abs(m.FaGain - g) > 1.0e-12)) ? 1 : 0)
+            {
+                case 1:
+                    lock (Hub.State.DataLock)
+                    {
+                        m.FaRZero = z;
+                        m.FaGain = g;
+                    }
+                    RebuildFa();
+                    UiDirty = true;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void RebuildFa()
+        {
+            t_MonitorBuf m;
+            int i;
+            int n;
+            double ratio;
+            double fa;
+            double c;
+            short x;
+            short y;
+            lock (Hub.State.DataLock)
+            {
+                m = Hub.State.Monitor;
+                n = m.Pa0.Count;
+                n = (m.Pa1.Count < n) ? m.Pa1.Count : n;
+                n = (m.Ratio.Count < n) ? m.Ratio.Count : n;
+                n = (m.Fa.Count < n) ? m.Fa.Count : n;
+                n = (m.FaC.Count < n) ? m.FaC.Count : n;
+                for (i = 0; i < n; i++)
+                {
+                    switch ((double.IsNaN(m.Pa0[i]) || double.IsNaN(m.Pa1[i])) ? 1 : 0)
+                    {
+                        case 1:
+                            m.Ratio[i] = double.NaN;
+                            m.Fa[i] = double.NaN;
+                            m.FaC[i] = double.NaN;
+                            break;
+                        default:
+                            y = (short)m.Pa0[i];
+                            x = (short)m.Pa1[i];
+                            MonitorService.FaEval(x, y, m.FaRZero, m.FaGain, out ratio, out fa, out c);
+                            m.Ratio[i] = ratio;
+                            m.Fa[i] = fa;
+                            m.FaC[i] = c;
+                            break;
+                    }
+                }
+                switch ((double.IsNaN(m.PendingPa0) || double.IsNaN(m.PendingPa1)) ? 1 : 0)
+                {
+                    case 1:
+                        break;
+                    default:
+                        y = (short)m.PendingPa0;
+                        x = (short)m.PendingPa1;
+                        MonitorService.FaEval(x, y, m.FaRZero, m.FaGain, out ratio, out fa, out c);
+                        m.PendingRatio = ratio;
+                        m.PendingFa = fa;
+                        m.PendingFaC = c;
+                        break;
+                }
+            }
+        }
+
+        private void BtnFaZero_Click(object sender, RoutedEventArgs e)
+        {
+            short x;
+            short y;
+            double ratio;
+            double fa;
+            double c;
+            y = 0;
+            x = 0;
+            switch (TryTakeAmp(out x, out y) ? 1 : 0)
+            {
+                case 0:
+                    Tip("无法读取 0067/0068，请先连接并确认探头已上报幅值");
+                    break;
+                default:
+                    MonitorService.FaEval(x, y, 1.0, 0, out ratio, out fa, out c);
+                    switch (double.IsNaN(ratio) ? 1 : 0)
+                    {
+                        case 1:
+                            Tip("参考通道 0067 为 0，不能做比值");
+                            break;
+                        default:
+                            TxtRZero.Text = ratio.ToString("G7", CultureInfo.InvariantCulture);
+                            Hub.State.Monitor.FaRZero = ratio;
+                            RebuildFa();
+                            PaintFaBox(Hub.State.Monitor);
+                            Log("已抓零点比值 R_ZERO=" + TxtRZero.Text + " (X=" + x + " Y=" + y + ")");
+                            Hub.Hub_RecOp("FA", "抓零点比值 " + TxtRZero.Text, CurTab());
+                            UiDirty = true;
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        private void BtnFaGain_Click(object sender, RoutedEventArgs e)
+        {
+            double gas;
+            double fa;
+            double gain;
+            fa = Hub.State.Monitor.PendingFa;
+            gas = ParseDouble(TxtFaCalGas.Text, 50);
+            switch ((double.IsNaN(fa) || (Math.Abs(fa) < 1.0e-9) || (gas <= 0)) ? 1 : 0)
+            {
+                case 1:
+                    Tip("先抓零点并通入标气，待 FA 不为 0 后再算 Gain");
+                    break;
+                default:
+                    gain = gas / fa;
+                    TxtFaGain.Text = gain.ToString("G7", CultureInfo.InvariantCulture);
+                    Hub.State.Monitor.FaGain = gain;
+                    RebuildFa();
+                    PaintFaBox(Hub.State.Monitor);
+                    Log("Gain=" + TxtFaGain.Text + " （标气 " + gas.ToString("G7") + " ppm / FA " + fa.ToString("G7") + "）");
+                    Hub.Hub_RecOp("FA", "算Gain " + TxtFaGain.Text, CurTab());
+                    UiDirty = true;
+                    break;
+            }
+        }
+
+        private bool TryTakeAmp(out short x, out short y)
+        {
+            bool ok;
+            t_MonitorBuf m;
+            ok = false;
+            x = 0;
+            y = 0;
+            m = Hub.State.Monitor;
+            switch ((!double.IsNaN(m.PendingPa0) && !double.IsNaN(m.PendingPa1) && (m.PendingPa0 != 0)) ? 1 : 0)
+            {
+                case 1:
+                    y = (short)m.PendingPa0;
+                    x = (short)m.PendingPa1;
+                    ok = true;
+                    break;
+                default:
+                    switch (Hub.Proto.IsConnected ? 1 : 0)
+                    {
+                        case 1:
+                            try
+                            {
+                                y = Hub.Proto.ReadRawAt(ModbusRegisterMap.RefAmpAddr);
+                                x = Hub.Proto.ReadRawAt(ModbusRegisterMap.ActAmpAddr);
+                                ok = (y != 0);
+                            }
+                            catch (Exception ex)
+                            {
+                                Log("读 0067/0068 失败: " + ex.Message);
+                            }
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
+            return ok;
         }
 
         private double PickFltLast()
@@ -1363,6 +1576,24 @@ namespace Sf6.Wpf
                             break;
                         default:
                             TrendLive.Ch_Show("t", false);
+                            break;
+                    }
+                    switch (ChkShowFa.IsChecked == true ? 1 : 0)
+                    {
+                        case 1:
+                            TrendLive.Ch_Put("fa", "FA", m.TimeStamps, m.Fa, 1);
+                            break;
+                        default:
+                            TrendLive.Ch_Show("fa", false);
+                            break;
+                    }
+                    switch (ChkShowFaC.IsChecked == true ? 1 : 0)
+                    {
+                        case 1:
+                            TrendLive.Ch_Put("fac", "C", m.TimeStamps, m.FaC, 0);
+                            break;
+                        default:
+                            TrendLive.Ch_Show("fac", false);
                             break;
                     }
                     AddCustom();
@@ -2413,6 +2644,8 @@ namespace Sf6.Wpf
                 new t_RegBox { Addr = ModbusRegisterMap.AdrAddr, Box = TxtRegAdr, Kind = 0 },
                 new t_RegBox { Addr = ModbusRegisterMap.PwmAddr, Box = TxtRegPwm, Kind = 0 },
                 new t_RegBox { Addr = ModbusRegisterMap.LockinAddr, Box = TxtLockin, Kind = 0 },
+                new t_RegBox { Addr = ModbusRegisterMap.RefAmpAddr, Box = TxtRegPa0, Kind = 1 },
+                new t_RegBox { Addr = ModbusRegisterMap.ActAmpAddr, Box = TxtRegPa1, Kind = 1 },
                 new t_RegBox { Addr = ModbusRegisterMap.ZeroAddr, Box = TxtRegZero, Kind = 0 },
                 new t_RegBox { Addr = ModbusRegisterMap.FullAddr, Box = TxtRegSpan, Kind = 0 },
                 new t_RegBox { Addr = ModbusRegisterMap.FacZeroAddr, Box = TxtFacZero, Kind = 0 },
@@ -3011,6 +3244,18 @@ namespace Sf6.Wpf
             }
         }
 
+        private void ChartOpt_Changed(object sender, RoutedEventArgs e)
+        {
+            switch (Ready ? 1 : 0)
+            {
+                case 1:
+                    UiDirty = true;
+                    break;
+                default:
+                    break;
+            }
+        }
+
         private void BtnCol_Click(object sender, RoutedEventArgs e)
         {
             Button b;
@@ -3051,17 +3296,19 @@ namespace Sf6.Wpf
             hex = new string[]
             {
                 "#1E88E5", "#8E24AA", "#FB8C00", "#43A047", "#E53935", "#00ACC1", "#6D4C41",
-                "#00897B", "#5E35B1", "#C0CA33", "#D81B60"
+                "#00897B", "#5E35B1", "#C0CA33", "#D81B60", "#00838F", "#F9A825"
             };
             btns = ColBtns();
             cmbs = StBoxes();
             CmbChartN.SelectedIndex = 0;
-            for (i = 0; i < 11; i++)
+            for (i = 0; i < btns.Length; i++)
             {
                 cmbs[i].SelectedIndex = 1;
                 btns[i].Background = BrushOf(hex[i]);
             }
             ChkShowTemp.IsChecked = false;
+            ChkShowFa.IsChecked = false;
+            ChkShowFaC.IsChecked = false;
             PushSkins();
             if (TrendLive != null) { TrendLive.Ch_Cap(400); }
             if (FltLive != null) { FltLive.Ch_Cap(400); }
@@ -3081,10 +3328,10 @@ namespace Sf6.Wpf
                 case 1:
                     break;
                 default:
-                    ids = new string[] { "c", "k", "t", "u0", "u1", "u2", "u3", "med", "kal", "mk", "std" };
+                    ids = new string[] { "c", "k", "t", "u0", "u1", "u2", "u3", "med", "kal", "mk", "std", "fa", "fac" };
                     cmbs = StBoxes();
                     btns = ColBtns();
-                    for (i = 0; i < 11; i++)
+                    for (i = 0; i < ids.Length; i++)
                     {
                         k = cmbs[i].SelectedIndex;
                         k = (k < 0) ? 1 : k;
@@ -3107,7 +3354,7 @@ namespace Sf6.Wpf
             return new ComboBox[]
             {
                 CmbStC, CmbStK, CmbStT, CmbStU0, CmbStU1, CmbStU2, CmbStU3,
-                CmbStMed, CmbStKal, CmbStMk, CmbStStd
+                CmbStMed, CmbStKal, CmbStMk, CmbStStd, CmbStFa, CmbStFaC
             };
         }
 
@@ -3116,7 +3363,7 @@ namespace Sf6.Wpf
             return new Button[]
             {
                 BtnColC, BtnColK, BtnColT, BtnColU0, BtnColU1, BtnColU2, BtnColU3,
-                BtnColMed, BtnColKal, BtnColMk, BtnColStd
+                BtnColMed, BtnColKal, BtnColMk, BtnColStd, BtnColFa, BtnColFaC
             };
         }
 
@@ -3166,6 +3413,9 @@ namespace Sf6.Wpf
             cap = (cap > 5000) ? 5000 : cap;
             CmbChartN.SelectedIndex = CapIdx(cap);
             ChkShowTemp.IsChecked = cfg.ShowTemp;
+            ChkShowFa.IsChecked = cfg.ShowFa;
+            ChkShowFaC.IsChecked = cfg.ShowFaC;
+            FillFaTxt(cfg);
             cmbs = StBoxes();
             btns = ColBtns();
             LoadSkinArr(cmbs, btns, cfg.ChartKind, cfg.ChartHex);
@@ -3232,9 +3482,14 @@ namespace Sf6.Wpf
             it = CmbChartN.SelectedItem as ComboBoxItem;
             cfg.ChartCap = ParseInt((it != null) ? (it.Content as string) : "400", 400);
             cfg.ShowTemp = ChkShowTemp.IsChecked == true;
-            cfg.ChartKind = new int[11];
-            cfg.ChartHex = new string[11];
-            for (i = 0; i < 11; i++)
+            cfg.ShowFa = ChkShowFa.IsChecked == true;
+            cfg.ShowFaC = ChkShowFaC.IsChecked == true;
+            cfg.FaRZero = ParseDouble(TxtRZero.Text, 0);
+            cfg.FaGain = ParseDouble(TxtFaGain.Text, 0);
+            cfg.FaCalGas = ParseDouble(TxtFaCalGas.Text, 50);
+            cfg.ChartKind = new int[cmbs.Length];
+            cfg.ChartHex = new string[btns.Length];
+            for (i = 0; i < cmbs.Length; i++)
             {
                 cfg.ChartKind[i] = ClampIdx(cmbs[i].SelectedIndex, 2);
                 cfg.ChartHex[i] = HexOf(btns[i]);
@@ -3252,11 +3507,11 @@ namespace Sf6.Wpf
         {
             int i;
             int n;
-            n = 11;
-            switch ((kind != null) && (kind.Length > 0) ? 1 : 0)
+            n = (cmbs != null) ? cmbs.Length : 0;
+            switch ((kind != null) && (kind.Length > 0) && (n > 0) ? 1 : 0)
             {
                 case 1:
-                    n = (kind.Length < 11) ? kind.Length : 11;
+                    n = (kind.Length < n) ? kind.Length : n;
                     for (i = 0; i < n; i++)
                     {
                         cmbs[i].SelectedIndex = ClampIdx(kind[i], 2);
@@ -3265,11 +3520,11 @@ namespace Sf6.Wpf
                 default:
                     break;
             }
-            n = 11;
-            switch ((hex != null) && (hex.Length > 0) ? 1 : 0)
+            n = (btns != null) ? btns.Length : 0;
+            switch ((hex != null) && (hex.Length > 0) && (n > 0) ? 1 : 0)
             {
                 case 1:
-                    n = (hex.Length < 11) ? hex.Length : 11;
+                    n = (hex.Length < n) ? hex.Length : n;
                     for (i = 0; i < n; i++)
                     {
                         btns[i].Background = BrushOf(hex[i]);

@@ -378,6 +378,11 @@ namespace ModbusASCIIClient.Services
         public bool CorrOn;
         public int ChartCap = 400;
         public bool ShowTemp;
+        public bool ShowFa;
+        public bool ShowFaC;
+        public double FaRZero;
+        public double FaGain;
+        public double FaCalGas = 50;
         public int[] ChartKind;
         public string[] ChartHex;
         public string[] RegAddr;

@@ -14,6 +14,11 @@ namespace ModbusASCIIClient.Models
         public RingBuffer<short> TempRaw;
         public RingBuffer<double> PtcRaw;
         public RingBuffer<double> TecTemp;
+        public RingBuffer<double> Pa0;
+        public RingBuffer<double> Pa1;
+        public RingBuffer<double> Ratio;
+        public RingBuffer<double> Fa;
+        public RingBuffer<double> FaC;
         public RingBuffer<DateTime> TimeStamps;
         public double LastTemperature = 25.0;
         public double PendingConc = double.NaN;
@@ -22,6 +27,13 @@ namespace ModbusASCIIClient.Models
         public short PendingTempRaw;
         public short PendingPtcRaw;
         public bool HasPendingPtc;
+        public double PendingPa0 = double.NaN;
+        public double PendingPa1 = double.NaN;
+        public double PendingRatio = double.NaN;
+        public double PendingFa = double.NaN;
+        public double PendingFaC = double.NaN;
+        public double FaRZero;
+        public double FaGain;
         public double PendingTecTemp = double.NaN;
         public bool HasPendingTec;
         public volatile bool HasPendingSample;
@@ -38,6 +50,11 @@ namespace ModbusASCIIClient.Models
             TempRaw = new RingBuffer<short>(maxPoints);
             PtcRaw = new RingBuffer<double>(maxPoints);
             TecTemp = new RingBuffer<double>(maxPoints);
+            Pa0 = new RingBuffer<double>(maxPoints);
+            Pa1 = new RingBuffer<double>(maxPoints);
+            Ratio = new RingBuffer<double>(maxPoints);
+            Fa = new RingBuffer<double>(maxPoints);
+            FaC = new RingBuffer<double>(maxPoints);
             TimeStamps = new RingBuffer<DateTime>(maxPoints);
             ChartSyncedCount = 0;
             HasPendingSample = false;
@@ -52,6 +69,11 @@ namespace ModbusASCIIClient.Models
             TempRaw.Clear();
             PtcRaw.Clear();
             TecTemp.Clear();
+            Pa0.Clear();
+            Pa1.Clear();
+            Ratio.Clear();
+            Fa.Clear();
+            FaC.Clear();
             TimeStamps.Clear();
             ChartSyncedCount = 0;
             HasPendingSample = false;
@@ -61,6 +83,11 @@ namespace ModbusASCIIClient.Models
             PendingTemp = double.NaN;
             PendingTecTemp = double.NaN;
             PendingPtcRaw = 0;
+            PendingPa0 = double.NaN;
+            PendingPa1 = double.NaN;
+            PendingRatio = double.NaN;
+            PendingFa = double.NaN;
+            PendingFaC = double.NaN;
         }
     }
 
