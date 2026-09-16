@@ -219,7 +219,7 @@
                             <CheckBox x:Name="ChkTempCorr" Content="温度修正" VerticalAlignment="Center" Margin="8,0"/>
                             <Label Content="滤波值"/>
                             <TextBox x:Name="TxtFlt2" Width="80" IsReadOnly="True" Text="—"/>
-                            <Button Content="温补设置" Style="{StaticResource NeutralBtn}" Click="BtnSetCorr_Click"/>
+                            <Button Content="温度补偿" Style="{StaticResource NeutralBtn}" Click="BtnSetCorr_Click"/>
                             <Button Content="图表设置" Style="{StaticResource NeutralBtn}" Click="BtnSetChart_Click"/>
                             <Button Content="滤波设置" Style="{StaticResource NeutralBtn}" Click="BtnSetFlt_Click"/>
                             <Button Content="寄存器" Style="{StaticResource NeutralBtn}" Click="BtnSetReg_Click"/>
@@ -305,6 +305,14 @@
                                                 <Button Content="复位τ" Style="{StaticResource NeutralBtn}" Click="BtnCorrLlReset_Click"/>
                                             </WrapPanel>
                                             <TextBlock x:Name="LblCorrFit" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
+                                            <TextBlock Text="参数历史（拟合前自动保存，可回到上一套或更早）"
+                                                       TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,10,0,4"/>
+                                            <ComboBox x:Name="CmbCorrHist"/>
+                                            <WrapPanel Margin="0,6,0,0">
+                                                <Button Content="保存当前" Style="{StaticResource NeutralBtn}" Click="BtnCorrHistSave_Click"/>
+                                                <Button Content="上一项" Style="{StaticResource NeutralBtn}" Click="BtnCorrHistUndo_Click"/>
+                                                <Button Content="恢复此项" Style="{StaticResource OkBtn}" Click="BtnCorrHistLoad_Click"/>
+                                            </WrapPanel>
                                         </StackPanel>
                                         <StackPanel x:Name="PanChart" Visibility="Collapsed">
                                             <DockPanel>

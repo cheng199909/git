@@ -1173,6 +1173,7 @@ namespace Sf6.Wpf
             switch (ans.Ok)
             {
                 case 1:
+                    PushCorrHist("拟合前");
                     TxtCoeff.Text = ans.K1.ToString("G5", CultureInfo.InvariantCulture);
                     switch (Corr.Mode)
                     {
@@ -1226,6 +1227,7 @@ namespace Sf6.Wpf
             switch (ans.Ok)
             {
                 case 1:
+                    PushCorrHist("自动τ前");
                     TxtLlTz.Text = ans.TauZ.ToString("0.###", CultureInfo.InvariantCulture);
                     TxtLlTp.Text = ans.TauP.ToString("0.###", CultureInfo.InvariantCulture);
                     ChkTempCorr.IsChecked = true;
@@ -1248,6 +1250,7 @@ namespace Sf6.Wpf
 
         private void BtnCorrLlReset_Click(object sender, RoutedEventArgs e)
         {
+            PushCorrHist("复位τ前");
             lock (Hub.State.DataLock)
             {
                 CorrLl.Reset();
@@ -1261,6 +1264,207 @@ namespace Sf6.Wpf
             Log("时间滞后滤波器已复位");
             Hub.Hub_RecOp("温补", "复位τ", CurTab());
             UiDirty = true;
+        }
+
+        private void BtnCorrHistSave_Click(object sender, RoutedEventArgs e)
+        {
+            SyncMonOpt();
+            PushCorrHist("手动保存");
+            LblCorrFit.Text = ((Hub.Cfg.CorrHist != null) && (Hub.Cfg.CorrHist.Count > 0))
+                ? ("已保存 " + Hub.Cfg.CorrHist[0].Line()) : "已保存";
+        }
+
+        private void BtnCorrHistUndo_Click(object sender, RoutedEventArgs e)
+        {
+            EnsureCorrHist();
+            switch (Hub.Cfg.CorrHist.Count > 0 ? 1 : 0)
+            {
+                case 1:
+                    ApplyCorrSnap(Hub.Cfg.CorrHist[0]);
+                    break;
+                default:
+                    Tip("还没有温度补偿历史");
+                    break;
+            }
+        }
+
+        private void BtnCorrHistLoad_Click(object sender, RoutedEventArgs e)
+        {
+            ComboBoxItem it;
+            t_CorrSnap s;
+            it = CmbCorrHist.SelectedItem as ComboBoxItem;
+            s = (it != null) ? (it.Tag as t_CorrSnap) : null;
+            switch (s == null ? 1 : 0)
+            {
+                case 1:
+                    Tip("请先在历史里选一项");
+                    break;
+                default:
+                    ApplyCorrSnap(s);
+                    break;
+            }
+        }
+
+        private void EnsureCorrHist()
+        {
+            switch (Hub.Cfg.CorrHist == null ? 1 : 0)
+            {
+                case 1:
+                    Hub.Cfg.CorrHist = new List<t_CorrSnap>();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private t_CorrSnap TakeCorrSnap(string why)
+        {
+            t_CorrSnap s;
+            s = new t_CorrSnap();
+            s.At = DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+            s.Why = why ?? "";
+            s.En = Corr.En;
+            s.Mode = Corr.Mode;
+            s.Src = Corr.Src;
+            s.RefT = Corr.RefT;
+            s.K1 = Corr.K1;
+            s.K2 = Corr.K2;
+            s.K1s = (double[])Corr.K1s.Clone();
+            s.K2s = (double[])Corr.K2s.Clone();
+            s.LlEn = Corr.LlEn;
+            s.LlTauZ = Corr.LlTauZ;
+            s.LlTauP = Corr.LlTauP;
+            return s;
+        }
+
+        private static int SameCorrSnap(t_CorrSnap a, t_CorrSnap b)
+        {
+            int d;
+            d = 1;
+            switch ((a == null) || (b == null) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    d = 0;
+                    d |= (a.En == b.En) ? 0 : 1;
+                    d |= (a.Mode == b.Mode) ? 0 : 1;
+                    d |= (a.Src == b.Src) ? 0 : 1;
+                    d |= (Math.Abs(a.RefT - b.RefT) < 1.0e-9) ? 0 : 1;
+                    d |= (Math.Abs(a.K1 - b.K1) < 1.0e-12) ? 0 : 1;
+                    d |= (Math.Abs(a.K2 - b.K2) < 1.0e-12) ? 0 : 1;
+                    d |= (a.LlEn == b.LlEn) ? 0 : 1;
+                    d |= (Math.Abs(a.LlTauZ - b.LlTauZ) < 1.0e-12) ? 0 : 1;
+                    d |= (Math.Abs(a.LlTauP - b.LlTauP) < 1.0e-12) ? 0 : 1;
+                    break;
+            }
+            return (d == 0) ? 1 : 0;
+        }
+
+        private void PushCorrHist(string why)
+        {
+            t_CorrSnap s;
+            EnsureCorrHist();
+            s = TakeCorrSnap(why);
+            switch ((Hub.Cfg.CorrHist.Count > 0) && (SameCorrSnap(Hub.Cfg.CorrHist[0], s) == 1) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    Hub.Cfg.CorrHist.Insert(0, s);
+                    switch (Hub.Cfg.CorrHist.Count > 20 ? 1 : 0)
+                    {
+                        case 1:
+                            Hub.Cfg.CorrHist.RemoveAt(Hub.Cfg.CorrHist.Count - 1);
+                            break;
+                        default:
+                            break;
+                    }
+                    FillCorrHist();
+                    break;
+            }
+        }
+
+        private void FillCorrHist()
+        {
+            int i;
+            ComboBoxItem it;
+            EnsureCorrHist();
+            CmbCorrHist.Items.Clear();
+            for (i = 0; i < Hub.Cfg.CorrHist.Count; i++)
+            {
+                it = new ComboBoxItem();
+                it.Content = Hub.Cfg.CorrHist[i].Line();
+                it.Tag = Hub.Cfg.CorrHist[i];
+                CmbCorrHist.Items.Add(it);
+            }
+            switch (CmbCorrHist.Items.Count > 0 ? 1 : 0)
+            {
+                case 1:
+                    CmbCorrHist.SelectedIndex = 0;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void ApplyCorrSnap(t_CorrSnap s)
+        {
+            int i;
+            switch (s == null ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    switch ((s.K1s != null) && (s.K1s.Length >= 3) ? 1 : 0)
+                    {
+                        case 1:
+                            for (i = 0; i < 3; i++)
+                            {
+                                Corr.K1s[i] = s.K1s[i];
+                            }
+                            break;
+                        default:
+                            break;
+                    }
+                    switch ((s.K2s != null) && (s.K2s.Length >= 3) ? 1 : 0)
+                    {
+                        case 1:
+                            for (i = 0; i < 3; i++)
+                            {
+                                Corr.K2s[i] = s.K2s[i];
+                            }
+                            break;
+                        default:
+                            break;
+                    }
+                    CmbCorrMode.SelectedIndex = ClampIdx(s.Mode, 2);
+                    CmbT0Src.SelectedIndex = ClampIdx(s.Src, 2);
+                    TxtRefT.Text = s.RefT.ToString("F2", CultureInfo.InvariantCulture);
+                    TxtCoeff.Text = s.K1.ToString("G5", CultureInfo.InvariantCulture);
+                    TxtCoeff2.Text = s.K2.ToString("G5", CultureInfo.InvariantCulture);
+                    ChkTempCorr.IsChecked = s.En;
+                    ChkCorrLl.IsChecked = s.LlEn;
+                    TxtLlTz.Text = s.LlTauZ.ToString("0.###", CultureInfo.InvariantCulture);
+                    TxtLlTp.Text = s.LlTauP.ToString("0.###", CultureInfo.InvariantCulture);
+                    Corr.En = s.En;
+                    Corr.Mode = ClampIdx(s.Mode, 2);
+                    Corr.Src = ClampIdx(s.Src, 2);
+                    Corr.RefT = s.RefT;
+                    Corr.K1 = s.K1;
+                    Corr.K2 = s.K2;
+                    Corr.LlEn = s.LlEn;
+                    Corr.LlTauZ = s.LlTauZ;
+                    Corr.LlTauP = s.LlTauP;
+                    Corr.NeedRebuild = true;
+                    Corr.DirtyUi = true;
+                    FlushT0();
+                    LblCorrFit.Text = "已恢复 " + s.Line();
+                    Log("温度补偿已恢复 " + s.Line());
+                    Hub.Hub_RecOp("温补", "恢复 " + s.Why, CurTab());
+                    UiDirty = true;
+                    break;
+            }
         }
 
         #endregion
@@ -3334,7 +3538,7 @@ namespace Sf6.Wpf
             switch (p)
             {
                 case 0:
-                    s = "温补设置";
+                    s = "温度补偿";
                     break;
                 case 1:
                     s = "图表设置";
@@ -3994,6 +4198,7 @@ namespace Sf6.Wpf
             CorrLl.TauZSec = Corr.LlTauZ;
             CorrLl.TauPSec = Corr.LlTauP;
             TxtRefT.IsReadOnly = (Hub.Cfg.CorrSrc != TempCorr.SrcHand);
+            FillCorrHist();
             LoadChartUi(Hub.Cfg);
             Hub.Filter.Flt_Init(TakeFltPar());
         }

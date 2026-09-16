@@ -27,6 +27,37 @@ namespace ModbusASCIIClient.Services
         public double LlTauP = 2.0;
     }
 
+    /* 温度补偿参数快照，供历史回退。 */
+    public sealed class t_CorrSnap
+    {
+        public string At = "";
+        public string Why = "";
+        public bool En;
+        public int Mode;
+        public int Src;
+        public double RefT = 25.0;
+        public double K1 = -0.3;
+        public double K2;
+        public double[] K1s;
+        public double[] K2s;
+        public bool LlEn;
+        public double LlTauZ = 5.0;
+        public double LlTauP = 2.0;
+
+        public string Line()
+        {
+            string m;
+            m = (Mode == TempCorr.ModeQuad) ? "二阶" : ((Mode == TempCorr.ModeRat) ? "比例" : "一阶");
+            return At + "  " + Why + "  " + m
+                + "  T0=" + RefT.ToString("F2", CultureInfo.InvariantCulture)
+                + "  k1=" + K1.ToString("G4", CultureInfo.InvariantCulture)
+                + (LlEn
+                    ? ("  τ" + LlTauZ.ToString("0.#", CultureInfo.InvariantCulture)
+                        + "/" + LlTauP.ToString("0.#", CultureInfo.InvariantCulture))
+                    : "  τ关");
+        }
+    }
+
     public sealed class t_FitAns
     {
         public int Ok;

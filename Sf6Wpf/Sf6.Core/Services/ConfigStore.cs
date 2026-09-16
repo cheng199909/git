@@ -379,6 +379,7 @@ namespace ModbusASCIIClient.Services
         public bool CorrLlOn;
         public double CorrLlTauZ = 5.0;
         public double CorrLlTauP = 2.0;
+        public List<t_CorrSnap> CorrHist = new List<t_CorrSnap>();
         public int ChartCap = 400;
         public bool ShowTemp;
         public bool ShowFa;
