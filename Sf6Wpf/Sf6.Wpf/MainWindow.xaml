@@ -288,7 +288,7 @@
                                                 <Label Grid.Row="5" Content="告警阈"/>
                                                 <TextBox x:Name="TxtAbn" Grid.Row="5" Grid.Column="1" Text="50"/>
                                             </Grid>
-                                            <TextBlock Text="时间滞后：对 PTC 温度做超前/滞后后再套 k。τz&gt;τp 为超前。先慢段拟合 k，再自动τ。"
+                                            <TextBlock Text="时间滞后：对 PTC 温度做超前/滞后后再套 k。τz&gt;τp 为超前，高频增益=τz/τp，过大会放大温度噪声。先慢段拟合 k，再自动τ（已权衡峰平与噪声）。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,8,0,4"/>
                                             <CheckBox x:Name="ChkCorrLl" Content="时间滞后" VerticalAlignment="Center"/>
                                             <DockPanel Margin="0,4,0,0">
