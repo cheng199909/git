@@ -510,6 +510,25 @@
                                                 <Button Content="抓零点比值" Style="{StaticResource OkBtn}" Click="BtnFaZero_Click"/>
                                                 <Button Content="用标气算Gain" Style="{StaticResource NeutralBtn}" Click="BtnFaGain_Click"/>
                                             </WrapPanel>
+                                            <TextBlock Text="通道温补：按温度拟合参考/测量，再算补偿后的 R*/FA*/C*。可选一阶或二阶。"
+                                                       TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,4"/>
+                                            <CheckBox x:Name="ChkChCorr" Content="启用通道温补" Margin="4,0,4,4"/>
+                                            <CheckBox x:Name="ChkChToFa" Content="应用到 FA/C 显示" Margin="4,0,4,4"/>
+                                            <DockPanel>
+                                                <Label Content="阶次" Width="96"/>
+                                                <ComboBox x:Name="CmbChMode">
+                                                    <ComboBoxItem Content="一阶" IsSelected="True"/>
+                                                    <ComboBoxItem Content="二阶"/>
+                                                </ComboBox>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="T0 ℃" Width="96"/>
+                                                <TextBox x:Name="TxtChT0"/>
+                                            </DockPanel>
+                                            <WrapPanel Margin="0,4,0,4">
+                                                <Button Content="自动拟合" Style="{StaticResource OkBtn}" Click="BtnChFit_Click"/>
+                                            </WrapPanel>
+                                            <TextBlock x:Name="LblChFit" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
                                             <DockPanel>
                                                 <Label Content="从站 00C0" Width="96"/>
                                                 <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
@@ -648,6 +667,20 @@
                                   Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
                         <CheckBox x:Name="ChkRecA4" Content="A4" VerticalAlignment="Center" Margin="0,0,8,0"
                                   Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
+                        <CheckBox x:Name="ChkRecPa0Hat" Content="参考拟合" VerticalAlignment="Center" Margin="0,0,8,0"
+                                  Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
+                        <CheckBox x:Name="ChkRecPa1Hat" Content="测量拟合" VerticalAlignment="Center" Margin="0,0,8,0"
+                                  Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
+                        <CheckBox x:Name="ChkRecPa0Star" Content="参考补偿" VerticalAlignment="Center" Margin="0,0,8,0"
+                                  Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
+                        <CheckBox x:Name="ChkRecPa1Star" Content="测量补偿" VerticalAlignment="Center" Margin="0,0,8,0"
+                                  Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
+                        <CheckBox x:Name="ChkRecRatioStar" Content="R补偿" VerticalAlignment="Center" Margin="0,0,8,0"
+                                  Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
+                        <CheckBox x:Name="ChkRecFaStar" Content="FA补偿" VerticalAlignment="Center" Margin="0,0,8,0"
+                                  Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
+                        <CheckBox x:Name="ChkRecCStar" Content="C补偿" VerticalAlignment="Center" Margin="0,0,8,0"
+                                  Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
                     </WrapPanel>
                     <DataGrid x:Name="GridRec" AutoGenerateColumns="False">
                         <DataGrid.Columns>
@@ -668,6 +701,13 @@
                             <DataGridTextColumn x:Name="ColRecA2" Header="A2" Binding="{Binding A2}" Width="90"/>
                             <DataGridTextColumn x:Name="ColRecA3" Header="A3" Binding="{Binding A3}" Width="90"/>
                             <DataGridTextColumn x:Name="ColRecA4" Header="A4" Binding="{Binding A4}" Width="90"/>
+                            <DataGridTextColumn x:Name="ColRecPa0Hat" Header="参考拟合" Binding="{Binding Pa0Hat}" Width="90"/>
+                            <DataGridTextColumn x:Name="ColRecPa1Hat" Header="测量拟合" Binding="{Binding Pa1Hat}" Width="90"/>
+                            <DataGridTextColumn x:Name="ColRecPa0Star" Header="参考补偿" Binding="{Binding Pa0Star}" Width="90"/>
+                            <DataGridTextColumn x:Name="ColRecPa1Star" Header="测量补偿" Binding="{Binding Pa1Star}" Width="90"/>
+                            <DataGridTextColumn x:Name="ColRecRatioStar" Header="R补偿" Binding="{Binding RatioStar}" Width="90"/>
+                            <DataGridTextColumn x:Name="ColRecFaStar" Header="FA补偿" Binding="{Binding FaStar}" Width="90"/>
+                            <DataGridTextColumn x:Name="ColRecCStar" Header="C补偿" Binding="{Binding CStar}" Width="90"/>
                         </DataGrid.Columns>
                     </DataGrid>
                 </DockPanel>

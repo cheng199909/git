@@ -37,6 +37,13 @@ namespace Sf6.Wpf
         public string A2 { get; set; }
         public string A3 { get; set; }
         public string A4 { get; set; }
+        public string Pa0Hat { get; set; }
+        public string Pa1Hat { get; set; }
+        public string Pa0Star { get; set; }
+        public string Pa1Star { get; set; }
+        public string RatioStar { get; set; }
+        public string FaStar { get; set; }
+        public string CStar { get; set; }
     }
 
     public sealed class t_AiBox
@@ -1494,6 +1501,7 @@ namespace Sf6.Wpf
             }
             SyncMonOpt();
             SyncFaParm();
+            SyncChParm();
             m = Hub.State.Monitor;
             switch (Corr.NeedRebuild ? 1 : 0)
             {
@@ -1502,6 +1510,17 @@ namespace Sf6.Wpf
                     Corr.NeedRebuild = false;
                     UiDirty = true;
                     PaintCorrBox(m.PendingConc, m.PendingTemp);
+                    break;
+                default:
+                    break;
+            }
+            switch (m.ChNeedRebuild ? 1 : 0)
+            {
+                case 1:
+                    RebuildCh();
+                    m.ChNeedRebuild = false;
+                    UiDirty = true;
+                    PaintFaBox(m);
                     break;
                 default:
                     break;
@@ -1649,13 +1668,26 @@ namespace Sf6.Wpf
 
         private void PaintFaBox(t_MonitorBuf m)
         {
+            double fa;
+            double c;
             switch (m == null ? 1 : 0)
             {
                 case 1:
                     break;
                 default:
-                    TxtFa.Text = double.IsNaN(m.PendingFa) ? "—" : m.PendingFa.ToString("F6", CultureInfo.InvariantCulture);
-                    TxtFaC.Text = double.IsNaN(m.PendingFaC) ? "—" : m.PendingFaC.ToString("F2", CultureInfo.InvariantCulture);
+                    fa = m.PendingFa;
+                    c = m.PendingFaC;
+                    switch ((m.ChEn && m.ChToFa) ? 1 : 0)
+                    {
+                        case 1:
+                            fa = m.PendingFaStar;
+                            c = m.PendingCStar;
+                            break;
+                        default:
+                            break;
+                    }
+                    TxtFa.Text = double.IsNaN(fa) ? "—" : fa.ToString("F6", CultureInfo.InvariantCulture);
+                    TxtFaC.Text = double.IsNaN(c) ? "—" : c.ToString("F2", CultureInfo.InvariantCulture);
                     switch (double.IsNaN(m.PendingPa0) ? 1 : 0)
                     {
                         case 0:
@@ -1676,6 +1708,7 @@ namespace Sf6.Wpf
             TxtFaCalGas.Text = ((cfg.FaCalGas > 0) ? cfg.FaCalGas : 50).ToString("G7", CultureInfo.InvariantCulture);
             Hub.State.Monitor.FaRZero = cfg.FaRZero;
             Hub.State.Monitor.FaGain = cfg.FaGain;
+            FillChTxt(cfg);
         }
 
         private void SyncFaParm()
@@ -1695,6 +1728,85 @@ namespace Sf6.Wpf
                         m.FaGain = g;
                     }
                     RebuildFa();
+                    UiDirty = true;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void FillChTxt(t_AppConfig cfg)
+        {
+            t_MonitorBuf m;
+            m = Hub.State.Monitor;
+            ChkChCorr.IsChecked = cfg.ChEn;
+            ChkChToFa.IsChecked = cfg.ChToFa;
+            CmbChMode.SelectedIndex = ClampIdx(cfg.ChMode, 1);
+            TxtChT0.Text = ((cfg.ChT0 > 0) ? cfg.ChT0 : 25.0).ToString("F2", CultureInfo.InvariantCulture);
+            lock (Hub.State.DataLock)
+            {
+                m.ChEn = cfg.ChEn;
+                m.ChToFa = cfg.ChToFa;
+                m.ChMode = ClampIdx(cfg.ChMode, 1);
+                m.ChT0 = (cfg.ChT0 > 0) ? cfg.ChT0 : 25.0;
+                m.Pa0Y0 = cfg.ChY0;
+                m.Pa0K1 = cfg.ChYk1;
+                m.Pa0K2 = cfg.ChYk2;
+                m.Pa1X0 = cfg.ChX0;
+                m.Pa1K1 = cfg.ChXk1;
+                m.Pa1K2 = cfg.ChXk2;
+            }
+            LblChFit.Text = ChFitLine(m);
+        }
+
+        private static string ChFitLine(t_MonitorBuf m)
+        {
+            string s;
+            s = "";
+            switch (m == null ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    s = ((m.ChMode == TempCorr.ModeQuad) ? "二阶" : "一阶")
+                        + "  T0=" + m.ChT0.ToString("F2", CultureInfo.InvariantCulture)
+                        + "  参考Y0=" + m.Pa0Y0.ToString("F1", CultureInfo.InvariantCulture)
+                        + " k1=" + m.Pa0K1.ToString("G4", CultureInfo.InvariantCulture)
+                        + " k2=" + m.Pa0K2.ToString("G4", CultureInfo.InvariantCulture)
+                        + "  测量X0=" + m.Pa1X0.ToString("F1", CultureInfo.InvariantCulture)
+                        + " k1=" + m.Pa1K1.ToString("G4", CultureInfo.InvariantCulture)
+                        + " k2=" + m.Pa1K2.ToString("G4", CultureInfo.InvariantCulture);
+                    break;
+            }
+            return s;
+        }
+
+        private void SyncChParm()
+        {
+            t_MonitorBuf m;
+            bool en;
+            bool toFa;
+            int mode;
+            double t0;
+            int chg;
+            m = Hub.State.Monitor;
+            en = ChkChCorr.IsChecked == true;
+            toFa = ChkChToFa.IsChecked == true;
+            mode = ClampIdx(CmbChMode.SelectedIndex, 1);
+            t0 = ParseDouble(TxtChT0.Text, m.ChT0);
+            chg = ((en != m.ChEn) || (toFa != m.ChToFa) || (mode != m.ChMode)
+                || (Math.Abs(m.ChT0 - t0) > 1.0e-12)) ? 1 : 0;
+            switch (chg)
+            {
+                case 1:
+                    lock (Hub.State.DataLock)
+                    {
+                        m.ChEn = en;
+                        m.ChToFa = toFa;
+                        m.ChMode = mode;
+                        m.ChT0 = t0;
+                        m.ChNeedRebuild = true;
+                    }
                     UiDirty = true;
                     break;
                 default:
@@ -1753,6 +1865,75 @@ namespace Sf6.Wpf
                         break;
                 }
             }
+            RebuildCh();
+        }
+
+        private void RebuildCh()
+        {
+            t_MonitorBuf m;
+            int i;
+            int n;
+            double yHat;
+            double yStar;
+            double xHat;
+            double xStar;
+            double ratio;
+            double fa;
+            double c;
+            double t;
+            lock (Hub.State.DataLock)
+            {
+                m = Hub.State.Monitor;
+                n = m.Pa0.Count;
+                n = (m.Pa1.Count < n) ? m.Pa1.Count : n;
+                n = (m.Temperature.Count < n) ? m.Temperature.Count : n;
+                n = (m.Pa0Hat.Count < n) ? m.Pa0Hat.Count : n;
+                n = (m.Pa1Hat.Count < n) ? m.Pa1Hat.Count : n;
+                n = (m.Pa0Star.Count < n) ? m.Pa0Star.Count : n;
+                n = (m.Pa1Star.Count < n) ? m.Pa1Star.Count : n;
+                n = (m.RatioStar.Count < n) ? m.RatioStar.Count : n;
+                n = (m.FaStar.Count < n) ? m.FaStar.Count : n;
+                n = (m.CStar.Count < n) ? m.CStar.Count : n;
+                for (i = 0; i < n; i++)
+                {
+                    t = m.Temperature[i];
+                    switch ((double.IsNaN(m.Pa0[i]) || double.IsNaN(m.Pa1[i]) || double.IsNaN(t)) ? 1 : 0)
+                    {
+                        case 1:
+                            m.Pa0Hat[i] = double.NaN;
+                            m.Pa1Hat[i] = double.NaN;
+                            m.Pa0Star[i] = double.NaN;
+                            m.Pa1Star[i] = double.NaN;
+                            m.RatioStar[i] = double.NaN;
+                            m.FaStar[i] = double.NaN;
+                            m.CStar[i] = double.NaN;
+                            break;
+                        default:
+                            TempCorr.AmpEval(m.ChMode, m.Pa0[i], t, m.ChT0,
+                                m.Pa0Y0, m.Pa0K1, m.Pa0K2, out yHat, out yStar);
+                            TempCorr.AmpEval(m.ChMode, m.Pa1[i], t, m.ChT0,
+                                m.Pa1X0, m.Pa1K1, m.Pa1K2, out xHat, out xStar);
+                            MonitorService.FaEvalD(xStar, yStar, m.FaRZero, m.FaGain, out ratio, out fa, out c);
+                            m.Pa0Hat[i] = yHat;
+                            m.Pa1Hat[i] = xHat;
+                            m.Pa0Star[i] = yStar;
+                            m.Pa1Star[i] = xStar;
+                            m.RatioStar[i] = ratio;
+                            m.FaStar[i] = fa;
+                            m.CStar[i] = c;
+                            break;
+                    }
+                }
+                MonitorService.ChEval(m, m.PendingTemp, out yHat, out yStar, out xHat, out xStar,
+                    out ratio, out fa, out c);
+                m.PendingPa0Hat = yHat;
+                m.PendingPa1Hat = xHat;
+                m.PendingPa0Star = yStar;
+                m.PendingPa1Star = xStar;
+                m.PendingRatioStar = ratio;
+                m.PendingFaStar = fa;
+                m.PendingCStar = c;
+            }
         }
 
         private void BtnFaZero_Click(object sender, RoutedEventArgs e)
@@ -1796,6 +1977,14 @@ namespace Sf6.Wpf
             double fa;
             double gain;
             fa = Hub.State.Monitor.PendingFa;
+            switch ((Hub.State.Monitor.ChEn && Hub.State.Monitor.ChToFa) ? 1 : 0)
+            {
+                case 1:
+                    fa = Hub.State.Monitor.PendingFaStar;
+                    break;
+                default:
+                    break;
+            }
             gas = ParseDouble(TxtFaCalGas.Text, 50);
             switch ((double.IsNaN(fa) || (Math.Abs(fa) < 1.0e-9) || (gas <= 0)) ? 1 : 0)
             {
@@ -1813,6 +2002,141 @@ namespace Sf6.Wpf
                     UiDirty = true;
                     break;
             }
+        }
+
+        private void BtnChFit_Click(object sender, RoutedEventArgs e)
+        {
+            t_MonitorBuf m;
+            t_FitAns yAns;
+            t_FitAns xAns;
+            double[] y;
+            double[] x;
+            double[] ty;
+            double[] tx;
+            int ny;
+            int nx;
+            int mode;
+            double t0;
+            string msg;
+            SyncChParm();
+            m = Hub.State.Monitor;
+            mode = ClampIdx(CmbChMode.SelectedIndex, 1);
+            lock (Hub.State.DataLock)
+            {
+                ny = CopyAmpT(m.Pa0, m.Temperature, out y, out ty);
+                nx = CopyAmpT(m.Pa1, m.Temperature, out x, out tx);
+            }
+            t0 = ParseDouble(TxtChT0.Text, 0);
+            switch ((t0 <= 0) && (ny > 0) ? 1 : 0)
+            {
+                case 1:
+                    t0 = MeanOf(ty, ny);
+                    break;
+                default:
+                    t0 = (t0 <= 0) ? Corr.RefT : t0;
+                    break;
+            }
+            yAns = TempCorr.Fit(mode, t0, y, ty, ny);
+            xAns = TempCorr.Fit(mode, t0, x, tx, nx);
+            switch (((yAns.Ok == 1) || (xAns.Ok == 1)) ? 1 : 0)
+            {
+                case 0:
+                    msg = yAns.Msg + "  |  " + xAns.Msg;
+                    LblChFit.Text = msg;
+                    Tip(msg);
+                    break;
+                default:
+                    TxtChT0.Text = t0.ToString("F2", CultureInfo.InvariantCulture);
+                    lock (Hub.State.DataLock)
+                    {
+                        m.ChMode = mode;
+                        m.ChT0 = t0;
+                        switch (yAns.Ok)
+                        {
+                            case 1:
+                                m.Pa0Y0 = yAns.Y0;
+                                m.Pa0K1 = yAns.K1;
+                                m.Pa0K2 = (mode == TempCorr.ModeQuad) ? yAns.K2 : 0.0;
+                                break;
+                            default:
+                                break;
+                        }
+                        switch (xAns.Ok)
+                        {
+                            case 1:
+                                m.Pa1X0 = xAns.Y0;
+                                m.Pa1K1 = xAns.K1;
+                                m.Pa1K2 = (mode == TempCorr.ModeQuad) ? xAns.K2 : 0.0;
+                                break;
+                            default:
+                                break;
+                        }
+                        m.ChEn = true;
+                        m.ChNeedRebuild = true;
+                    }
+                    ChkChCorr.IsChecked = true;
+                    msg = "参考 " + yAns.Msg + " Y0=" + yAns.Y0.ToString("F1", CultureInfo.InvariantCulture)
+                        + "  |  测量 " + xAns.Msg + " X0=" + xAns.Y0.ToString("F1", CultureInfo.InvariantCulture);
+                    LblChFit.Text = msg;
+                    Log("通道温补拟合 " + msg);
+                    Hub.Hub_RecOp("通道温补", msg, CurTab());
+                    UiDirty = true;
+                    break;
+            }
+        }
+
+        private static int CopyAmpT(RingBuffer<double> amp, RingBuffer<double> tbuf,
+            out double[] a, out double[] t)
+        {
+            int i;
+            int n;
+            int k;
+            n = 0;
+            a = new double[0];
+            t = new double[0];
+            switch ((amp == null) || (tbuf == null) ? 1 : 0)
+            {
+                case 1:
+                    return 0;
+                default:
+                    break;
+            }
+            n = amp.Count;
+            n = (tbuf.Count < n) ? tbuf.Count : n;
+            k = 0;
+            for (i = 0; i < n; i++)
+            {
+                k += (double.IsNaN(amp[i]) || double.IsNaN(tbuf[i])) ? 0 : 1;
+            }
+            a = new double[k];
+            t = new double[k];
+            k = 0;
+            for (i = 0; i < n; i++)
+            {
+                switch ((double.IsNaN(amp[i]) || double.IsNaN(tbuf[i])) ? 1 : 0)
+                {
+                    case 1:
+                        break;
+                    default:
+                        a[k] = amp[i];
+                        t[k] = tbuf[i];
+                        k++;
+                        break;
+                }
+            }
+            return k;
+        }
+
+        private static double MeanOf(double[] v, int n)
+        {
+            int i;
+            double s;
+            s = 0.0;
+            for (i = 0; i < n; i++)
+            {
+                s += v[i];
+            }
+            return (n > 0) ? (s / n) : 0.0;
         }
 
         private bool TryTakeAmp(out short x, out short y)
@@ -1937,7 +2261,8 @@ namespace Sf6.Wpf
                     switch (ChkShowFa.IsChecked == true ? 1 : 0)
                     {
                         case 1:
-                            TrendLive.Ch_Put("fa", "FA", m.TimeStamps, m.Fa, 1);
+                            TrendLive.Ch_Put("fa", "FA", m.TimeStamps,
+                                ((m.ChEn && m.ChToFa) ? m.FaStar : m.Fa), 1);
                             break;
                         default:
                             TrendLive.Ch_Show("fa", false);
@@ -1946,7 +2271,8 @@ namespace Sf6.Wpf
                     switch (ChkShowFaC.IsChecked == true ? 1 : 0)
                     {
                         case 1:
-                            TrendLive.Ch_Put("fac", "C", m.TimeStamps, m.FaC, 0);
+                            TrendLive.Ch_Put("fac", "C", m.TimeStamps,
+                                ((m.ChEn && m.ChToFa) ? m.CStar : m.FaC), 0);
                             break;
                         default:
                             TrendLive.Ch_Show("fac", false);
@@ -2477,6 +2803,13 @@ namespace Sf6.Wpf
             r.A2 = RecCustom(1, i, n);
             r.A3 = RecCustom(2, i, n);
             r.A4 = RecCustom(3, i, n);
+            r.Pa0Hat = RecDbl(m.Pa0Hat, i, n, "0.0");
+            r.Pa1Hat = RecDbl(m.Pa1Hat, i, n, "0.0");
+            r.Pa0Star = RecDbl(m.Pa0Star, i, n, "0.0");
+            r.Pa1Star = RecDbl(m.Pa1Star, i, n, "0.0");
+            r.RatioStar = RecDbl(m.RatioStar, i, n, "G7");
+            r.FaStar = RecDbl(m.FaStar, i, n, "G7");
+            r.CStar = RecDbl(m.CStar, i, n, "0.00");
             return r;
         }
 
@@ -2554,7 +2887,9 @@ namespace Sf6.Wpf
             {
                 ChkRecConc, ChkRecTemp, ChkRecCorr, ChkRecConcRaw, ChkRecTempRaw, ChkRecFlt,
                 ChkRecPtc, ChkRecPa0, ChkRecPa1, ChkRecRatio, ChkRecFa, ChkRecFaC,
-                ChkRecA1, ChkRecA2, ChkRecA3, ChkRecA4
+                ChkRecA1, ChkRecA2, ChkRecA3, ChkRecA4,
+                ChkRecPa0Hat, ChkRecPa1Hat, ChkRecPa0Star, ChkRecPa1Star,
+                ChkRecRatioStar, ChkRecFaStar, ChkRecCStar
             };
         }
 
@@ -2564,7 +2899,9 @@ namespace Sf6.Wpf
             {
                 ColRecConc, ColRecTemp, ColRecCorr, ColRecConcRaw, ColRecTempRaw, ColRecFlt,
                 ColRecPtc, ColRecPa0, ColRecPa1, ColRecRatio, ColRecFa, ColRecFaC,
-                ColRecA1, ColRecA2, ColRecA3, ColRecA4
+                ColRecA1, ColRecA2, ColRecA3, ColRecA4,
+                ColRecPa0Hat, ColRecPa1Hat, ColRecPa0Star, ColRecPa1Star,
+                ColRecRatioStar, ColRecFaStar, ColRecCStar
             };
         }
 
@@ -2640,7 +2977,8 @@ namespace Sf6.Wpf
             {
                 true, true, true, true, true, true,
                 false, false, false, false, false, false,
-                false, false, false, false
+                false, false, false, false,
+                false, false, false, false, false, false, false
             };
         }
 
@@ -2654,7 +2992,8 @@ namespace Sf6.Wpf
             {
                 "浓度", "温度", "修正浓度", "浓度原始", "温度原始", "滤波",
                 "PTC", "参考0067", "测量0068", "R", "FA", "C",
-                "A1", "A2", "A3", "A4"
+                "A1", "A2", "A3", "A4",
+                "参考拟合", "测量拟合", "参考补偿", "测量补偿", "R补偿", "FA补偿", "C补偿"
             };
             chks = RecBoxes();
             sb = new StringBuilder();
@@ -4075,6 +4414,16 @@ namespace Sf6.Wpf
             cfg.FaRZero = ParseDouble(TxtRZero.Text, 0);
             cfg.FaGain = ParseDouble(TxtFaGain.Text, 0);
             cfg.FaCalGas = ParseDouble(TxtFaCalGas.Text, 50);
+            cfg.ChEn = ChkChCorr.IsChecked == true;
+            cfg.ChToFa = ChkChToFa.IsChecked == true;
+            cfg.ChMode = ClampIdx(CmbChMode.SelectedIndex, 1);
+            cfg.ChT0 = ParseDouble(TxtChT0.Text, Hub.State.Monitor.ChT0);
+            cfg.ChY0 = Hub.State.Monitor.Pa0Y0;
+            cfg.ChYk1 = Hub.State.Monitor.Pa0K1;
+            cfg.ChYk2 = Hub.State.Monitor.Pa0K2;
+            cfg.ChX0 = Hub.State.Monitor.Pa1X0;
+            cfg.ChXk1 = Hub.State.Monitor.Pa1K1;
+            cfg.ChXk2 = Hub.State.Monitor.Pa1K2;
             cfg.ChartKind = new int[cmbs.Length];
             cfg.ChartHex = new string[btns.Length];
             for (i = 0; i < cmbs.Length; i++)
@@ -4247,7 +4596,12 @@ namespace Sf6.Wpf
                         + " 上位机滤波=" + HostFltName()
                         + " 0065=" + ((Hub.State.Probe.FiltMode == 1) ? "滤波" : "原始")
                         + " FLAGS=0x" + Hub.State.Probe.Flag.ToString("X4")
-                        + " " + Hub.State.Probe.Text);
+                        + " " + Hub.State.Probe.Text
+                        + " 通道温补=" + (m.ChEn ? (((m.ChMode == TempCorr.ModeQuad) ? "二阶" : "一阶")
+                            + " T0=" + m.ChT0.ToString("F2", CultureInfo.InvariantCulture)
+                            + " Y0=" + m.Pa0Y0.ToString("F1", CultureInfo.InvariantCulture)
+                            + " X0=" + m.Pa1X0.ToString("F1", CultureInfo.InvariantCulture))
+                            : "关"));
                     sb.AppendLine("时间" + RecCsvHead());
                     n = m.TimeStamps.Count;
                     for (i = 0; i < n; i++)
@@ -4271,6 +4625,13 @@ namespace Sf6.Wpf
                         CsvOpt(sb, RecOn(ChkRecA2), RecCustom(1, i, n));
                         CsvOpt(sb, RecOn(ChkRecA3), RecCustom(2, i, n));
                         CsvOpt(sb, RecOn(ChkRecA4), RecCustom(3, i, n));
+                        CsvOpt(sb, RecOn(ChkRecPa0Hat), RecDbl(m.Pa0Hat, i, n, "0.0"));
+                        CsvOpt(sb, RecOn(ChkRecPa1Hat), RecDbl(m.Pa1Hat, i, n, "0.0"));
+                        CsvOpt(sb, RecOn(ChkRecPa0Star), RecDbl(m.Pa0Star, i, n, "0.0"));
+                        CsvOpt(sb, RecOn(ChkRecPa1Star), RecDbl(m.Pa1Star, i, n, "0.0"));
+                        CsvOpt(sb, RecOn(ChkRecRatioStar), RecDbl(m.RatioStar, i, n, "G7"));
+                        CsvOpt(sb, RecOn(ChkRecFaStar), RecDbl(m.FaStar, i, n, "G7"));
+                        CsvOpt(sb, RecOn(ChkRecCStar), RecDbl(m.CStar, i, n, "0.00"));
                         sb.AppendLine();
                     }
                     File.WriteAllText(dlg.FileName, sb.ToString(), Encoding.UTF8);

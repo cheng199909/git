@@ -19,6 +19,13 @@ namespace ModbusASCIIClient.Models
         public RingBuffer<double> Ratio;
         public RingBuffer<double> Fa;
         public RingBuffer<double> FaC;
+        public RingBuffer<double> Pa0Hat;
+        public RingBuffer<double> Pa1Hat;
+        public RingBuffer<double> Pa0Star;
+        public RingBuffer<double> Pa1Star;
+        public RingBuffer<double> RatioStar;
+        public RingBuffer<double> FaStar;
+        public RingBuffer<double> CStar;
         public RingBuffer<DateTime> TimeStamps;
         public double LastTemperature = 25.0;
         public double PendingConc = double.NaN;
@@ -34,6 +41,24 @@ namespace ModbusASCIIClient.Models
         public double PendingFaC = double.NaN;
         public double FaRZero;
         public double FaGain;
+        public bool ChEn;
+        public bool ChToFa;
+        public bool ChNeedRebuild;
+        public int ChMode;
+        public double ChT0 = 25.0;
+        public double Pa0Y0;
+        public double Pa0K1;
+        public double Pa0K2;
+        public double Pa1X0;
+        public double Pa1K1;
+        public double Pa1K2;
+        public double PendingPa0Hat = double.NaN;
+        public double PendingPa1Hat = double.NaN;
+        public double PendingPa0Star = double.NaN;
+        public double PendingPa1Star = double.NaN;
+        public double PendingRatioStar = double.NaN;
+        public double PendingFaStar = double.NaN;
+        public double PendingCStar = double.NaN;
         public double PendingTecTemp = double.NaN;
         public bool HasPendingTec;
         public volatile bool HasPendingSample;
@@ -55,6 +80,13 @@ namespace ModbusASCIIClient.Models
             Ratio = new RingBuffer<double>(maxPoints);
             Fa = new RingBuffer<double>(maxPoints);
             FaC = new RingBuffer<double>(maxPoints);
+            Pa0Hat = new RingBuffer<double>(maxPoints);
+            Pa1Hat = new RingBuffer<double>(maxPoints);
+            Pa0Star = new RingBuffer<double>(maxPoints);
+            Pa1Star = new RingBuffer<double>(maxPoints);
+            RatioStar = new RingBuffer<double>(maxPoints);
+            FaStar = new RingBuffer<double>(maxPoints);
+            CStar = new RingBuffer<double>(maxPoints);
             TimeStamps = new RingBuffer<DateTime>(maxPoints);
             ChartSyncedCount = 0;
             HasPendingSample = false;
@@ -74,6 +106,13 @@ namespace ModbusASCIIClient.Models
             Ratio.Clear();
             Fa.Clear();
             FaC.Clear();
+            Pa0Hat.Clear();
+            Pa1Hat.Clear();
+            Pa0Star.Clear();
+            Pa1Star.Clear();
+            RatioStar.Clear();
+            FaStar.Clear();
+            CStar.Clear();
             TimeStamps.Clear();
             ChartSyncedCount = 0;
             HasPendingSample = false;
@@ -88,6 +127,14 @@ namespace ModbusASCIIClient.Models
             PendingRatio = double.NaN;
             PendingFa = double.NaN;
             PendingFaC = double.NaN;
+            PendingPa0Hat = double.NaN;
+            PendingPa1Hat = double.NaN;
+            PendingPa0Star = double.NaN;
+            PendingPa1Star = double.NaN;
+            PendingRatioStar = double.NaN;
+            PendingFaStar = double.NaN;
+            PendingCStar = double.NaN;
+            ChNeedRebuild = false;
         }
     }
 

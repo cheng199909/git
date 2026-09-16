@@ -297,6 +297,63 @@ namespace ModbusASCIIClient.Services
             }
         }
 
+        public static void FaEvalD(double x, double y, double rZero, double gain,
+            out double ratio, out double fa, out double c)
+        {
+            ratio = double.NaN;
+            fa = double.NaN;
+            c = double.NaN;
+            switch ((double.IsNaN(x) || double.IsNaN(y) || (Math.Abs(y) < 1.0e-12)) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    ratio = x / y;
+                    switch (rZero > 1.0e-12 ? 1 : 0)
+                    {
+                        case 1:
+                            fa = 1.0 - (ratio / rZero);
+                            switch (gain > 0.0 ? 1 : 0)
+                            {
+                                case 1:
+                                    c = gain * fa;
+                                    break;
+                                default:
+                                    break;
+                            }
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        public static void ChEval(t_MonitorBuf mon, double t,
+            out double yHat, out double yStar, out double xHat, out double xStar,
+            out double ratio, out double fa, out double c)
+        {
+            yHat = double.NaN;
+            yStar = double.NaN;
+            xHat = double.NaN;
+            xStar = double.NaN;
+            ratio = double.NaN;
+            fa = double.NaN;
+            c = double.NaN;
+            switch ((mon == null) || double.IsNaN(mon.PendingPa0) || double.IsNaN(mon.PendingPa1) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    TempCorr.AmpEval(mon.ChMode, mon.PendingPa0, t, mon.ChT0,
+                        mon.Pa0Y0, mon.Pa0K1, mon.Pa0K2, out yHat, out yStar);
+                    TempCorr.AmpEval(mon.ChMode, mon.PendingPa1, t, mon.ChT0,
+                        mon.Pa1X0, mon.Pa1K1, mon.Pa1K2, out xHat, out xStar);
+                    FaEvalD(xStar, yStar, mon.FaRZero, mon.FaGain, out ratio, out fa, out c);
+                    break;
+            }
+        }
+
         private void PullFlag(ModbusASCIIProtocol proto)
         {
             DateTime now;
@@ -367,6 +424,7 @@ namespace ModbusASCIIClient.Services
                 mon.PendingRatio = ratio;
                 mon.PendingFa = fa;
                 mon.PendingFaC = fac;
+                PushCh(mon, temperature);
                 switch (ptcRaw.HasValue ? 1 : 0)
                 {
                     case 1:
@@ -412,6 +470,32 @@ namespace ModbusASCIIClient.Services
                 default:
                     break;
             }
+        }
+
+        private static void PushCh(t_MonitorBuf mon, double t)
+        {
+            double yHat;
+            double yStar;
+            double xHat;
+            double xStar;
+            double ratio;
+            double fa;
+            double c;
+            ChEval(mon, t, out yHat, out yStar, out xHat, out xStar, out ratio, out fa, out c);
+            mon.PendingPa0Hat = yHat;
+            mon.PendingPa1Hat = xHat;
+            mon.PendingPa0Star = yStar;
+            mon.PendingPa1Star = xStar;
+            mon.PendingRatioStar = ratio;
+            mon.PendingFaStar = fa;
+            mon.PendingCStar = c;
+            mon.Pa0Hat.Add(yHat);
+            mon.Pa1Hat.Add(xHat);
+            mon.Pa0Star.Add(yStar);
+            mon.Pa1Star.Add(xStar);
+            mon.RatioStar.Add(ratio);
+            mon.FaStar.Add(fa);
+            mon.CStar.Add(c);
         }
 
         private void ReadCustomChannels(ModbusASCIIProtocol proto)

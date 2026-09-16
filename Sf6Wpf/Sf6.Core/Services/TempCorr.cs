@@ -64,6 +64,7 @@ namespace ModbusASCIIClient.Services
         public double K1;
         public double K2;
         public double K3;
+        public double Y0;
         public double Rmse;
         public double Span;
         public int N;
@@ -124,6 +125,30 @@ namespace ModbusASCIIClient.Services
                     break;
             }
             return r;
+        }
+
+        /* 通道对温度：Ŷ=Y0−k1ΔT−k2ΔT²；Y*=Apply=Y−(Ŷ−Y0)。无模型时拟合值为 NaN。 */
+        public static void AmpEval(int mode, double amp, double t, double t0,
+            double y0, double k1, double k2, out double hat, out double star)
+        {
+            int m;
+            double k2u;
+            double d;
+            int has;
+            m = (mode == ModeQuad) ? ModeQuad : ModeLin;
+            k2u = (m == ModeQuad) ? k2 : 0.0;
+            d = t - t0;
+            star = Apply(m, amp, t, t0, k1, k2u);
+            has = ((Math.Abs(y0) > 1.0e-6) || (Math.Abs(k1) > 1.0e-18) || (Math.Abs(k2u) > 1.0e-18)) ? 1 : 0;
+            hat = double.NaN;
+            switch (has)
+            {
+                case 1:
+                    hat = y0 - (k1 * d) - (k2u * d * d);
+                    break;
+                default:
+                    break;
+            }
         }
 
         public static string SrcName(int src)
@@ -529,6 +554,7 @@ namespace ModbusASCIIClient.Services
                     break;
                 default:
                     ShiftToT0(b, tm, t0, out a0, out a1);
+                    a.Y0 = a0;
                     a.K1 = -a1;
                     a.K2 = 0.0;
                     a.Rmse = RmseLin(t0, c, t, n, a0, a1);
@@ -564,6 +590,7 @@ namespace ModbusASCIIClient.Services
                 default:
                     ShiftToT0(b, tm, t0, out a0, out a1);
                     a2 = b[2];
+                    a.Y0 = a0;
                     a.K1 = -a1;
                     a.K2 = -a2;
                     a.Rmse = RmseQuad(t0, c, t, n, a0, a1, a2);
@@ -603,6 +630,7 @@ namespace ModbusASCIIClient.Services
                             a.Msg = "比例拟合失败（换算到 T0 后基准过小）";
                             break;
                         default:
+                            a.Y0 = a0;
                             a.K1 = a1 / a0;
                             a.K2 = a2 / a0;
                             a.Rmse = RmseRat(t0, c, t, n, a.K1, a.K2, a0);
