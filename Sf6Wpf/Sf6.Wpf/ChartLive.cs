@@ -393,6 +393,8 @@ namespace Sf6.Wpf
             PutSkin("fac", 1, "#F9A825");
             PutSkin("pa0d", 1, "#2E7D32");
             PutSkin("pa1d", 1, "#C62828");
+            PutSkin("pa0s", 1, "#81C784");
+            PutSkin("pa1s", 1, "#EF9A9A");
         }
 
         private void PutSkin(string id, int kind, string hex)

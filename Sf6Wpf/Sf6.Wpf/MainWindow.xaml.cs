@@ -2319,64 +2319,52 @@ namespace Sf6.Wpf
 
         private void PutAmpDelta(t_MonitorBuf m)
         {
-            DateTime[] ts;
-            double[] d0;
-            double[] d1;
-            int n;
-            int cap;
-            bool on0;
-            bool on1;
-            on0 = ChartOn(ChkShowPa0d);
-            on1 = ChartOn(ChkShowPa1d);
             switch ((TrendLive == null) || (m == null) ? 1 : 0)
             {
                 case 1:
-                    return;
+                    break;
                 default:
+                    PutOneAmpDelta(m, "pa0d", "参考Δ", m.Pa0, ChartOn(ChkShowPa0d));
+                    PutOneAmpDelta(m, "pa1d", "测量Δ", m.Pa1, ChartOn(ChkShowPa1d));
+                    PutOneAmpDelta(m, "pa0s", "参考补偿Δ", m.Pa0Star, ChartOn(ChkShowPa0s));
+                    PutOneAmpDelta(m, "pa1s", "测量补偿Δ", m.Pa1Star, ChartOn(ChkShowPa1s));
                     break;
             }
-            switch ((on0 || on1) ? 1 : 0)
+        }
+
+        private void PutOneAmpDelta(t_MonitorBuf m, string id, string name, RingBuffer<double> ys, bool on)
+        {
+            DateTime[] ts;
+            double[] d;
+            int n;
+            int cap;
+            switch ((TrendLive == null) || !on || (ys == null) ? 1 : 0)
             {
-                case 0:
-                    TrendLive.Ch_Show("pa0d", false);
-                    TrendLive.Ch_Show("pa1d", false);
+                case 1:
+                    switch (TrendLive != null ? 1 : 0)
+                    {
+                        case 1:
+                            TrendLive.Ch_Show(id, false);
+                            break;
+                        default:
+                            break;
+                    }
                     break;
                 default:
                     cap = TrendLive.Cap;
                     n = m.TimeStamps.Count;
-                    n = (m.Pa0.Count < n) ? m.Pa0.Count : n;
-                    n = (m.Pa1.Count < n) ? m.Pa1.Count : n;
+                    n = (ys.Count < n) ? ys.Count : n;
                     n = (n > cap) ? cap : n;
                     switch (n >= 2 ? 1 : 0)
                     {
                         case 0:
-                            TrendLive.Ch_Show("pa0d", false);
-                            TrendLive.Ch_Show("pa1d", false);
+                            TrendLive.Ch_Show(id, false);
                             break;
                         default:
                             ts = new DateTime[n];
-                            d0 = new double[n];
-                            d1 = new double[n];
-                            FillAmpDelta(m.TimeStamps, m.Pa0, n, ts, d0);
-                            FillAmpDelta(m.TimeStamps, m.Pa1, n, ts, d1);
-                            switch (on0 ? 1 : 0)
-                            {
-                                case 1:
-                                    TrendLive.Ch_PutArr("pa0d", "参考Δ", ts, d0, n, 2);
-                                    break;
-                                default:
-                                    TrendLive.Ch_Show("pa0d", false);
-                                    break;
-                            }
-                            switch (on1 ? 1 : 0)
-                            {
-                                case 1:
-                                    TrendLive.Ch_PutArr("pa1d", "测量Δ", ts, d1, n, 2);
-                                    break;
-                                default:
-                                    TrendLive.Ch_Show("pa1d", false);
-                                    break;
-                            }
+                            d = new double[n];
+                            FillAmpDelta(m.TimeStamps, ys, n, ts, d);
+                            TrendLive.Ch_PutArr(id, name, ts, d, n, 2);
                             break;
                     }
                     break;
@@ -4370,7 +4358,7 @@ namespace Sf6.Wpf
             {
                 "#1E88E5", "#8E24AA", "#FB8C00", "#43A047", "#E53935", "#00ACC1", "#6D4C41",
                 "#00897B", "#5E35B1", "#C0CA33", "#D81B60", "#00838F", "#F9A825",
-                "#2E7D32", "#C62828"
+                "#2E7D32", "#C62828", "#81C784", "#EF9A9A"
             };
             btns = ColBtns();
             cmbs = StBoxes();
@@ -4399,6 +4387,8 @@ namespace Sf6.Wpf
             ChkShowFaC.IsChecked = false;
             ChkShowPa0d.IsChecked = true;
             ChkShowPa1d.IsChecked = true;
+            ChkShowPa0s.IsChecked = false;
+            ChkShowPa1s.IsChecked = false;
             PushSkins();
             if (TrendLive != null) { TrendLive.Ch_Cap(400); }
             if (FltLive != null) { FltLive.Ch_Cap(400); }
@@ -4418,7 +4408,7 @@ namespace Sf6.Wpf
                 case 1:
                     break;
                 default:
-                    ids = new string[] { "c", "k", "t", "u0", "u1", "u2", "u3", "med", "kal", "mk", "std", "fa", "fac", "pa0d", "pa1d" };
+                    ids = new string[] { "c", "k", "t", "u0", "u1", "u2", "u3", "med", "kal", "mk", "std", "fa", "fac", "pa0d", "pa1d", "pa0s", "pa1s" };
                     cmbs = StBoxes();
                     btns = ColBtns();
                     for (i = 0; i < ids.Length; i++)
@@ -4445,7 +4435,7 @@ namespace Sf6.Wpf
             {
                 CmbStC, CmbStK, CmbStT, CmbStU0, CmbStU1, CmbStU2, CmbStU3,
                 CmbStMed, CmbStKal, CmbStMk, CmbStStd, CmbStFa, CmbStFaC,
-                CmbStPa0d, CmbStPa1d
+                CmbStPa0d, CmbStPa1d, CmbStPa0s, CmbStPa1s
             };
         }
 
@@ -4455,7 +4445,7 @@ namespace Sf6.Wpf
             {
                 BtnColC, BtnColK, BtnColT, BtnColU0, BtnColU1, BtnColU2, BtnColU3,
                 BtnColMed, BtnColKal, BtnColMk, BtnColStd, BtnColFa, BtnColFaC,
-                BtnColPa0d, BtnColPa1d
+                BtnColPa0d, BtnColPa1d, BtnColPa0s, BtnColPa1s
             };
         }
 
@@ -4508,6 +4498,8 @@ namespace Sf6.Wpf
                     ChkShowFaC.IsChecked = cfg.ShowFaC;
                     ChkShowPa0d.IsChecked = (cfg.ShowPa0d != false);
                     ChkShowPa1d.IsChecked = (cfg.ShowPa1d != false);
+                    ChkShowPa0s.IsChecked = (cfg.ShowPa0s == true);
+                    ChkShowPa1s.IsChecked = (cfg.ShowPa1s == true);
                     break;
                 default:
                     ChkShowConc.IsChecked = true;
@@ -4521,6 +4513,8 @@ namespace Sf6.Wpf
                     ChkShowFaC.IsChecked = (cfg != null) && cfg.ShowFaC;
                     ChkShowPa0d.IsChecked = true;
                     ChkShowPa1d.IsChecked = true;
+                    ChkShowPa0s.IsChecked = false;
+                    ChkShowPa1s.IsChecked = false;
                     break;
             }
         }
@@ -4620,6 +4614,8 @@ namespace Sf6.Wpf
             cfg.ShowFaC = ChartOn(ChkShowFaC);
             cfg.ShowPa0d = ChartOn(ChkShowPa0d);
             cfg.ShowPa1d = ChartOn(ChkShowPa1d);
+            cfg.ShowPa0s = ChartOn(ChkShowPa0s);
+            cfg.ShowPa1s = ChartOn(ChkShowPa1s);
             cfg.FaRZero = ParseDouble(TxtRZero.Text, 0);
             cfg.FaGain = ParseDouble(TxtFaGain.Text, 0);
             cfg.FaCalGas = ParseDouble(TxtFaCalGas.Text, 50);

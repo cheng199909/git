@@ -325,7 +325,7 @@
                                                     <ComboBoxItem Content="5000"/>
                                                 </ComboBox>
                                             </DockPanel>
-                                            <TextBlock Text="勾选后上图。参考Δ/测量Δ相对本段第一个有效点，走独立纵轴 Δ count。" Margin="4,10,4,6"
+                                            <TextBlock Text="勾选后上图。参考Δ/测量Δ为原始通道变化；参考补偿Δ/测量补偿Δ为通道温补后的变化，共用 Δ count 轴。" Margin="4,10,4,6"
                                                        Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
@@ -334,6 +334,8 @@
                                                     <ColumnDefinition Width="40"/>
                                                 </Grid.ColumnDefinitions>
                                                 <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto"/>
+                                                    <RowDefinition Height="Auto"/>
                                                     <RowDefinition Height="Auto"/>
                                                     <RowDefinition Height="Auto"/>
                                                     <RowDefinition Height="Auto"/>
@@ -457,6 +459,22 @@
                                                 </ComboBox>
                                                 <Button x:Name="BtnColPa1d" Grid.Row="14" Grid.Column="2" Style="{StaticResource ColorBtn}"
                                                         Tag="pa1d" Background="#C62828" Click="BtnCol_Click"/>
+                                                <CheckBox x:Name="ChkShowPa0s" Grid.Row="15" Content="参考补偿Δ" VerticalAlignment="Center"
+                                                          Checked="ChartOpt_Changed" Unchecked="ChartOpt_Changed"
+                                                          ToolTip="通道温补后的参考幅值，相对本段第一个有效点。与参考Δ同轴，便于看补偿是否压平。"/>
+                                                <ComboBox x:Name="CmbStPa0s" Grid.Row="15" Grid.Column="1" SelectionChanged="ChartSkin_Changed">
+                                                    <ComboBoxItem Content="曲线"/><ComboBoxItem Content="折线" IsSelected="True"/><ComboBoxItem Content="散点"/>
+                                                </ComboBox>
+                                                <Button x:Name="BtnColPa0s" Grid.Row="15" Grid.Column="2" Style="{StaticResource ColorBtn}"
+                                                        Tag="pa0s" Background="#81C784" Click="BtnCol_Click"/>
+                                                <CheckBox x:Name="ChkShowPa1s" Grid.Row="16" Content="测量补偿Δ" VerticalAlignment="Center"
+                                                          Checked="ChartOpt_Changed" Unchecked="ChartOpt_Changed"
+                                                          ToolTip="通道温补后的测量幅值，相对本段第一个有效点。与测量Δ同轴。"/>
+                                                <ComboBox x:Name="CmbStPa1s" Grid.Row="16" Grid.Column="1" SelectionChanged="ChartSkin_Changed">
+                                                    <ComboBoxItem Content="曲线"/><ComboBoxItem Content="折线" IsSelected="True"/><ComboBoxItem Content="散点"/>
+                                                </ComboBox>
+                                                <Button x:Name="BtnColPa1s" Grid.Row="16" Grid.Column="2" Style="{StaticResource ColorBtn}"
+                                                        Tag="pa1s" Background="#EF9A9A" Click="BtnCol_Click"/>
                                             </Grid>
                                             <Button Content="恢复默认" Style="{StaticResource NeutralBtn}" HorizontalAlignment="Left"
                                                     Margin="0,10,0,0" Click="BtnChartDef_Click"/>
