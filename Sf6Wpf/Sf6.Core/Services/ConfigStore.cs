@@ -384,6 +384,13 @@ namespace ModbusASCIIClient.Services
         public bool ShowTemp;
         public bool ShowFa;
         public bool ShowFaC;
+        public bool ChartVisSet;
+        public bool ShowConc = true;
+        public bool ShowCorr = true;
+        public bool ShowMed = true;
+        public bool ShowKal = true;
+        public bool ShowMk = true;
+        public bool ShowStd = true;
         public double FaRZero;
         public double FaGain;
         public double FaCalGas = 50;

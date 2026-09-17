@@ -2263,55 +2263,57 @@ namespace Sf6.Wpf
             t_MonitorBuf m = Hub.State.Monitor;
             lock (Hub.State.DataLock)
             {
-                if ((TrendLive != null) && (m.TimeStamps.Count >= 2))
+                switch ((TrendLive != null) && (m.TimeStamps.Count >= 2) ? 1 : 0)
                 {
-                    TrendLive.Ch_Put("c", "浓度", m.TimeStamps, m.Concentration, 0);
-                    switch (Corr.En ? 1 : 0)
-                    {
-                        case 1:
-                            TrendLive.Ch_Put("k", "修正", m.TimeStamps, m.CorrectedConc, 0);
-                            break;
-                        default:
-                            TrendLive.Ch_Show("k", false);
-                            break;
-                    }
-                    switch (ChkShowTemp.IsChecked == true ? 1 : 0)
-                    {
-                        case 1:
-                            TrendLive.Ch_Put("t", "温度", m.TimeStamps, m.Temperature, 1);
-                            break;
-                        default:
-                            TrendLive.Ch_Show("t", false);
-                            break;
-                    }
-                    switch (ChkShowFa.IsChecked == true ? 1 : 0)
-                    {
-                        case 1:
-                            TrendLive.Ch_Put("fa", "FA", m.TimeStamps,
-                                ((m.ChEn && m.ChToFa) ? m.FaStar : m.Fa), 1);
-                            break;
-                        default:
-                            TrendLive.Ch_Show("fa", false);
-                            break;
-                    }
-                    switch (ChkShowFaC.IsChecked == true ? 1 : 0)
-                    {
-                        case 1:
-                            TrendLive.Ch_Put("fac", "C", m.TimeStamps,
-                                ((m.ChEn && m.ChToFa) ? m.CStar : m.FaC), 0);
-                            break;
-                        default:
-                            TrendLive.Ch_Show("fac", false);
-                            break;
-                    }
-                    AddCustom();
-                    AddFltOnTrend();
+                    case 1:
+                        PutTrend("c", "浓度", m.TimeStamps, m.Concentration, 0, ChartOn(ChkShowConc));
+                        PutTrend("k", "修正", m.TimeStamps, m.CorrectedConc, 0, ChartOn(ChkShowCorr));
+                        PutTrend("t", "温度", m.TimeStamps, m.Temperature, 1, ChartOn(ChkShowTemp));
+                        PutTrend("fa", "FA", m.TimeStamps,
+                            ((m.ChEn && m.ChToFa) ? m.FaStar : m.Fa), 1, ChartOn(ChkShowFa));
+                        PutTrend("fac", "C", m.TimeStamps,
+                            ((m.ChEn && m.ChToFa) ? m.CStar : m.FaC), 0, ChartOn(ChkShowFaC));
+                        AddCustom();
+                        AddFltOnTrend();
+                        break;
+                    default:
+                        break;
                 }
             }
-            if (TrendLive != null)
+            switch (TrendLive != null ? 1 : 0)
             {
-                TrendLive.Ch_Refresh();
+                case 1:
+                    TrendLive.Ch_Refresh();
+                    break;
+                default:
+                    break;
             }
+        }
+
+        private void PutTrend(string id, string name, RingBuffer<DateTime> ts, RingBuffer<double> ys,
+            int axis, bool on)
+        {
+            switch ((TrendLive != null) && on && (ts != null) && (ys != null) && (ys.Count >= 2) ? 1 : 0)
+            {
+                case 1:
+                    TrendLive.Ch_Put(id, name, ts, ys, axis);
+                    break;
+                default:
+                    switch (TrendLive != null ? 1 : 0)
+                    {
+                        case 1:
+                            TrendLive.Ch_Show(id, false);
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        private static bool ChartOn(CheckBox c)
+        {
+            return (c != null) && (c.IsChecked == true);
         }
 
         private void RefreshFlt()
@@ -2745,10 +2747,10 @@ namespace Sf6.Wpf
         {
             t_FilterBuf f;
             f = Hub.State.Filter;
-            PutFltLine(TrendLive, "med", "中值+一阶", EnMed, f.TimeStamps, f.MedianExp);
-            PutFltLine(TrendLive, "kal", "卡尔曼", EnKal, f.TimeStamps, f.Kalman);
-            PutFltLine(TrendLive, "mk", "中值+卡尔曼", EnMk, f.TimeStamps, f.MedianKalman);
-            PutFltLine(TrendLive, "std", "718标准", EnStd, f.TimeStamps, f.Std718);
+            PutFltLine(TrendLive, "med", "中值+一阶", EnMed && ChartOn(ChkShowMed), f.TimeStamps, f.MedianExp);
+            PutFltLine(TrendLive, "kal", "卡尔曼", EnKal && ChartOn(ChkShowKal), f.TimeStamps, f.Kalman);
+            PutFltLine(TrendLive, "mk", "中值+卡尔曼", EnMk && ChartOn(ChkShowMk), f.TimeStamps, f.MedianKalman);
+            PutFltLine(TrendLive, "std", "718标准", EnStd && ChartOn(ChkShowStd), f.TimeStamps, f.Std718);
         }
 
         private static void PutFltLine(ChartLive live, string id, string name, bool on,
@@ -2775,7 +2777,7 @@ namespace Sf6.Wpf
             {
                 ch = Hub.State.CustomChannels[i];
                 id = "u" + i;
-                switch ((ch != null) && (chks[i].IsChecked == true) && (ch.Data.Count >= 2) ? 1 : 0)
+                switch ((ch != null) && ChartOn(chks[i]) && (ch.Data.Count >= 2) ? 1 : 0)
                 {
                     case 1:
                         TrendLive.Ch_Put(id, "自定义" + (i + 1), ch.TimeStamps, ch.Data, 0);
@@ -4199,6 +4201,7 @@ namespace Sf6.Wpf
 
         private void ChartOpt_Changed(object sender, RoutedEventArgs e)
         {
+            SyncChartA(sender as CheckBox);
             switch (Ready ? 1 : 0)
             {
                 case 1:
@@ -4206,6 +4209,29 @@ namespace Sf6.Wpf
                     break;
                 default:
                     break;
+            }
+        }
+
+        private void SyncChartA(CheckBox src)
+        {
+            CheckBox[] chart;
+            CheckBox[] reg;
+            int i;
+            chart = new CheckBox[] { ChkShowU0, ChkShowU1, ChkShowU2, ChkShowU3 };
+            reg = new CheckBox[] { ChkC1, ChkC2, ChkC3, ChkC4 };
+            for (i = 0; i < 4; i++)
+            {
+                switch ((src == chart[i]) ? 1 : ((src == reg[i]) ? 2 : 0))
+                {
+                    case 1:
+                        reg[i].IsChecked = chart[i].IsChecked;
+                        break;
+                    case 2:
+                        chart[i].IsChecked = reg[i].IsChecked;
+                        break;
+                    default:
+                        break;
+                }
             }
         }
 
@@ -4259,7 +4285,21 @@ namespace Sf6.Wpf
                 cmbs[i].SelectedIndex = 1;
                 btns[i].Background = BrushOf(hex[i]);
             }
+            ChkShowConc.IsChecked = true;
+            ChkShowCorr.IsChecked = true;
             ChkShowTemp.IsChecked = false;
+            ChkShowU0.IsChecked = false;
+            ChkShowU1.IsChecked = false;
+            ChkShowU2.IsChecked = false;
+            ChkShowU3.IsChecked = false;
+            ChkC1.IsChecked = false;
+            ChkC2.IsChecked = false;
+            ChkC3.IsChecked = false;
+            ChkC4.IsChecked = false;
+            ChkShowMed.IsChecked = true;
+            ChkShowKal.IsChecked = true;
+            ChkShowMk.IsChecked = true;
+            ChkShowStd.IsChecked = true;
             ChkShowFa.IsChecked = false;
             ChkShowFaC.IsChecked = false;
             PushSkins();
@@ -4353,6 +4393,35 @@ namespace Sf6.Wpf
             return b;
         }
 
+        private void FillChartVis(t_AppConfig cfg)
+        {
+            switch ((cfg != null) && cfg.ChartVisSet ? 1 : 0)
+            {
+                case 1:
+                    ChkShowConc.IsChecked = cfg.ShowConc;
+                    ChkShowCorr.IsChecked = cfg.ShowCorr;
+                    ChkShowTemp.IsChecked = cfg.ShowTemp;
+                    ChkShowMed.IsChecked = cfg.ShowMed;
+                    ChkShowKal.IsChecked = cfg.ShowKal;
+                    ChkShowMk.IsChecked = cfg.ShowMk;
+                    ChkShowStd.IsChecked = cfg.ShowStd;
+                    ChkShowFa.IsChecked = cfg.ShowFa;
+                    ChkShowFaC.IsChecked = cfg.ShowFaC;
+                    break;
+                default:
+                    ChkShowConc.IsChecked = true;
+                    ChkShowCorr.IsChecked = true;
+                    ChkShowTemp.IsChecked = (cfg != null) && cfg.ShowTemp;
+                    ChkShowMed.IsChecked = true;
+                    ChkShowKal.IsChecked = true;
+                    ChkShowMk.IsChecked = true;
+                    ChkShowStd.IsChecked = true;
+                    ChkShowFa.IsChecked = (cfg != null) && cfg.ShowFa;
+                    ChkShowFaC.IsChecked = (cfg != null) && cfg.ShowFaC;
+                    break;
+            }
+        }
+
         private void LoadChartUi(t_AppConfig cfg)
         {
             int i;
@@ -4365,9 +4434,7 @@ namespace Sf6.Wpf
             cap = (cap < 400) ? 400 : cap;
             cap = (cap > 5000) ? 5000 : cap;
             CmbChartN.SelectedIndex = CapIdx(cap);
-            ChkShowTemp.IsChecked = cfg.ShowTemp;
-            ChkShowFa.IsChecked = cfg.ShowFa;
-            ChkShowFaC.IsChecked = cfg.ShowFaC;
+            FillChartVis(cfg);
             FillFaTxt(cfg);
             cmbs = StBoxes();
             btns = ColBtns();
@@ -4396,6 +4463,10 @@ namespace Sf6.Wpf
                 default:
                     break;
             }
+            ChkShowU0.IsChecked = ChkC1.IsChecked == true;
+            ChkShowU1.IsChecked = ChkC2.IsChecked == true;
+            ChkShowU2.IsChecked = ChkC3.IsChecked == true;
+            ChkShowU3.IsChecked = ChkC4.IsChecked == true;
             LoadFltUi(cfg);
             PushSkins();
             switch (TrendLive == null ? 1 : 0)
@@ -4434,9 +4505,16 @@ namespace Sf6.Wpf
             btns = ColBtns();
             it = CmbChartN.SelectedItem as ComboBoxItem;
             cfg.ChartCap = ParseInt((it != null) ? (it.Content as string) : "400", 400);
-            cfg.ShowTemp = ChkShowTemp.IsChecked == true;
-            cfg.ShowFa = ChkShowFa.IsChecked == true;
-            cfg.ShowFaC = ChkShowFaC.IsChecked == true;
+            cfg.ChartVisSet = true;
+            cfg.ShowConc = ChartOn(ChkShowConc);
+            cfg.ShowCorr = ChartOn(ChkShowCorr);
+            cfg.ShowTemp = ChartOn(ChkShowTemp);
+            cfg.ShowMed = ChartOn(ChkShowMed);
+            cfg.ShowKal = ChartOn(ChkShowKal);
+            cfg.ShowMk = ChartOn(ChkShowMk);
+            cfg.ShowStd = ChartOn(ChkShowStd);
+            cfg.ShowFa = ChartOn(ChkShowFa);
+            cfg.ShowFaC = ChartOn(ChkShowFaC);
             cfg.FaRZero = ParseDouble(TxtRZero.Text, 0);
             cfg.FaGain = ParseDouble(TxtFaGain.Text, 0);
             cfg.FaCalGas = ParseDouble(TxtFaCalGas.Text, 50);
@@ -4578,6 +4656,7 @@ namespace Sf6.Wpf
         {
             Hub.State.Monitor.Clear();
             Hub.State.Filter.Clear();
+            ClearCustom();
             CorrLl.Reset();
             if (TrendLive != null) { TrendLive.Ch_Reset(); }
             if (FltLive != null) { FltLive.Ch_Reset(); }
@@ -4595,6 +4674,30 @@ namespace Sf6.Wpf
                     break;
             }
             UiDirty = true;
+        }
+
+        private void ClearCustom()
+        {
+            TextBox[] val;
+            CustomRegChannel ch;
+            int i;
+            val = new TextBox[] { TxtB1, TxtB2, TxtB3, TxtB4 };
+            for (i = 0; i < 4; i++)
+            {
+                ch = Hub.State.CustomChannels[i];
+                switch (ch == null ? 1 : 0)
+                {
+                    case 1:
+                        break;
+                    default:
+                        lock (ch)
+                        {
+                            ch.Clear();
+                        }
+                        break;
+                }
+                val[i].Text = "";
+            }
         }
 
         private void BtnClearLog_Click(object sender, RoutedEventArgs e) { TxtLog.Clear(); }

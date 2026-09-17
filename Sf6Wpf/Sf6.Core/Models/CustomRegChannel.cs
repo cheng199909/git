@@ -25,6 +25,14 @@ namespace ModbusASCIIClient.Models
         public int ChartPointCount;
         public double LatestValue = double.NaN;
 
+        public void Clear()
+        {
+            Data.Clear();
+            TimeStamps.Clear();
+            ChartPointCount = 0;
+            LatestValue = double.NaN;
+        }
+
         #endregion
     }
 }

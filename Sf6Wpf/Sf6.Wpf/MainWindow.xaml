@@ -325,11 +325,11 @@
                                                     <ComboBoxItem Content="5000"/>
                                                 </ComboBox>
                                             </DockPanel>
-                                            <TextBlock Text="线型与颜色（每条可单独设置）" Margin="4,10,4,6"
+                                            <TextBlock Text="勾选后上图；线型与颜色可单独设置" Margin="4,10,4,6"
                                                        Foreground="{StaticResource Muted}"/>
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="70"/>
+                                                    <ColumnDefinition Width="92"/>
                                                     <ColumnDefinition Width="*"/>
                                                     <ColumnDefinition Width="40"/>
                                                 </Grid.ColumnDefinitions>
@@ -348,67 +348,78 @@
                                                     <RowDefinition Height="Auto"/>
                                                     <RowDefinition Height="Auto"/>
                                                 </Grid.RowDefinitions>
-                                                <Label Grid.Row="0" Content="浓度"/>
+                                                <CheckBox x:Name="ChkShowConc" Grid.Row="0" Content="浓度" IsChecked="True" VerticalAlignment="Center"
+                                                          Checked="ChartOpt_Changed" Unchecked="ChartOpt_Changed"/>
                                                 <ComboBox x:Name="CmbStC" Grid.Row="0" Grid.Column="1" SelectionChanged="ChartSkin_Changed">
                                                     <ComboBoxItem Content="曲线"/><ComboBoxItem Content="折线" IsSelected="True"/><ComboBoxItem Content="散点"/>
                                                 </ComboBox>
                                                 <Button x:Name="BtnColC" Grid.Row="0" Grid.Column="2" Style="{StaticResource ColorBtn}"
                                                         Tag="c" Background="#1E88E5" Click="BtnCol_Click"/>
-                                                <Label Grid.Row="1" Content="修正"/>
+                                                <CheckBox x:Name="ChkShowCorr" Grid.Row="1" Content="修正" IsChecked="True" VerticalAlignment="Center"
+                                                          Checked="ChartOpt_Changed" Unchecked="ChartOpt_Changed"/>
                                                 <ComboBox x:Name="CmbStK" Grid.Row="1" Grid.Column="1" SelectionChanged="ChartSkin_Changed">
                                                     <ComboBoxItem Content="曲线"/><ComboBoxItem Content="折线" IsSelected="True"/><ComboBoxItem Content="散点"/>
                                                 </ComboBox>
                                                 <Button x:Name="BtnColK" Grid.Row="1" Grid.Column="2" Style="{StaticResource ColorBtn}"
                                                         Tag="k" Background="#8E24AA" Click="BtnCol_Click"/>
-                                                <CheckBox x:Name="ChkShowTemp" Grid.Row="2" Content="温度" VerticalAlignment="Center"/>
+                                                <CheckBox x:Name="ChkShowTemp" Grid.Row="2" Content="温度" VerticalAlignment="Center"
+                                                          Checked="ChartOpt_Changed" Unchecked="ChartOpt_Changed"/>
                                                 <ComboBox x:Name="CmbStT" Grid.Row="2" Grid.Column="1" SelectionChanged="ChartSkin_Changed">
                                                     <ComboBoxItem Content="曲线"/><ComboBoxItem Content="折线" IsSelected="True"/><ComboBoxItem Content="散点"/>
                                                 </ComboBox>
                                                 <Button x:Name="BtnColT" Grid.Row="2" Grid.Column="2" Style="{StaticResource ColorBtn}"
                                                         Tag="t" Background="#FB8C00" Click="BtnCol_Click"/>
-                                                <Label Grid.Row="3" Content="A1"/>
+                                                <CheckBox x:Name="ChkShowU0" Grid.Row="3" Content="A1" VerticalAlignment="Center"
+                                                          Checked="ChartOpt_Changed" Unchecked="ChartOpt_Changed"/>
                                                 <ComboBox x:Name="CmbStU0" Grid.Row="3" Grid.Column="1" SelectionChanged="ChartSkin_Changed">
                                                     <ComboBoxItem Content="曲线"/><ComboBoxItem Content="折线" IsSelected="True"/><ComboBoxItem Content="散点"/>
                                                 </ComboBox>
                                                 <Button x:Name="BtnColU0" Grid.Row="3" Grid.Column="2" Style="{StaticResource ColorBtn}"
                                                         Tag="u0" Background="#43A047" Click="BtnCol_Click"/>
-                                                <Label Grid.Row="4" Content="A2"/>
+                                                <CheckBox x:Name="ChkShowU1" Grid.Row="4" Content="A2" VerticalAlignment="Center"
+                                                          Checked="ChartOpt_Changed" Unchecked="ChartOpt_Changed"/>
                                                 <ComboBox x:Name="CmbStU1" Grid.Row="4" Grid.Column="1" SelectionChanged="ChartSkin_Changed">
                                                     <ComboBoxItem Content="曲线"/><ComboBoxItem Content="折线" IsSelected="True"/><ComboBoxItem Content="散点"/>
                                                 </ComboBox>
                                                 <Button x:Name="BtnColU1" Grid.Row="4" Grid.Column="2" Style="{StaticResource ColorBtn}"
                                                         Tag="u1" Background="#E53935" Click="BtnCol_Click"/>
-                                                <Label Grid.Row="5" Content="A3"/>
+                                                <CheckBox x:Name="ChkShowU2" Grid.Row="5" Content="A3" VerticalAlignment="Center"
+                                                          Checked="ChartOpt_Changed" Unchecked="ChartOpt_Changed"/>
                                                 <ComboBox x:Name="CmbStU2" Grid.Row="5" Grid.Column="1" SelectionChanged="ChartSkin_Changed">
                                                     <ComboBoxItem Content="曲线"/><ComboBoxItem Content="折线" IsSelected="True"/><ComboBoxItem Content="散点"/>
                                                 </ComboBox>
                                                 <Button x:Name="BtnColU2" Grid.Row="5" Grid.Column="2" Style="{StaticResource ColorBtn}"
                                                         Tag="u2" Background="#00ACC1" Click="BtnCol_Click"/>
-                                                <Label Grid.Row="6" Content="A4"/>
+                                                <CheckBox x:Name="ChkShowU3" Grid.Row="6" Content="A4" VerticalAlignment="Center"
+                                                          Checked="ChartOpt_Changed" Unchecked="ChartOpt_Changed"/>
                                                 <ComboBox x:Name="CmbStU3" Grid.Row="6" Grid.Column="1" SelectionChanged="ChartSkin_Changed">
                                                     <ComboBoxItem Content="曲线"/><ComboBoxItem Content="折线" IsSelected="True"/><ComboBoxItem Content="散点"/>
                                                 </ComboBox>
                                                 <Button x:Name="BtnColU3" Grid.Row="6" Grid.Column="2" Style="{StaticResource ColorBtn}"
                                                         Tag="u3" Background="#6D4C41" Click="BtnCol_Click"/>
-                                                <Label Grid.Row="7" Content="中值+一阶"/>
+                                                <CheckBox x:Name="ChkShowMed" Grid.Row="7" Content="中值+一阶" IsChecked="True" VerticalAlignment="Center"
+                                                          Checked="ChartOpt_Changed" Unchecked="ChartOpt_Changed"/>
                                                 <ComboBox x:Name="CmbStMed" Grid.Row="7" Grid.Column="1" SelectionChanged="ChartSkin_Changed">
                                                     <ComboBoxItem Content="曲线"/><ComboBoxItem Content="折线" IsSelected="True"/><ComboBoxItem Content="散点"/>
                                                 </ComboBox>
                                                 <Button x:Name="BtnColMed" Grid.Row="7" Grid.Column="2" Style="{StaticResource ColorBtn}"
                                                         Tag="med" Background="#00897B" Click="BtnCol_Click"/>
-                                                <Label Grid.Row="8" Content="卡尔曼"/>
+                                                <CheckBox x:Name="ChkShowKal" Grid.Row="8" Content="卡尔曼" IsChecked="True" VerticalAlignment="Center"
+                                                          Checked="ChartOpt_Changed" Unchecked="ChartOpt_Changed"/>
                                                 <ComboBox x:Name="CmbStKal" Grid.Row="8" Grid.Column="1" SelectionChanged="ChartSkin_Changed">
                                                     <ComboBoxItem Content="曲线"/><ComboBoxItem Content="折线" IsSelected="True"/><ComboBoxItem Content="散点"/>
                                                 </ComboBox>
                                                 <Button x:Name="BtnColKal" Grid.Row="8" Grid.Column="2" Style="{StaticResource ColorBtn}"
                                                         Tag="kal" Background="#5E35B1" Click="BtnCol_Click"/>
-                                                <Label Grid.Row="9" Content="中值+卡尔曼"/>
+                                                <CheckBox x:Name="ChkShowMk" Grid.Row="9" Content="中值+卡尔曼" IsChecked="True" VerticalAlignment="Center"
+                                                          Checked="ChartOpt_Changed" Unchecked="ChartOpt_Changed"/>
                                                 <ComboBox x:Name="CmbStMk" Grid.Row="9" Grid.Column="1" SelectionChanged="ChartSkin_Changed">
                                                     <ComboBoxItem Content="曲线"/><ComboBoxItem Content="折线" IsSelected="True"/><ComboBoxItem Content="散点"/>
                                                 </ComboBox>
                                                 <Button x:Name="BtnColMk" Grid.Row="9" Grid.Column="2" Style="{StaticResource ColorBtn}"
                                                         Tag="mk" Background="#C0CA33" Click="BtnCol_Click"/>
-                                                <Label Grid.Row="10" Content="718标准"/>
+                                                <CheckBox x:Name="ChkShowStd" Grid.Row="10" Content="718标准" IsChecked="True" VerticalAlignment="Center"
+                                                          Checked="ChartOpt_Changed" Unchecked="ChartOpt_Changed"/>
                                                 <ComboBox x:Name="CmbStStd" Grid.Row="10" Grid.Column="1" SelectionChanged="ChartSkin_Changed">
                                                     <ComboBoxItem Content="曲线"/><ComboBoxItem Content="折线" IsSelected="True"/><ComboBoxItem Content="散点"/>
                                                 </ComboBox>
@@ -453,19 +464,23 @@
                                                 <Label Grid.Row="1" Content="A1"/>
                                                 <TextBox x:Name="TxtA1" Grid.Row="1" Grid.Column="1"/>
                                                 <TextBox x:Name="TxtB1" Grid.Row="1" Grid.Column="2" IsReadOnly="True"/>
-                                                <CheckBox x:Name="ChkC1" Grid.Row="1" Grid.Column="3" Content="上图" VerticalAlignment="Center"/>
+                                                <CheckBox x:Name="ChkC1" Grid.Row="1" Grid.Column="3" Content="上图" VerticalAlignment="Center"
+                                                          Checked="ChartOpt_Changed" Unchecked="ChartOpt_Changed"/>
                                                 <Label Grid.Row="2" Content="A2"/>
                                                 <TextBox x:Name="TxtA2" Grid.Row="2" Grid.Column="1"/>
                                                 <TextBox x:Name="TxtB2" Grid.Row="2" Grid.Column="2" IsReadOnly="True"/>
-                                                <CheckBox x:Name="ChkC2" Grid.Row="2" Grid.Column="3" Content="上图" VerticalAlignment="Center"/>
+                                                <CheckBox x:Name="ChkC2" Grid.Row="2" Grid.Column="3" Content="上图" VerticalAlignment="Center"
+                                                          Checked="ChartOpt_Changed" Unchecked="ChartOpt_Changed"/>
                                                 <Label Grid.Row="3" Content="A3"/>
                                                 <TextBox x:Name="TxtA3" Grid.Row="3" Grid.Column="1"/>
                                                 <TextBox x:Name="TxtB3" Grid.Row="3" Grid.Column="2" IsReadOnly="True"/>
-                                                <CheckBox x:Name="ChkC3" Grid.Row="3" Grid.Column="3" Content="上图" VerticalAlignment="Center"/>
+                                                <CheckBox x:Name="ChkC3" Grid.Row="3" Grid.Column="3" Content="上图" VerticalAlignment="Center"
+                                                          Checked="ChartOpt_Changed" Unchecked="ChartOpt_Changed"/>
                                                 <Label Grid.Row="4" Content="A4"/>
                                                 <TextBox x:Name="TxtA4" Grid.Row="4" Grid.Column="1"/>
                                                 <TextBox x:Name="TxtB4" Grid.Row="4" Grid.Column="2" IsReadOnly="True"/>
-                                                <CheckBox x:Name="ChkC4" Grid.Row="4" Grid.Column="3" Content="上图" VerticalAlignment="Center"/>
+                                                <CheckBox x:Name="ChkC4" Grid.Row="4" Grid.Column="3" Content="上图" VerticalAlignment="Center"
+                                                          Checked="ChartOpt_Changed" Unchecked="ChartOpt_Changed"/>
                                             </Grid>
                                             <TextBlock Text="探头寄存器（说明书）" Margin="0,12,0,4" Foreground="{StaticResource Muted}"/>
                                             <TextBlock x:Name="LblRegFlag" TextWrapping="Wrap" Foreground="{StaticResource Accent}" Margin="4,0,4,6"/>
