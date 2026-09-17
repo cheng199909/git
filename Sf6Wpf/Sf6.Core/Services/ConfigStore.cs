@@ -391,6 +391,8 @@ namespace ModbusASCIIClient.Services
         public bool ShowKal = true;
         public bool ShowMk = true;
         public bool ShowStd = true;
+        public bool? ShowPa0d;
+        public bool? ShowPa1d;
         public double FaRZero;
         public double FaGain;
         public double FaCalGas = 50;

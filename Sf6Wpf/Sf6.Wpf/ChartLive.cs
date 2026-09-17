@@ -19,7 +19,7 @@ namespace Sf6.Wpf
     }
 
     // ==================== 区域：ScottPlot 增量曲线 ====================
-    /* 左轴 ppm，右轴 ℃/% ；Cap 可改；分系列线型与颜色。 */
+    /* 左轴 ppm，右轴 ℃/% ，axis=2 为幅值增量 Δ count。Cap 可改；分系列线型与颜色。 */
     public sealed class ChartLive
     {
         #region 类型
@@ -46,6 +46,7 @@ namespace Sf6.Wpf
         private string RightName = "℃ / %";
         private string BotName = "时间";
         private int AxKind;
+        private IYAxis AmpAx;
 
         #endregion
 
@@ -136,7 +137,7 @@ namespace Sf6.Wpf
             Ch_Put(id, legend, ts, ys, 0);
         }
 
-        /* axis=0 左轴 ppm；axis=1 右轴 ℃/%。 */
+        /* axis=0 左轴 ppm；axis=1 右轴 ℃/%；axis=2 幅值 Δ count。 */
         public void Ch_Put(string id, string legend, RingBuffer<DateTime> ts, RingBuffer<double> ys, int axis)
         {
             int n;
@@ -295,6 +296,7 @@ namespace Sf6.Wpf
                     NextDraw = now.AddMilliseconds(300);
                     try
                     {
+                        ShowAmpAx();
                         View.Plot.Axes.AutoScale();
                         View.Refresh();
                     }
@@ -310,6 +312,7 @@ namespace Sf6.Wpf
             Map.Clear();
             VLine.Clear();
             NextDraw = DateTime.MinValue;
+            AmpAx = null;
             try
             {
                 View.Plot.Clear();
@@ -386,8 +389,10 @@ namespace Sf6.Wpf
             PutSkin("fit", 1, "#8E24AA");
             PutSkin("low", 1, "#2E7D57");
             PutSkin("hi", 1, "#E53935");
-            PutSkin("fft", 1, "#5E35B1");
-            PutSkin("src", 1, "#1E88E5");
+            PutSkin("fa", 1, "#00838F");
+            PutSkin("fac", 1, "#F9A825");
+            PutSkin("pa0d", 1, "#2E7D32");
+            PutSkin("pa1d", 1, "#C62828");
         }
 
         private void PutSkin(string id, int kind, string hex)
@@ -412,6 +417,7 @@ namespace Sf6.Wpf
                 View.Plot.Axes.Right.Label.Text = RightName;
                 View.Plot.Axes.Bottom.Label.Text = (AxKind == 1) ? BotName : "时间";
                 View.Plot.Axes.Right.IsVisible = (AxKind == 0) && !string.IsNullOrEmpty(RightName);
+                EnsureAmpAx();
                 switch (AxKind)
                 {
                     case 1:
@@ -460,6 +466,10 @@ namespace Sf6.Wpf
             {
                 case 1:
                     line.Plot.Axes.YAxis = View.Plot.Axes.Right;
+                    break;
+                case 2:
+                    EnsureAmpAx();
+                    line.Plot.Axes.YAxis = AmpAx;
                     break;
                 default:
                     line.Plot.Axes.YAxis = View.Plot.Axes.Left;
@@ -510,6 +520,43 @@ namespace Sf6.Wpf
                     p.LineWidth = 1.5f;
                     p.MarkerSize = 0;
                     p.Smooth = false;
+                    break;
+            }
+        }
+
+        private void EnsureAmpAx()
+        {
+            NumericAutomatic ticks;
+            switch ((AxKind == 0) && (AmpAx == null) ? 1 : 0)
+            {
+                case 1:
+                    AmpAx = View.Plot.Axes.AddRightAxis();
+                    AmpAx.Label.Text = "Δ count";
+                    ticks = new NumericAutomatic();
+                    ticks.LabelFormatter = FmtAxis;
+                    AmpAx.TickGenerator = ticks;
+                    break;
+                default:
+                    break;
+            }
+            ShowAmpAx();
+        }
+
+        private void ShowAmpAx()
+        {
+            int on;
+            on = 0;
+            switch ((AmpAx == null) || (AxKind != 0) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    foreach (t_Line line in Map.Values)
+                    {
+                        on = ((line != null) && (line.Axis == 2) && (line.Plot != null) && line.Plot.IsVisible) ? 1 : on;
+                    }
+                    AmpAx.IsVisible = (on == 1);
+                    AmpAx.Label.Text = "Δ count";
                     break;
             }
         }

@@ -325,8 +325,8 @@
                                                     <ComboBoxItem Content="5000"/>
                                                 </ComboBox>
                                             </DockPanel>
-                                            <TextBlock Text="勾选后上图；线型与颜色可单独设置" Margin="4,10,4,6"
-                                                       Foreground="{StaticResource Muted}"/>
+                                            <TextBlock Text="勾选后上图。参考Δ/测量Δ相对本段第一个有效点，走独立纵轴 Δ count。" Margin="4,10,4,6"
+                                                       Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="92"/>
@@ -334,6 +334,8 @@
                                                     <ColumnDefinition Width="40"/>
                                                 </Grid.ColumnDefinitions>
                                                 <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto"/>
+                                                    <RowDefinition Height="Auto"/>
                                                     <RowDefinition Height="Auto"/>
                                                     <RowDefinition Height="Auto"/>
                                                     <RowDefinition Height="Auto"/>
@@ -439,6 +441,22 @@
                                                 </ComboBox>
                                                 <Button x:Name="BtnColFaC" Grid.Row="12" Grid.Column="2" Style="{StaticResource ColorBtn}"
                                                         Tag="fac" Background="#F9A825" Click="BtnCol_Click"/>
+                                                <CheckBox x:Name="ChkShowPa0d" Grid.Row="13" Content="参考Δ" IsChecked="True" VerticalAlignment="Center"
+                                                          Checked="ChartOpt_Changed" Unchecked="ChartOpt_Changed"
+                                                          ToolTip="相对本段第一个有效点的参考通道变化，独立纵轴 Δ count。"/>
+                                                <ComboBox x:Name="CmbStPa0d" Grid.Row="13" Grid.Column="1" SelectionChanged="ChartSkin_Changed">
+                                                    <ComboBoxItem Content="曲线"/><ComboBoxItem Content="折线" IsSelected="True"/><ComboBoxItem Content="散点"/>
+                                                </ComboBox>
+                                                <Button x:Name="BtnColPa0d" Grid.Row="13" Grid.Column="2" Style="{StaticResource ColorBtn}"
+                                                        Tag="pa0d" Background="#2E7D32" Click="BtnCol_Click"/>
+                                                <CheckBox x:Name="ChkShowPa1d" Grid.Row="14" Content="测量Δ" IsChecked="True" VerticalAlignment="Center"
+                                                          Checked="ChartOpt_Changed" Unchecked="ChartOpt_Changed"
+                                                          ToolTip="相对本段第一个有效点的测量通道变化，与参考Δ同一纵轴。"/>
+                                                <ComboBox x:Name="CmbStPa1d" Grid.Row="14" Grid.Column="1" SelectionChanged="ChartSkin_Changed">
+                                                    <ComboBoxItem Content="曲线"/><ComboBoxItem Content="折线" IsSelected="True"/><ComboBoxItem Content="散点"/>
+                                                </ComboBox>
+                                                <Button x:Name="BtnColPa1d" Grid.Row="14" Grid.Column="2" Style="{StaticResource ColorBtn}"
+                                                        Tag="pa1d" Background="#C62828" Click="BtnCol_Click"/>
                                             </Grid>
                                             <Button Content="恢复默认" Style="{StaticResource NeutralBtn}" HorizontalAlignment="Left"
                                                     Margin="0,10,0,0" Click="BtnChartDef_Click"/>
