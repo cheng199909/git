@@ -151,6 +151,45 @@ namespace ModbusASCIIClient.Services
             }
         }
 
+        /* Ŷ = Y0 − k1ΔT − k2ΔT² → Ŷ = Y0 + a1(T−T0) + a2(T−T0)²，a1=−k1。 */
+        public static string AmpEq(string lhs, int mode, double t0, double y0, double k1, double k2)
+        {
+            double a1;
+            double a2;
+            string d;
+            string s;
+            a1 = -k1;
+            a2 = (mode == ModeQuad) ? -k2 : 0.0;
+            d = "(T−" + t0.ToString("F2", CultureInfo.InvariantCulture) + ")";
+            s = (lhs ?? "Y") + " = " + y0.ToString("F1", CultureInfo.InvariantCulture);
+            s += AmpTerm(a1, d);
+            switch (mode == ModeQuad ? 1 : 0)
+            {
+                case 1:
+                    s += AmpTerm(a2, d + "²");
+                    break;
+                default:
+                    break;
+            }
+            return s;
+        }
+
+        private static string AmpTerm(double v, string x)
+        {
+            string r;
+            r = "";
+            switch (Math.Abs(v) < 1.0e-12 ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    r = (v >= 0.0) ? " + " : " − ";
+                    r += Math.Abs(v).ToString("G5", CultureInfo.InvariantCulture) + "·" + x;
+                    break;
+            }
+            return r;
+        }
+
         public static string SrcName(int src)
         {
             string s;

@@ -1770,12 +1770,39 @@ namespace Sf6.Wpf
                 default:
                     s = ((m.ChMode == TempCorr.ModeQuad) ? "二阶" : "一阶")
                         + "  T0=" + m.ChT0.ToString("F2", CultureInfo.InvariantCulture)
-                        + "  参考Y0=" + m.Pa0Y0.ToString("F1", CultureInfo.InvariantCulture)
-                        + " k1=" + m.Pa0K1.ToString("G4", CultureInfo.InvariantCulture)
-                        + " k2=" + m.Pa0K2.ToString("G4", CultureInfo.InvariantCulture)
-                        + "  测量X0=" + m.Pa1X0.ToString("F1", CultureInfo.InvariantCulture)
-                        + " k1=" + m.Pa1K1.ToString("G4", CultureInfo.InvariantCulture)
-                        + " k2=" + m.Pa1K2.ToString("G4", CultureInfo.InvariantCulture);
+                        + "℃\n参考 " + ChAmpEq("Ŷ", m.ChMode, m.ChT0, m.Pa0Y0, m.Pa0K1, m.Pa0K2)
+                        + "\n测量 " + ChAmpEq("X̂", m.ChMode, m.ChT0, m.Pa1X0, m.Pa1K1, m.Pa1K2);
+                    break;
+            }
+            return s;
+        }
+
+        private static string ChAmpEq(string lhs, int mode, double t0, double y0, double k1, double k2)
+        {
+            string s;
+            s = "未拟合";
+            switch (((Math.Abs(y0) > 1.0e-6) || (Math.Abs(k1) > 1.0e-18) || (Math.Abs(k2) > 1.0e-18)) ? 1 : 0)
+            {
+                case 1:
+                    s = TempCorr.AmpEq(lhs, mode, t0, y0, k1, k2);
+                    break;
+                default:
+                    break;
+            }
+            return s;
+        }
+
+        private static string ChFitRmse(t_FitAns a, string name)
+        {
+            string s;
+            s = name + " " + ((a != null) ? a.Msg : "");
+            switch ((a != null) && (a.Ok == 1) ? 1 : 0)
+            {
+                case 1:
+                    s = name + " RMSE=" + a.Rmse.ToString("F2", CultureInfo.InvariantCulture)
+                        + " n=" + a.N.ToString(CultureInfo.InvariantCulture);
+                    break;
+                default:
                     break;
             }
             return s;
@@ -2075,8 +2102,7 @@ namespace Sf6.Wpf
                         m.ChNeedRebuild = true;
                     }
                     ChkChCorr.IsChecked = true;
-                    msg = "参考 " + yAns.Msg + " Y0=" + yAns.Y0.ToString("F1", CultureInfo.InvariantCulture)
-                        + "  |  测量 " + xAns.Msg + " X0=" + xAns.Y0.ToString("F1", CultureInfo.InvariantCulture);
+                    msg = ChFitLine(m) + "\n" + ChFitRmse(yAns, "参考") + "  " + ChFitRmse(xAns, "测量");
                     LblChFit.Text = msg;
                     Log("通道温补拟合 " + msg);
                     Hub.Hub_RecOp("通道温补", msg, CurTab());
