@@ -19,6 +19,7 @@ namespace ModbusASCIIClient.Models
         public const ushort LockinAddr = 0x0066;
         public const ushort RefAmpAddr = 0x0067;
         public const ushort ActAmpAddr = 0x0068;
+        public const ushort RzeroLiveAddr = 0x0069;
         public const ushort VerAddr = 0x0084;
         public const ushort Ver2Addr = 0x0085;
         public const ushort SnYmAddr = 0x0086;

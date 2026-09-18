@@ -195,7 +195,7 @@ namespace ModbusASCIIClient.Services
                 ck = (proto.ConcK > 0) ? proto.ConcK : ModbusRegisterMap.ConcUnit;
                 tk = (proto.TempK > 0) ? proto.TempK : ModbusRegisterMap.TempUnit;
                 PushSample(cr * ck, tr * tk, cr, tr, TryReadPtc(proto), TryReadTec(),
-                    TryReadAmp(proto, out ax, out ay), ax, ay);
+                    TryReadAmp(proto, out ax, out ay), ax, ay, TryReadR69(proto));
                 PullFlag(proto);
                 ReadCustomChannels(proto);
                 result = true;
@@ -261,6 +261,160 @@ namespace ModbusASCIIClient.Services
             catch (Exception ex)
             {
                 _log.LogThrottled("amp", "读 0067/0068 失败: " + ex.Message);
+            }
+            return ok;
+        }
+
+        /* 0069 失败不打断采样；无此寄存器时走上位机 X̂/Ŷ。 */
+        private short? TryReadR69(ModbusASCIIProtocol proto)
+        {
+            short? v;
+            v = null;
+            try
+            {
+                v = proto.ReadRawAt(ModbusRegisterMap.RzeroLiveAddr);
+            }
+            catch (Exception ex)
+            {
+                _log.LogThrottled("r69", "读 0069 失败: " + ex.Message);
+            }
+            return v;
+        }
+
+        public static double R69ScaleOf(double scale)
+        {
+            return (scale > 1.0e-12) ? scale : 1.0;
+        }
+
+        public static double R69Of(short raw, double scale)
+        {
+            return raw / R69ScaleOf(scale);
+        }
+
+        public static double GuessR69Scale(short raw, double ratio)
+        {
+            double[] cand;
+            double best;
+            double err;
+            double e;
+            double s;
+            int i;
+            best = 1.0;
+            err = 1.0e99;
+            cand = new double[] { 1.0, 10.0, 100.0, 1000.0, 10000.0, 32768.0 };
+            switch (((Math.Abs(raw) < 1) || double.IsNaN(ratio) || (ratio <= 1.0e-12)) ? 1 : 0)
+            {
+                case 1:
+                    return 1.0;
+                default:
+                    for (i = 0; i < cand.Length; i++)
+                    {
+                        s = cand[i];
+                        e = Math.Abs((raw / s) - ratio);
+                        switch ((e < err) ? 1 : 0)
+                        {
+                            case 1:
+                                err = e;
+                                best = s;
+                                break;
+                            default:
+                                break;
+                        }
+                    }
+                    return best;
+            }
+        }
+
+        public static double HostRHat(double xHat, double yHat)
+        {
+            double r;
+            r = double.NaN;
+            switch ((double.IsNaN(xHat) || double.IsNaN(yHat) || (Math.Abs(yHat) < 1.0e-12)) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    r = xHat / yHat;
+                    break;
+            }
+            return r;
+        }
+
+        public static double LiveRHat(t_MonitorBuf mon, double xHat, double yHat)
+        {
+            double r;
+            r = double.NaN;
+            switch ((mon != null) && mon.FaUseR69 && (mon.PendingR69 > 1.0e-12) ? 1 : 0)
+            {
+                case 1:
+                    r = mon.PendingR69;
+                    break;
+                default:
+                    r = HostRHat(xHat, yHat);
+                    break;
+            }
+            return r;
+        }
+
+        public static double LiveRHatAt(t_MonitorBuf mon, double r69, double xHat, double yHat)
+        {
+            double r;
+            r = double.NaN;
+            switch ((mon != null) && mon.FaUseR69 && (r69 > 1.0e-12) ? 1 : 0)
+            {
+                case 1:
+                    r = r69;
+                    break;
+                default:
+                    r = HostRHat(xHat, yHat);
+                    break;
+            }
+            return r;
+        }
+
+        public static double LiveRZero(t_MonitorBuf mon, double rHat)
+        {
+            double k;
+            double z;
+            k = 1.0;
+            z = 0.0;
+            switch (mon == null ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    k = (mon.FaK > 1.0e-12) ? mon.FaK : 1.0;
+                    z = mon.FaRZero;
+                    break;
+            }
+            switch (rHat > 1.0e-12 ? 1 : 0)
+            {
+                case 1:
+                    return k * rHat;
+                default:
+                    return z;
+            }
+        }
+
+        public static int GrabFaK(t_MonitorBuf mon, double ratio, out double k, out string src)
+        {
+            double hat;
+            int ok;
+            k = 1.0;
+            src = "冻结 R";
+            ok = 0;
+            hat = (mon != null) ? LiveRHat(mon, mon.PendingPa1Hat, mon.PendingPa0Hat) : double.NaN;
+            switch ((mon != null) && (ratio > 1.0e-12) && (hat > 1.0e-12) ? 1 : 0)
+            {
+                case 1:
+                    k = ratio / hat;
+                    src = (mon.FaUseR69 && (mon.PendingR69 > 1.0e-12)) ? "0069" : "X̂/Ŷ";
+                    mon.PendingRHat = hat;
+                    mon.PendingRZeroLive = LiveRZero(mon, hat);
+                    ok = 1;
+                    break;
+                default:
+                    break;
             }
             return ok;
         }
@@ -343,13 +497,25 @@ namespace ModbusASCIIClient.Services
             switch ((mon == null) || double.IsNaN(mon.PendingPa0) || double.IsNaN(mon.PendingPa1) ? 1 : 0)
             {
                 case 1:
+                    switch (mon == null ? 1 : 0)
+                    {
+                        case 1:
+                            break;
+                        default:
+                            mon.PendingRHat = LiveRHat(mon, double.NaN, double.NaN);
+                            mon.PendingRZeroLive = LiveRZero(mon, mon.PendingRHat);
+                            break;
+                    }
                     break;
                 default:
                     TempCorr.AmpEval(mon.ChMode, mon.PendingPa0, t, mon.ChT0,
                         mon.Pa0Y0, mon.Pa0K1, mon.Pa0K2, out yHat, out yStar);
                     TempCorr.AmpEval(mon.ChMode, mon.PendingPa1, t, mon.ChT0,
                         mon.Pa1X0, mon.Pa1K1, mon.Pa1K2, out xHat, out xStar);
-                    FaEvalD(xStar, yStar, mon.FaRZero, mon.FaGain, out ratio, out fa, out c);
+                    mon.PendingRHat = LiveRHat(mon, xHat, yHat);
+                    mon.PendingRZeroLive = LiveRZero(mon, mon.PendingRHat);
+                    FaEvalD(mon.PendingPa1, mon.PendingPa0, mon.PendingRZeroLive, mon.FaGain,
+                        out ratio, out fa, out c);
                     break;
             }
         }
@@ -380,7 +546,7 @@ namespace ModbusASCIIClient.Services
         }
 
         private void PushSample(double concentration, double temperature, short concRaw, short tempRaw,
-            short? ptcRaw, double? tecTemp, bool ampOk, short ampX, short ampY)
+            short? ptcRaw, double? tecTemp, bool ampOk, short ampX, short ampY, short? r69Raw)
         {
             DateTime now;
             double ratio;
@@ -401,30 +567,38 @@ namespace ModbusASCIIClient.Services
                 mon.PendingTemp = temperature;
                 mon.PendingConcRaw = concRaw;
                 mon.PendingTempRaw = tempRaw;
+                switch (r69Raw.HasValue ? 1 : 0)
+                {
+                    case 1:
+                        mon.PendingR69 = R69Of(r69Raw.Value, mon.FaR69Scale);
+                        break;
+                    default:
+                        mon.PendingR69 = double.NaN;
+                        break;
+                }
                 switch (ampOk ? 1 : 0)
                 {
                     case 1:
-                        FaEval(ampX, ampY, mon.FaRZero, mon.FaGain, out ratio, out fa, out fac);
                         mon.PendingPa0 = ampY;
                         mon.PendingPa1 = ampX;
                         break;
                     default:
-                        ratio = double.NaN;
-                        fa = double.NaN;
-                        fac = double.NaN;
                         mon.PendingPa0 = double.NaN;
                         mon.PendingPa1 = double.NaN;
                         break;
                 }
+                PushCh(mon, temperature);
+                ratio = mon.PendingRatio;
+                fa = mon.PendingFa;
+                fac = mon.PendingFaC;
                 mon.Pa0.Add(mon.PendingPa0);
                 mon.Pa1.Add(mon.PendingPa1);
                 mon.Ratio.Add(ratio);
                 mon.Fa.Add(fa);
                 mon.FaC.Add(fac);
-                mon.PendingRatio = ratio;
-                mon.PendingFa = fa;
-                mon.PendingFaC = fac;
-                PushCh(mon, temperature);
+                mon.R69.Add(mon.PendingR69);
+                mon.RHat.Add(mon.PendingRHat);
+                mon.RZeroLive.Add(mon.PendingRZeroLive);
                 switch (ptcRaw.HasValue ? 1 : 0)
                 {
                     case 1:
@@ -486,16 +660,20 @@ namespace ModbusASCIIClient.Services
             mon.PendingPa1Hat = xHat;
             mon.PendingPa0Star = yStar;
             mon.PendingPa1Star = xStar;
-            mon.PendingRatioStar = ratio;
+            mon.PendingRatio = ratio;
+            mon.PendingFa = fa;
+            mon.PendingFaC = c;
             mon.PendingFaStar = fa;
             mon.PendingCStar = c;
+            FaEvalD(xStar, yStar, 1.0, 0, out ratio, out fa, out c);
+            mon.PendingRatioStar = ratio;
             mon.Pa0Hat.Add(yHat);
             mon.Pa1Hat.Add(xHat);
             mon.Pa0Star.Add(yStar);
             mon.Pa1Star.Add(xStar);
-            mon.RatioStar.Add(ratio);
-            mon.FaStar.Add(fa);
-            mon.CStar.Add(c);
+            mon.RatioStar.Add(mon.PendingRatioStar);
+            mon.FaStar.Add(mon.PendingFaStar);
+            mon.CStar.Add(mon.PendingCStar);
         }
 
         private void ReadCustomChannels(ModbusASCIIProtocol proto)
