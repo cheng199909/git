@@ -44,9 +44,6 @@ namespace Sf6.Wpf
         public string RatioStar { get; set; }
         public string FaStar { get; set; }
         public string CStar { get; set; }
-        public string R69 { get; set; }
-        public string RHat { get; set; }
-        public string RZeroLive { get; set; }
     }
 
     public sealed class t_AiBox
@@ -571,7 +568,6 @@ namespace Sf6.Wpf
                 case 1:
                     ReadZero();
                     GrabZeroT();
-                    GrabFaZeroAfterCal();
                     break;
                 default:
                     break;
@@ -1073,54 +1069,6 @@ namespace Sf6.Wpf
             }
             CatchT0(TempCorr.SrcZero, t);
             Log("基准温度已用零点温度 " + t.ToString("F2") + "℃");
-        }
-
-        private void GrabFaZeroAfterCal()
-        {
-            short x;
-            short y;
-            double ratio;
-            double fa;
-            double c;
-            double k;
-            string src;
-            y = 0;
-            x = 0;
-            switch (TryTakeAmp(out x, out y) ? 1 : 0)
-            {
-                case 0:
-                    break;
-                default:
-                    MonitorService.FaEval(x, y, 1.0, 0, out ratio, out fa, out c);
-                    switch (double.IsNaN(ratio) ? 1 : 0)
-                    {
-                        case 1:
-                            break;
-                        default:
-                            TryFillR69(ratio);
-                            TxtRZero.Text = ratio.ToString("G7", CultureInfo.InvariantCulture);
-                            Hub.State.Monitor.FaRZero = ratio;
-                            switch (MonitorService.GrabFaK(Hub.State.Monitor, ratio, out k, out src))
-                            {
-                                case 1:
-                                    TxtFaK.Text = k.ToString("G7", CultureInfo.InvariantCulture);
-                                    Hub.State.Monitor.FaK = k;
-                                    Log("0047 后上位机 k=" + TxtFaK.Text + " （相对 " + src
-                                        + "）R=" + TxtRZero.Text);
-                                    break;
-                                default:
-                                    Hub.State.Monitor.FaK = 1.0;
-                                    TxtFaK.Text = "1";
-                                    Log("0047 后无 0069/拟合，上位机冻结 R_ZERO=" + TxtRZero.Text);
-                                    break;
-                            }
-                            RebuildFa();
-                            PaintFaBox(Hub.State.Monitor);
-                            UiDirty = true;
-                            break;
-                    }
-                    break;
-            }
         }
 
         private void RebuildCorr()
@@ -1740,10 +1688,6 @@ namespace Sf6.Wpf
                     }
                     TxtFa.Text = double.IsNaN(fa) ? "—" : fa.ToString("F6", CultureInfo.InvariantCulture);
                     TxtFaC.Text = double.IsNaN(c) ? "—" : c.ToString("F2", CultureInfo.InvariantCulture);
-                    TxtRZeroLive.Text = double.IsNaN(m.PendingRZeroLive)
-                        ? "—" : m.PendingRZeroLive.ToString("G7", CultureInfo.InvariantCulture);
-                    TxtRegR69.Text = double.IsNaN(m.PendingR69)
-                        ? "—" : m.PendingR69.ToString("G7", CultureInfo.InvariantCulture);
                     switch (double.IsNaN(m.PendingPa0) ? 1 : 0)
                     {
                         case 0:
@@ -1762,14 +1706,8 @@ namespace Sf6.Wpf
             TxtRZero.Text = (cfg.FaRZero > 0) ? cfg.FaRZero.ToString("G7", CultureInfo.InvariantCulture) : "";
             TxtFaGain.Text = (cfg.FaGain > 0) ? cfg.FaGain.ToString("G7", CultureInfo.InvariantCulture) : "";
             TxtFaCalGas.Text = ((cfg.FaCalGas > 0) ? cfg.FaCalGas : 50).ToString("G7", CultureInfo.InvariantCulture);
-            TxtFaK.Text = ((cfg.FaK > 0) ? cfg.FaK : 1.0).ToString("G7", CultureInfo.InvariantCulture);
-            TxtR69Scale.Text = ((cfg.FaR69Scale > 0) ? cfg.FaR69Scale : 1.0).ToString("G7", CultureInfo.InvariantCulture);
-            ChkUseR69.IsChecked = cfg.FaUseR69;
             Hub.State.Monitor.FaRZero = cfg.FaRZero;
             Hub.State.Monitor.FaGain = cfg.FaGain;
-            Hub.State.Monitor.FaK = (cfg.FaK > 0) ? cfg.FaK : 1.0;
-            Hub.State.Monitor.FaR69Scale = (cfg.FaR69Scale > 0) ? cfg.FaR69Scale : 1.0;
-            Hub.State.Monitor.FaUseR69 = cfg.FaUseR69;
             FillChTxt(cfg);
         }
 
@@ -1778,29 +1716,16 @@ namespace Sf6.Wpf
             t_MonitorBuf m;
             double z;
             double g;
-            double k;
-            double sc;
-            bool use;
             m = Hub.State.Monitor;
             z = ParseDouble(TxtRZero.Text, 0);
             g = ParseDouble(TxtFaGain.Text, 0);
-            k = ParseDouble(TxtFaK.Text, 1);
-            k = (k > 1.0e-12) ? k : 1.0;
-            sc = ParseDouble(TxtR69Scale.Text, 1);
-            sc = (sc > 1.0e-12) ? sc : 1.0;
-            use = ChkUseR69.IsChecked == true;
-            switch (((Math.Abs(m.FaRZero - z) > 1.0e-12) || (Math.Abs(m.FaGain - g) > 1.0e-12)
-                || (Math.Abs(m.FaK - k) > 1.0e-12) || (Math.Abs(m.FaR69Scale - sc) > 1.0e-12)
-                || (m.FaUseR69 != use)) ? 1 : 0)
+            switch (((Math.Abs(m.FaRZero - z) > 1.0e-12) || (Math.Abs(m.FaGain - g) > 1.0e-12)) ? 1 : 0)
             {
                 case 1:
                     lock (Hub.State.DataLock)
                     {
                         m.FaRZero = z;
                         m.FaGain = g;
-                        m.FaK = k;
-                        m.FaR69Scale = sc;
-                        m.FaUseR69 = use;
                     }
                     RebuildFa();
                     UiDirty = true;
@@ -1918,6 +1843,55 @@ namespace Sf6.Wpf
 
         private void RebuildFa()
         {
+            t_MonitorBuf m;
+            int i;
+            int n;
+            double ratio;
+            double fa;
+            double c;
+            short x;
+            short y;
+            lock (Hub.State.DataLock)
+            {
+                m = Hub.State.Monitor;
+                n = m.Pa0.Count;
+                n = (m.Pa1.Count < n) ? m.Pa1.Count : n;
+                n = (m.Ratio.Count < n) ? m.Ratio.Count : n;
+                n = (m.Fa.Count < n) ? m.Fa.Count : n;
+                n = (m.FaC.Count < n) ? m.FaC.Count : n;
+                for (i = 0; i < n; i++)
+                {
+                    switch ((double.IsNaN(m.Pa0[i]) || double.IsNaN(m.Pa1[i])) ? 1 : 0)
+                    {
+                        case 1:
+                            m.Ratio[i] = double.NaN;
+                            m.Fa[i] = double.NaN;
+                            m.FaC[i] = double.NaN;
+                            break;
+                        default:
+                            y = (short)m.Pa0[i];
+                            x = (short)m.Pa1[i];
+                            MonitorService.FaEval(x, y, m.FaRZero, m.FaGain, out ratio, out fa, out c);
+                            m.Ratio[i] = ratio;
+                            m.Fa[i] = fa;
+                            m.FaC[i] = c;
+                            break;
+                    }
+                }
+                switch ((double.IsNaN(m.PendingPa0) || double.IsNaN(m.PendingPa1)) ? 1 : 0)
+                {
+                    case 1:
+                        break;
+                    default:
+                        y = (short)m.PendingPa0;
+                        x = (short)m.PendingPa1;
+                        MonitorService.FaEval(x, y, m.FaRZero, m.FaGain, out ratio, out fa, out c);
+                        m.PendingRatio = ratio;
+                        m.PendingFa = fa;
+                        m.PendingFaC = c;
+                        break;
+                }
+            }
             RebuildCh();
         }
 
@@ -1934,9 +1908,6 @@ namespace Sf6.Wpf
             double fa;
             double c;
             double t;
-            double r69;
-            double rHat;
-            double rZero;
             lock (Hub.State.DataLock)
             {
                 m = Hub.State.Monitor;
@@ -1950,12 +1921,6 @@ namespace Sf6.Wpf
                 n = (m.RatioStar.Count < n) ? m.RatioStar.Count : n;
                 n = (m.FaStar.Count < n) ? m.FaStar.Count : n;
                 n = (m.CStar.Count < n) ? m.CStar.Count : n;
-                n = (m.Ratio.Count < n) ? m.Ratio.Count : n;
-                n = (m.Fa.Count < n) ? m.Fa.Count : n;
-                n = (m.FaC.Count < n) ? m.FaC.Count : n;
-                n = (m.R69.Count < n) ? m.R69.Count : n;
-                n = (m.RHat.Count < n) ? m.RHat.Count : n;
-                n = (m.RZeroLive.Count < n) ? m.RZeroLive.Count : n;
                 for (i = 0; i < n; i++)
                 {
                     t = m.Temperature[i];
@@ -1969,34 +1934,20 @@ namespace Sf6.Wpf
                             m.RatioStar[i] = double.NaN;
                             m.FaStar[i] = double.NaN;
                             m.CStar[i] = double.NaN;
-                            m.Ratio[i] = double.NaN;
-                            m.Fa[i] = double.NaN;
-                            m.FaC[i] = double.NaN;
-                            m.RHat[i] = MonitorService.LiveRHatAt(m, m.R69[i], double.NaN, double.NaN);
-                            m.RZeroLive[i] = MonitorService.LiveRZero(m, m.RHat[i]);
                             break;
                         default:
                             TempCorr.AmpEval(m.ChMode, m.Pa0[i], t, m.ChT0,
                                 m.Pa0Y0, m.Pa0K1, m.Pa0K2, out yHat, out yStar);
                             TempCorr.AmpEval(m.ChMode, m.Pa1[i], t, m.ChT0,
                                 m.Pa1X0, m.Pa1K1, m.Pa1K2, out xHat, out xStar);
-                            r69 = m.R69[i];
-                            rHat = MonitorService.LiveRHatAt(m, r69, xHat, yHat);
-                            rZero = MonitorService.LiveRZero(m, rHat);
-                            MonitorService.FaEvalD(m.Pa1[i], m.Pa0[i], rZero, m.FaGain, out ratio, out fa, out c);
+                            MonitorService.FaEvalD(xStar, yStar, m.FaRZero, m.FaGain, out ratio, out fa, out c);
                             m.Pa0Hat[i] = yHat;
                             m.Pa1Hat[i] = xHat;
                             m.Pa0Star[i] = yStar;
                             m.Pa1Star[i] = xStar;
-                            m.Ratio[i] = ratio;
-                            m.Fa[i] = fa;
-                            m.FaC[i] = c;
+                            m.RatioStar[i] = ratio;
                             m.FaStar[i] = fa;
                             m.CStar[i] = c;
-                            m.RHat[i] = rHat;
-                            m.RZeroLive[i] = rZero;
-                            MonitorService.FaEvalD(xStar, yStar, 1.0, 0, out ratio, out fa, out c);
-                            m.RatioStar[i] = ratio;
                             break;
                     }
                 }
@@ -2006,13 +1957,9 @@ namespace Sf6.Wpf
                 m.PendingPa1Hat = xHat;
                 m.PendingPa0Star = yStar;
                 m.PendingPa1Star = xStar;
-                m.PendingRatio = ratio;
-                m.PendingFa = fa;
-                m.PendingFaC = c;
+                m.PendingRatioStar = ratio;
                 m.PendingFaStar = fa;
                 m.PendingCStar = c;
-                MonitorService.FaEvalD(xStar, yStar, 1.0, 0, out ratio, out fa, out c);
-                m.PendingRatioStar = ratio;
             }
         }
 
@@ -2023,9 +1970,6 @@ namespace Sf6.Wpf
             double ratio;
             double fa;
             double c;
-            double k;
-            string src;
-            int live;
             y = 0;
             x = 0;
             switch (TryTakeAmp(out x, out y) ? 1 : 0)
@@ -2041,68 +1985,15 @@ namespace Sf6.Wpf
                             Tip("参考通道 0067 为 0，不能做比值");
                             break;
                         default:
-                            TryFillR69(ratio);
                             TxtRZero.Text = ratio.ToString("G7", CultureInfo.InvariantCulture);
                             Hub.State.Monitor.FaRZero = ratio;
-                            live = MonitorService.GrabFaK(Hub.State.Monitor, ratio, out k, out src);
-                            switch (live)
-                            {
-                                case 1:
-                                    TxtFaK.Text = k.ToString("G7", CultureInfo.InvariantCulture);
-                                    Hub.State.Monitor.FaK = k;
-                                    Log("已抓零点 k=" + TxtFaK.Text + " （相对 " + src
-                                        + "）当前 R=" + TxtRZero.Text
-                                        + " R̂=" + Hub.State.Monitor.PendingRHat.ToString("G7", CultureInfo.InvariantCulture)
-                                        + " (X=" + x + " Y=" + y + ")");
-                                    Hub.Hub_RecOp("FA", "抓零点 k " + TxtFaK.Text + " " + src, CurTab());
-                                    break;
-                                default:
-                                    TxtFaK.Text = "1";
-                                    Hub.State.Monitor.FaK = 1.0;
-                                    Log("无 0069/拟合曲线，已冻结 R_ZERO=" + TxtRZero.Text
-                                        + " (X=" + x + " Y=" + y + ")");
-                                    Hub.Hub_RecOp("FA", "抓零点比值 " + TxtRZero.Text, CurTab());
-                                    break;
-                            }
                             RebuildFa();
                             PaintFaBox(Hub.State.Monitor);
+                            Log("已抓零点比值 R_ZERO=" + TxtRZero.Text + " (X=" + x + " Y=" + y + ")");
+                            Hub.Hub_RecOp("FA", "抓零点比值 " + TxtRZero.Text, CurTab());
                             UiDirty = true;
                             break;
                     }
-                    break;
-            }
-        }
-
-        private void TryFillR69(double ratio)
-        {
-            short raw;
-            double sc;
-            switch (Hub.Proto.IsConnected ? 1 : 0)
-            {
-                case 1:
-                    try
-                    {
-                        raw = Hub.Proto.ReadRawAt(ModbusRegisterMap.RzeroLiveAddr);
-                        switch ((Hub.State.Monitor.FaR69Scale <= 1.0000001)
-                            && (Math.Abs(raw) > 20.0) && (ratio > 1.0e-12) && (Math.Abs(raw) > (20.0 * ratio)) ? 1 : 0)
-                        {
-                            case 1:
-                                sc = MonitorService.GuessR69Scale(raw, ratio);
-                                TxtR69Scale.Text = sc.ToString("G7", CultureInfo.InvariantCulture);
-                                Hub.State.Monitor.FaR69Scale = sc;
-                                Log("0069 缩放按当前 R 估为 " + TxtR69Scale.Text);
-                                break;
-                            default:
-                                break;
-                        }
-                        Hub.State.Monitor.PendingR69 = MonitorService.R69Of(raw, Hub.State.Monitor.FaR69Scale);
-                    }
-                    catch (Exception ex)
-                    {
-                        Log("读 0069 失败: " + ex.Message);
-                    }
-                    break;
-                default:
                     break;
             }
         }
@@ -3029,9 +2920,6 @@ namespace Sf6.Wpf
             r.RatioStar = RecDbl(m.RatioStar, i, n, "G7");
             r.FaStar = RecDbl(m.FaStar, i, n, "G7");
             r.CStar = RecDbl(m.CStar, i, n, "0.00");
-            r.R69 = RecDbl(m.R69, i, n, "G7");
-            r.RHat = RecDbl(m.RHat, i, n, "G7");
-            r.RZeroLive = RecDbl(m.RZeroLive, i, n, "G7");
             return r;
         }
 
@@ -3111,8 +2999,7 @@ namespace Sf6.Wpf
                 ChkRecPtc, ChkRecPa0, ChkRecPa1, ChkRecRatio, ChkRecFa, ChkRecFaC,
                 ChkRecA1, ChkRecA2, ChkRecA3, ChkRecA4,
                 ChkRecPa0Hat, ChkRecPa1Hat, ChkRecPa0Star, ChkRecPa1Star,
-                ChkRecRatioStar, ChkRecFaStar, ChkRecCStar,
-                ChkRecR69, ChkRecRHat, ChkRecRZeroLive
+                ChkRecRatioStar, ChkRecFaStar, ChkRecCStar
             };
         }
 
@@ -3124,8 +3011,7 @@ namespace Sf6.Wpf
                 ColRecPtc, ColRecPa0, ColRecPa1, ColRecRatio, ColRecFa, ColRecFaC,
                 ColRecA1, ColRecA2, ColRecA3, ColRecA4,
                 ColRecPa0Hat, ColRecPa1Hat, ColRecPa0Star, ColRecPa1Star,
-                ColRecRatioStar, ColRecFaStar, ColRecCStar,
-                ColRecR69, ColRecRHat, ColRecRZeroLive
+                ColRecRatioStar, ColRecFaStar, ColRecCStar
             };
         }
 
@@ -3202,8 +3088,7 @@ namespace Sf6.Wpf
                 true, true, true, true, true, true,
                 false, false, false, false, false, false,
                 false, false, false, false,
-                false, false, false, false, false, false, false,
-                false, false, false
+                false, false, false, false, false, false, false
             };
         }
 
@@ -3218,8 +3103,7 @@ namespace Sf6.Wpf
                 "浓度", "温度", "修正浓度", "浓度原始", "温度原始", "滤波",
                 "PTC", "参考0067", "测量0068", "R", "FA", "C",
                 "A1", "A2", "A3", "A4",
-                "参考拟合", "测量拟合", "参考补偿", "测量补偿", "R补偿", "FA补偿", "C补偿",
-                "0069", "Rhat", "R_ZERO(T)"
+                "参考拟合", "测量拟合", "参考补偿", "测量补偿", "R补偿", "FA补偿", "C补偿"
             };
             chks = RecBoxes();
             sb = new StringBuilder();
@@ -4735,9 +4619,6 @@ namespace Sf6.Wpf
             cfg.FaRZero = ParseDouble(TxtRZero.Text, 0);
             cfg.FaGain = ParseDouble(TxtFaGain.Text, 0);
             cfg.FaCalGas = ParseDouble(TxtFaCalGas.Text, 50);
-            cfg.FaK = ParseDouble(TxtFaK.Text, 1);
-            cfg.FaR69Scale = ParseDouble(TxtR69Scale.Text, 1);
-            cfg.FaUseR69 = ChkUseR69.IsChecked != false;
             cfg.ChEn = ChkChCorr.IsChecked == true;
             cfg.ChToFa = ChkChToFa.IsChecked == true;
             cfg.ChMode = ClampIdx(CmbChMode.SelectedIndex, 1);
@@ -4981,9 +4862,6 @@ namespace Sf6.Wpf
                         CsvOpt(sb, RecOn(ChkRecRatioStar), RecDbl(m.RatioStar, i, n, "G7"));
                         CsvOpt(sb, RecOn(ChkRecFaStar), RecDbl(m.FaStar, i, n, "G7"));
                         CsvOpt(sb, RecOn(ChkRecCStar), RecDbl(m.CStar, i, n, "0.00"));
-                        CsvOpt(sb, RecOn(ChkRecR69), RecDbl(m.R69, i, n, "G7"));
-                        CsvOpt(sb, RecOn(ChkRecRHat), RecDbl(m.RHat, i, n, "G7"));
-                        CsvOpt(sb, RecOn(ChkRecRZeroLive), RecDbl(m.RZeroLive, i, n, "G7"));
                         sb.AppendLine();
                     }
                     File.WriteAllText(dlg.FileName, sb.ToString(), Encoding.UTF8);
@@ -5961,9 +5839,7 @@ namespace Sf6.Wpf
             {
                 case 1:
                     GrabZeroT();
-                    GrabFaZeroAfterCal();
-                    r = "零点校准成功 T0=" + Corr.RefT.ToString("F2")
-                        + " k=" + Hub.State.Monitor.FaK.ToString("G4", CultureInfo.InvariantCulture);
+                    r = "零点校准成功 T0=" + Corr.RefT.ToString("F2");
                     break;
                 default:
                     break;

@@ -397,9 +397,6 @@ namespace ModbusASCIIClient.Services
         public bool? ShowPa1s;
         public double FaRZero;
         public double FaGain;
-        public double FaK = 1.0;
-        public double FaR69Scale = 1.0;
-        public bool FaUseR69 = true;
         public double FaCalGas = 50;
         public bool ChEn;
         public bool ChToFa;
@@ -432,7 +429,7 @@ namespace ModbusASCIIClient.Services
         public double FltStdA = 0.70;
         public double FltStdThr = 0.5;
         public int FltStdN = 3;
-        /* 数据记录/保存 CSV 共用列：浓度,温度,修正,浓度原始,温度原始,滤波,PTC,PA0,PA1,R,FA,C,A1-A4,参考/测量拟合与补偿,R星/FA星/C星,0069,R̂,R_ZERO(T) */
+        /* 数据记录/保存 CSV 共用列：浓度,温度,修正,浓度原始,温度原始,滤波,PTC,PA0,PA1,R,FA,C,A1-A4,参考/测量拟合与补偿,R星/FA星/C星 */
         public bool[] RecCols;
     }
 }

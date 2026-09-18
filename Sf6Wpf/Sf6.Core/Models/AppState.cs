@@ -26,9 +26,6 @@ namespace ModbusASCIIClient.Models
         public RingBuffer<double> RatioStar;
         public RingBuffer<double> FaStar;
         public RingBuffer<double> CStar;
-        public RingBuffer<double> R69;
-        public RingBuffer<double> RHat;
-        public RingBuffer<double> RZeroLive;
         public RingBuffer<DateTime> TimeStamps;
         public double LastTemperature = 25.0;
         public double PendingConc = double.NaN;
@@ -44,9 +41,6 @@ namespace ModbusASCIIClient.Models
         public double PendingFaC = double.NaN;
         public double FaRZero;
         public double FaGain;
-        public double FaK = 1.0;
-        public double FaR69Scale = 1.0;
-        public bool FaUseR69 = true;
         public bool ChEn;
         public bool ChToFa;
         public bool ChNeedRebuild;
@@ -65,9 +59,6 @@ namespace ModbusASCIIClient.Models
         public double PendingRatioStar = double.NaN;
         public double PendingFaStar = double.NaN;
         public double PendingCStar = double.NaN;
-        public double PendingR69 = double.NaN;
-        public double PendingRHat = double.NaN;
-        public double PendingRZeroLive = double.NaN;
         public double PendingTecTemp = double.NaN;
         public bool HasPendingTec;
         public volatile bool HasPendingSample;
@@ -96,9 +87,6 @@ namespace ModbusASCIIClient.Models
             RatioStar = new RingBuffer<double>(maxPoints);
             FaStar = new RingBuffer<double>(maxPoints);
             CStar = new RingBuffer<double>(maxPoints);
-            R69 = new RingBuffer<double>(maxPoints);
-            RHat = new RingBuffer<double>(maxPoints);
-            RZeroLive = new RingBuffer<double>(maxPoints);
             TimeStamps = new RingBuffer<DateTime>(maxPoints);
             ChartSyncedCount = 0;
             HasPendingSample = false;
@@ -125,9 +113,6 @@ namespace ModbusASCIIClient.Models
             RatioStar.Clear();
             FaStar.Clear();
             CStar.Clear();
-            R69.Clear();
-            RHat.Clear();
-            RZeroLive.Clear();
             TimeStamps.Clear();
             ChartSyncedCount = 0;
             HasPendingSample = false;
@@ -149,9 +134,6 @@ namespace ModbusASCIIClient.Models
             PendingRatioStar = double.NaN;
             PendingFaStar = double.NaN;
             PendingCStar = double.NaN;
-            PendingR69 = double.NaN;
-            PendingRHat = double.NaN;
-            PendingRZeroLive = double.NaN;
             ChNeedRebuild = false;
         }
     }

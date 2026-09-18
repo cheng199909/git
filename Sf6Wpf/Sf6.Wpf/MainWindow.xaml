@@ -543,24 +543,10 @@
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,6"/>
                                             <DockPanel><Label Content="参考 0067" Width="96"/><TextBox x:Name="TxtRegPa0" IsReadOnly="True"/></DockPanel>
                                             <DockPanel><Label Content="测量 0068" Width="96"/><TextBox x:Name="TxtRegPa1" IsReadOnly="True"/></DockPanel>
-                                            <DockPanel><Label Content="R̂ 0069" Width="96"/><TextBox x:Name="TxtRegR69" IsReadOnly="True"/></DockPanel>
-                                            <TextBlock Text="FA=1−R/(k×R̂(T))。R̂ 优先用探头 0069（随温度变的零点比值），没有则用通道拟合 X̂/Ŷ。抓零点只更新残差 k，不冻死 0069。探头 000A 仍用 0047 单点，变温后会漂，以上位机 FA/C 为准。"
+                                            <TextBlock Text="FA=1−(X/Y)/ZERO，C=Gain×FA。X=0068 测量 PA1，Y=0067 参考 PA0。通氮气后抓零点比值。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,4"/>
-                                            <CheckBox x:Name="ChkUseR69" Content="用 0069 作 R̂(T)" IsChecked="True" Margin="4,0,4,4"/>
                                             <DockPanel>
-                                                <Label Content="0069缩放" Width="96"/>
-                                                <TextBox x:Name="TxtR69Scale" Text="1"/>
-                                            </DockPanel>
-                                            <DockPanel>
-                                                <Label Content="k 残差" Width="96"/>
-                                                <TextBox x:Name="TxtFaK" Text="1"/>
-                                            </DockPanel>
-                                            <DockPanel>
-                                                <Label Content="R_ZERO(T)" Width="96"/>
-                                                <TextBox x:Name="TxtRZeroLive" IsReadOnly="True"/>
-                                            </DockPanel>
-                                            <DockPanel>
-                                                <Label Content="R_ZERO冻" Width="96"/>
+                                                <Label Content="R_ZERO" Width="96"/>
                                                 <TextBox x:Name="TxtRZero"/>
                                             </DockPanel>
                                             <DockPanel>
@@ -572,7 +558,7 @@
                                                 <TextBox x:Name="TxtFaCalGas" Text="50"/>
                                             </DockPanel>
                                             <WrapPanel Margin="0,4,0,8">
-                                                <Button Content="抓零点 k" Style="{StaticResource OkBtn}" Click="BtnFaZero_Click"/>
+                                                <Button Content="抓零点比值" Style="{StaticResource OkBtn}" Click="BtnFaZero_Click"/>
                                                 <Button Content="用标气算Gain" Style="{StaticResource NeutralBtn}" Click="BtnFaGain_Click"/>
                                             </WrapPanel>
                                             <TextBlock Text="通道温补：按温度拟合参考/测量，再算补偿后的 R*/FA*/C*。可选一阶或二阶。"
@@ -746,12 +732,6 @@
                                   Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
                         <CheckBox x:Name="ChkRecCStar" Content="C补偿" VerticalAlignment="Center" Margin="0,0,8,0"
                                   Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
-                        <CheckBox x:Name="ChkRecR69" Content="0069" VerticalAlignment="Center" Margin="0,0,8,0"
-                                  Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
-                        <CheckBox x:Name="ChkRecRHat" Content="R̂" VerticalAlignment="Center" Margin="0,0,8,0"
-                                  Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
-                        <CheckBox x:Name="ChkRecRZeroLive" Content="R_ZERO(T)" VerticalAlignment="Center" Margin="0,0,8,0"
-                                  Checked="RecCol_Changed" Unchecked="RecCol_Changed"/>
                     </WrapPanel>
                     <DataGrid x:Name="GridRec" AutoGenerateColumns="False">
                         <DataGrid.Columns>
@@ -779,9 +759,6 @@
                             <DataGridTextColumn x:Name="ColRecRatioStar" Header="R补偿" Binding="{Binding RatioStar}" Width="90"/>
                             <DataGridTextColumn x:Name="ColRecFaStar" Header="FA补偿" Binding="{Binding FaStar}" Width="90"/>
                             <DataGridTextColumn x:Name="ColRecCStar" Header="C补偿" Binding="{Binding CStar}" Width="90"/>
-                            <DataGridTextColumn x:Name="ColRecR69" Header="0069" Binding="{Binding R69}" Width="90"/>
-                            <DataGridTextColumn x:Name="ColRecRHat" Header="R̂" Binding="{Binding RHat}" Width="90"/>
-                            <DataGridTextColumn x:Name="ColRecRZeroLive" Header="R_ZERO(T)" Binding="{Binding RZeroLive}" Width="110"/>
                         </DataGrid.Columns>
                     </DataGrid>
                 </DockPanel>
