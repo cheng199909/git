@@ -543,8 +543,11 @@
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,6"/>
                                             <DockPanel><Label Content="参考 0067" Width="96"/><TextBox x:Name="TxtRegPa0" IsReadOnly="True"/></DockPanel>
                                             <DockPanel><Label Content="测量 0068" Width="96"/><TextBox x:Name="TxtRegPa1" IsReadOnly="True"/></DockPanel>
-                                            <TextBlock Text="FA=1−(X/Y)/ZERO，C=Gain×FA。X=0068 测量 PA1，Y=0067 参考 PA0。通氮气后抓零点比值。"
+                                            <DockPanel><Label Content="ZERO_TC 0069" Width="96"/><TextBox x:Name="TxtRegR69" IsReadOnly="True"/></DockPanel>
+                                            <TextBlock Text="0069 为温度补偿后的 ZERO×10000（只读，固件隐式刷新）。0047 读同样是 ZERO×10000；写 1 触发零点校准，写其他值（&gt;100）直接设零点。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,4"/>
+                                            <TextBlock Text="FA=1−(X/Y)/ZERO，C=Gain×FA。X=0068 测量 PA1，Y=0067 参考 PA0。通氮气后抓零点比值。"
+                                                       TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,4"/>
                                             <DockPanel>
                                                 <Label Content="R_ZERO" Width="96"/>
                                                 <TextBox x:Name="TxtRZero"/>
@@ -641,11 +644,55 @@
                                                         Tag="ktybl" Click="BtnRegWriteOne_Click"/>
                                                 <TextBox x:Name="TxtKtyBl" IsReadOnly="True"/>
                                             </DockPanel>
+                                            <TextBlock Text="红外通道温补 00E4–00EF（EEPROM）。AMP 档案截距×1e5（文档：固件实时不用，仅存档）；A 一阶×1e9；B 二阶×1e10。填物理量十进制，写入时拆高低 16 位。"
+                                                       TextWrapping="Wrap" Margin="0,8,0,4" Foreground="{StaticResource Muted}"/>
+                                            <DockPanel>
+                                                <Label Content="参考AMP" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="refamp" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtOptRefAmp"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="参考A" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="refa" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtOptRefA"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="参考B" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="refb" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtOptRefB"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="测量AMP" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="actamp" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtOptActAmp"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="测量A" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="acta" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtOptActA"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="测量B" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="actb" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtOptActB"/>
+                                            </DockPanel>
+                                            <DockPanel Visibility="Collapsed"><TextBox x:Name="TxtOptRefAmpH"/><TextBox x:Name="TxtOptRefAmpL"/></DockPanel>
+                                            <DockPanel Visibility="Collapsed"><TextBox x:Name="TxtOptRefAH"/><TextBox x:Name="TxtOptRefAL"/></DockPanel>
+                                            <DockPanel Visibility="Collapsed"><TextBox x:Name="TxtOptRefBH"/><TextBox x:Name="TxtOptRefBL"/></DockPanel>
+                                            <DockPanel Visibility="Collapsed"><TextBox x:Name="TxtOptActAmpH"/><TextBox x:Name="TxtOptActAmpL"/></DockPanel>
+                                            <DockPanel Visibility="Collapsed"><TextBox x:Name="TxtOptActAH"/><TextBox x:Name="TxtOptActAL"/></DockPanel>
+                                            <DockPanel Visibility="Collapsed"><TextBox x:Name="TxtOptActBH"/><TextBox x:Name="TxtOptActBL"/></DockPanel>
                                             <WrapPanel Margin="0,8,0,0">
                                                 <Button x:Name="BtnRegAll" Content="读取全部" Style="{StaticResource OkBtn}" Click="BtnRegRead_Click"/>
                                                 <Button Content="写入可写项" Style="{StaticResource PrimaryBtn}" Click="BtnRegWrite_Click"/>
                                             </WrapPanel>
-                                            <TextBlock Text="可写项右侧「写入」只写该项；「写入可写项」一次写全部。零点 0047 写入 1 会触发探头零点校准（与通信页相同）。"
+                                            <TextBlock Text="可写项右侧「写入」只写该项；「写入可写项」一次写全部。零点 0047 写入 1 会触发探头零点校准（与通信页相同）；写入其他值则直接设置 ZERO×10000。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,0"/>
                                         </StackPanel>
                                         <StackPanel x:Name="PanFlt" Visibility="Collapsed">

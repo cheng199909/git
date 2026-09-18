@@ -3515,6 +3515,36 @@ namespace Sf6.Wpf
                                     break;
                             }
                             break;
+                        case "refamp":
+                            ok = PutOptI32(TxtOptRefAmp, ModbusRegisterMap.OptAmpScale,
+                                ModbusRegisterMap.RefTcAmpHAddr, ModbusRegisterMap.RefTcAmpLAddr, "REF AMP");
+                            await FinishOptWrite(ok, "REF AMP");
+                            break;
+                        case "refa":
+                            ok = PutOptI32(TxtOptRefA, ModbusRegisterMap.OptAScale,
+                                ModbusRegisterMap.RefTcAHAddr, ModbusRegisterMap.RefTcALAddr, "REF A");
+                            await FinishOptWrite(ok, "REF A");
+                            break;
+                        case "refb":
+                            ok = PutOptI32(TxtOptRefB, ModbusRegisterMap.OptBScale,
+                                ModbusRegisterMap.RefTcBHAddr, ModbusRegisterMap.RefTcBLAddr, "REF B");
+                            await FinishOptWrite(ok, "REF B");
+                            break;
+                        case "actamp":
+                            ok = PutOptI32(TxtOptActAmp, ModbusRegisterMap.OptAmpScale,
+                                ModbusRegisterMap.ActTcAmpHAddr, ModbusRegisterMap.ActTcAmpLAddr, "ACT AMP");
+                            await FinishOptWrite(ok, "ACT AMP");
+                            break;
+                        case "acta":
+                            ok = PutOptI32(TxtOptActA, ModbusRegisterMap.OptAScale,
+                                ModbusRegisterMap.ActTcAHAddr, ModbusRegisterMap.ActTcALAddr, "ACT A");
+                            await FinishOptWrite(ok, "ACT A");
+                            break;
+                        case "actb":
+                            ok = PutOptI32(TxtOptActB, ModbusRegisterMap.OptBScale,
+                                ModbusRegisterMap.ActTcBHAddr, ModbusRegisterMap.ActTcBLAddr, "ACT B");
+                            await FinishOptWrite(ok, "ACT B");
+                            break;
                         default:
                             ok = TryRegWriteOne(key, out row);
                             switch (ok)
@@ -3660,6 +3690,8 @@ namespace Sf6.Wpf
             TxtRegSn.Text = s.Sn;
             TxtRegVer.Text = s.Ver;
             FillKtyB32FromHl();
+            FillOptFromHl();
+            FillZeroTc();
             CmbRegFilt.SelectedIndex = s.Filt;
             TxtPtc2.Text = string.IsNullOrWhiteSpace(TxtRegPtc.Text) ? "—" : TxtRegPtc.Text;
             Hub.State.Probe.FiltMode = s.Filt;
@@ -3683,6 +3715,7 @@ namespace Sf6.Wpf
                 new t_RegBox { Addr = ModbusRegisterMap.LockinAddr, Box = TxtLockin, Kind = 0 },
                 new t_RegBox { Addr = ModbusRegisterMap.RefAmpAddr, Box = TxtRegPa0, Kind = 1 },
                 new t_RegBox { Addr = ModbusRegisterMap.ActAmpAddr, Box = TxtRegPa1, Kind = 1 },
+                new t_RegBox { Addr = ModbusRegisterMap.ZeroTcAddr, Box = TxtRegR69, Kind = 0 },
                 new t_RegBox { Addr = ModbusRegisterMap.ZeroAddr, Box = TxtRegZero, Kind = 0 },
                 new t_RegBox { Addr = ModbusRegisterMap.FullAddr, Box = TxtRegSpan, Kind = 0 },
                 new t_RegBox { Addr = ModbusRegisterMap.FacZeroAddr, Box = TxtFacZero, Kind = 0 },
@@ -3691,7 +3724,19 @@ namespace Sf6.Wpf
                 new t_RegBox { Addr = ModbusRegisterMap.KtyR25Addr, Box = TxtKtyR, Kind = 0 },
                 new t_RegBox { Addr = ModbusRegisterMap.KtyAAddr, Box = TxtKtyA, Kind = 1 },
                 new t_RegBox { Addr = ModbusRegisterMap.KtyBhAddr, Box = TxtKtyBh, Kind = 2 },
-                new t_RegBox { Addr = ModbusRegisterMap.KtyBlAddr, Box = TxtKtyBl, Kind = 2 }
+                new t_RegBox { Addr = ModbusRegisterMap.KtyBlAddr, Box = TxtKtyBl, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.RefTcAmpHAddr, Box = TxtOptRefAmpH, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.RefTcAmpLAddr, Box = TxtOptRefAmpL, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.RefTcAHAddr, Box = TxtOptRefAH, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.RefTcALAddr, Box = TxtOptRefAL, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.RefTcBHAddr, Box = TxtOptRefBH, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.RefTcBLAddr, Box = TxtOptRefBL, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.ActTcAmpHAddr, Box = TxtOptActAmpH, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.ActTcAmpLAddr, Box = TxtOptActAmpL, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.ActTcAHAddr, Box = TxtOptActAH, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.ActTcALAddr, Box = TxtOptActAL, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.ActTcBHAddr, Box = TxtOptActBH, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.ActTcBLAddr, Box = TxtOptActBL, Kind = 2 }
             };
         }
 
@@ -3716,6 +3761,18 @@ namespace Sf6.Wpf
                         break;
                 }
             }
+            AddOptPair(xs, TxtOptRefAmp, ModbusRegisterMap.OptAmpScale,
+                ModbusRegisterMap.RefTcAmpHAddr, ModbusRegisterMap.RefTcAmpLAddr, "REF AMP");
+            AddOptPair(xs, TxtOptRefA, ModbusRegisterMap.OptAScale,
+                ModbusRegisterMap.RefTcAHAddr, ModbusRegisterMap.RefTcALAddr, "REF A");
+            AddOptPair(xs, TxtOptRefB, ModbusRegisterMap.OptBScale,
+                ModbusRegisterMap.RefTcBHAddr, ModbusRegisterMap.RefTcBLAddr, "REF B");
+            AddOptPair(xs, TxtOptActAmp, ModbusRegisterMap.OptAmpScale,
+                ModbusRegisterMap.ActTcAmpHAddr, ModbusRegisterMap.ActTcAmpLAddr, "ACT AMP");
+            AddOptPair(xs, TxtOptActA, ModbusRegisterMap.OptAScale,
+                ModbusRegisterMap.ActTcAHAddr, ModbusRegisterMap.ActTcALAddr, "ACT A");
+            AddOptPair(xs, TxtOptActB, ModbusRegisterMap.OptBScale,
+                ModbusRegisterMap.ActTcBHAddr, ModbusRegisterMap.ActTcBLAddr, "ACT B");
             return xs.ToArray();
         }
 
@@ -3785,6 +3842,112 @@ namespace Sf6.Wpf
                     break;
             }
             return ok;
+        }
+
+        private int PutOptI32(TextBox box, double scale, ushort hiAddr, ushort loAddr, string name)
+        {
+            int n;
+            int ok;
+            short hi;
+            ushort lo;
+            n = 0;
+            ok = 0;
+            switch ((box != null) && (TempCorr.OptParse(box.Text, scale, out n) == 1) ? 1 : 0)
+            {
+                case 1:
+                    TempCorr.PtcSplitI32(n, out hi, out lo);
+                    ApplyPutReg(new t_RegW { Addr = hiAddr, Val = (ushort)hi, Name = name + "高" });
+                    ApplyPutReg(new t_RegW { Addr = loAddr, Val = lo, Name = name + "低" });
+                    ok = 1;
+                    break;
+                default:
+                    break;
+            }
+            return ok;
+        }
+
+        private static void AddOptPair(List<t_RegW> xs, TextBox box, double scale,
+            ushort hiAddr, ushort loAddr, string name)
+        {
+            int n;
+            short hi;
+            ushort lo;
+            n = 0;
+            switch ((box != null) && (TempCorr.OptParse(box.Text, scale, out n) == 1) ? 1 : 0)
+            {
+                case 1:
+                    TempCorr.PtcSplitI32(n, out hi, out lo);
+                    xs.Add(new t_RegW { Addr = hiAddr, Val = (ushort)hi, Name = name + "高" });
+                    xs.Add(new t_RegW { Addr = loAddr, Val = lo, Name = name + "低" });
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private async Task FinishOptWrite(int ok, string name)
+        {
+            switch (ok)
+            {
+                case 1:
+                    Hub.Hub_RecOp("写寄存器", name, CurTab());
+                    await ReadRegsAsync();
+                    break;
+                default:
+                    Tip(name + " 请填十进制物理量（AMP×1e5，A×1e9，B×1e10）");
+                    break;
+            }
+        }
+
+        private void FillZeroTc()
+        {
+            int raw;
+            switch (int.TryParse((TxtRegR69 != null) ? TxtRegR69.Text : "", NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out raw) ? 1 : 0)
+            {
+                case 1:
+                    TxtRegR69.Text = raw.ToString(CultureInfo.InvariantCulture)
+                        + "  (" + (raw / ModbusRegisterMap.ZeroScale).ToString("G7", CultureInfo.InvariantCulture) + ")";
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void FillOptFromHl()
+        {
+            FillOptOne(TxtOptRefAmpH, TxtOptRefAmpL, TxtOptRefAmp, ModbusRegisterMap.OptAmpScale);
+            FillOptOne(TxtOptRefAH, TxtOptRefAL, TxtOptRefA, ModbusRegisterMap.OptAScale);
+            FillOptOne(TxtOptRefBH, TxtOptRefBL, TxtOptRefB, ModbusRegisterMap.OptBScale);
+            FillOptOne(TxtOptActAmpH, TxtOptActAmpL, TxtOptActAmp, ModbusRegisterMap.OptAmpScale);
+            FillOptOne(TxtOptActAH, TxtOptActAL, TxtOptActA, ModbusRegisterMap.OptAScale);
+            FillOptOne(TxtOptActBH, TxtOptActBL, TxtOptActB, ModbusRegisterMap.OptBScale);
+        }
+
+        private static void FillOptOne(TextBox hiBox, TextBox loBox, TextBox dst, double scale)
+        {
+            int hi;
+            int lo;
+            int n;
+            string a;
+            string b;
+            a = (hiBox != null) ? (hiBox.Text ?? "") : "";
+            b = (loBox != null) ? (loBox.Text ?? "") : "";
+            a = a.Trim();
+            b = b.Trim();
+            switch ((a.Length == 0) || (b.Length == 0) || (a == "失败") || (b == "失败") ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    hi = ParseWord16(a, 0);
+                    lo = ParseWord16(b, 0);
+                    n = TempCorr.PtcJoinI32(hi, lo);
+                    dst.Text = TempCorr.OptFmt(n, scale);
+                    hiBox.Text = TempCorr.PtcFmtHex16(hi);
+                    loBox.Text = TempCorr.PtcFmtHex16(lo);
+                    break;
+            }
         }
 
         private void FillKtyB32FromHl()

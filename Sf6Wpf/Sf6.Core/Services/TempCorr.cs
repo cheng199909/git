@@ -480,6 +480,51 @@ namespace ModbusASCIIClient.Services
             return r;
         }
 
+        /* 探头 00E4–00EF：AMP×1e5、A×1e9、B×1e10，拆成有符号 32 位高低 16。 */
+        public static int OptPack(double v, double scale)
+        {
+            long n;
+            n = (long)Math.Round(v * scale);
+            n = (n > int.MaxValue) ? int.MaxValue : n;
+            n = (n < int.MinValue) ? int.MinValue : n;
+            return (int)n;
+        }
+
+        public static double OptUnpack(int n, double scale)
+        {
+            return n / scale;
+        }
+
+        /* 1=按物理量×scale 打包；也可直接填有符号 32 位整数。 */
+        public static int OptParse(string s, double scale, out int n)
+        {
+            double v;
+            int ok;
+            n = 0;
+            switch (string.IsNullOrWhiteSpace(s) || (s.Trim() == "失败") ? 1 : 0)
+            {
+                case 1:
+                    return 0;
+                default:
+                    break;
+            }
+            ok = double.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v) ? 1 : 0;
+            ok = (ok == 1) ? 1 : (double.TryParse(s.Trim(), out v) ? 1 : 0);
+            switch (ok)
+            {
+                case 1:
+                    n = OptPack(v, scale);
+                    return 1;
+                default:
+                    return PtcParseI32(s, out n);
+            }
+        }
+
+        public static string OptFmt(int n, double scale)
+        {
+            return OptUnpack(n, scale).ToString("G9", CultureInfo.InvariantCulture);
+        }
+
         public static t_RelPack RelPack(int kind, double t0, int mode, double k1, double k2,
             double[] c, double[] t, double[] corr, int n)
         {
