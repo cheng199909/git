@@ -127,48 +127,76 @@ namespace ModbusASCIIClient.Services
             return r;
         }
 
-        /* 通道对温度：Ŷ=Y0−k1ΔT−k2ΔT²；Y*=Apply=Y−(Ŷ−Y0)。无模型时拟合值为 NaN。 */
+        /* 一阶/二阶：Ŷ=Y0−k1ΔT−k2ΔT²，Y*=Y−(Ŷ−Y0)。比例(方案B)：Ŷ=Y0·g(T)，Y*=Y/g(T)，g=1+k1ΔT+k2ΔT²。 */
         public static void AmpEval(int mode, double amp, double t, double t0,
             double y0, double k1, double k2, out double hat, out double star)
         {
-            int m;
+            int rat;
             double k2u;
             double d;
+            double g;
             int has;
-            m = (mode == ModeQuad) ? ModeQuad : ModeLin;
-            k2u = (m == ModeQuad) ? k2 : 0.0;
+            rat = (mode == ModeRat) ? 1 : 0;
+            k2u = ((mode == ModeQuad) || (rat == 1)) ? k2 : 0.0;
             d = t - t0;
-            star = Apply(m, amp, t, t0, k1, k2u);
             has = ((Math.Abs(y0) > 1.0e-6) || (Math.Abs(k1) > 1.0e-18) || (Math.Abs(k2u) > 1.0e-18)) ? 1 : 0;
             hat = double.NaN;
-            switch (has)
+            star = amp;
+            switch (rat)
             {
                 case 1:
-                    hat = y0 - (k1 * d) - (k2u * d * d);
+                    g = 1.0 + (k1 * d) + (k2u * d * d);
+                    star = (Math.Abs(g) < DenEps) ? amp : (amp / g);
+                    switch (has)
+                    {
+                        case 1:
+                            hat = y0 * g;
+                            break;
+                        default:
+                            break;
+                    }
                     break;
                 default:
+                    star = Apply((mode == ModeQuad) ? ModeQuad : ModeLin, amp, t, t0, k1, k2u);
+                    switch (has)
+                    {
+                        case 1:
+                            hat = y0 - (k1 * d) - (k2u * d * d);
+                            break;
+                        default:
+                            break;
+                    }
                     break;
             }
         }
 
-        /* Ŷ = Y0 − k1ΔT − k2ΔT² → Ŷ = Y0 + a1(T−T0) + a2(T−T0)²，a1=−k1。 */
+        /* 一阶/二阶：Ŷ = Y0 + a1ΔT + a2ΔT²，a1=−k1。比例：Y = Y25×(1+mΔT+nΔT²)。 */
         public static string AmpEq(string lhs, int mode, double t0, double y0, double k1, double k2)
         {
             double a1;
             double a2;
             string d;
             string s;
-            a1 = -k1;
-            a2 = (mode == ModeQuad) ? -k2 : 0.0;
             d = "(T−" + t0.ToString("F2", CultureInfo.InvariantCulture) + ")";
-            s = (lhs ?? "Y") + " = " + y0.ToString("F1", CultureInfo.InvariantCulture);
-            s += AmpTerm(a1, d);
-            switch (mode == ModeQuad ? 1 : 0)
+            switch (mode == ModeRat ? 1 : 0)
             {
                 case 1:
-                    s += AmpTerm(a2, d + "²");
+                    s = (lhs ?? "Y") + " = " + y0.ToString("F1", CultureInfo.InvariantCulture)
+                        + "×(1" + AmpTerm(k1, d) + AmpTerm(k2, d + "²") + ")";
                     break;
                 default:
+                    a1 = -k1;
+                    a2 = (mode == ModeQuad) ? -k2 : 0.0;
+                    s = (lhs ?? "Y") + " = " + y0.ToString("F1", CultureInfo.InvariantCulture);
+                    s += AmpTerm(a1, d);
+                    switch (mode == ModeQuad ? 1 : 0)
+                    {
+                        case 1:
+                            s += AmpTerm(a2, d + "²");
+                            break;
+                        default:
+                            break;
+                    }
                     break;
             }
             return s;

@@ -564,7 +564,7 @@
                                                 <Button Content="抓零点比值" Style="{StaticResource OkBtn}" Click="BtnFaZero_Click"/>
                                                 <Button Content="用标气算Gain" Style="{StaticResource NeutralBtn}" Click="BtnFaGain_Click"/>
                                             </WrapPanel>
-                                            <TextBlock Text="通道温补：按温度拟合参考/测量，再算补偿后的 R*/FA*/C*。可选一阶或二阶。"
+                                            <TextBlock Text="通道温补：一阶/二阶为加减；比例(方案B)为 g(T)=1+αΔT+βΔT²，补偿用除法 A25=A(T)/g(T)，T0=25℃。再算 R25、FA、C。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,4"/>
                                             <CheckBox x:Name="ChkChCorr" Content="启用通道温补" Margin="4,0,4,4"/>
                                             <CheckBox x:Name="ChkChToFa" Content="应用到 FA/C 显示" Margin="4,0,4,4"/>
@@ -573,6 +573,7 @@
                                                 <ComboBox x:Name="CmbChMode">
                                                     <ComboBoxItem Content="一阶" IsSelected="True"/>
                                                     <ComboBoxItem Content="二阶"/>
+                                                    <ComboBoxItem Content="比例"/>
                                                 </ComboBox>
                                             </DockPanel>
                                             <DockPanel>
@@ -581,6 +582,8 @@
                                             </DockPanel>
                                             <WrapPanel Margin="0,4,0,4">
                                                 <Button Content="自动拟合" Style="{StaticResource OkBtn}" Click="BtnChFit_Click"/>
+                                                <Button Content="拟合填入00E4–00EF" Style="{StaticResource NeutralBtn}" Click="BtnChFitToOpt_Click"/>
+                                                <Button Content="从00E4–00EF载入" Style="{StaticResource NeutralBtn}" Click="BtnOptToCh_Click"/>
                                             </WrapPanel>
                                             <TextBlock x:Name="LblChFit" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
                                             <DockPanel>
@@ -644,40 +647,40 @@
                                                         Tag="ktybl" Click="BtnRegWriteOne_Click"/>
                                                 <TextBox x:Name="TxtKtyBl" IsReadOnly="True"/>
                                             </DockPanel>
-                                            <TextBlock Text="红外通道温补 00E4–00EF（EEPROM）。AMP 档案截距×1e5（文档：固件实时不用，仅存档）；A 一阶×1e9；B 二阶×1e10。填物理量十进制，写入时拆高低 16 位。"
+                                            <TextBlock Text="红外通道温补 00E4–00EF（EEPROM）。方案B：Y25/X25=AMP×1e5；参考 m,n 与测量 a,b 为 A×1e9、B×1e10。补偿为除法 A25=A(T)/g(T)。填物理量十进制，写入时拆高低 16 位。"
                                                        TextWrapping="Wrap" Margin="0,8,0,4" Foreground="{StaticResource Muted}"/>
                                             <DockPanel>
-                                                <Label Content="参考AMP" Width="96"/>
+                                                <Label Content="参考Y25" Width="96"/>
                                                 <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
                                                         Tag="refamp" Click="BtnRegWriteOne_Click"/>
                                                 <TextBox x:Name="TxtOptRefAmp"/>
                                             </DockPanel>
                                             <DockPanel>
-                                                <Label Content="参考A" Width="96"/>
+                                                <Label Content="参考m" Width="96"/>
                                                 <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
                                                         Tag="refa" Click="BtnRegWriteOne_Click"/>
                                                 <TextBox x:Name="TxtOptRefA"/>
                                             </DockPanel>
                                             <DockPanel>
-                                                <Label Content="参考B" Width="96"/>
+                                                <Label Content="参考n" Width="96"/>
                                                 <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
                                                         Tag="refb" Click="BtnRegWriteOne_Click"/>
                                                 <TextBox x:Name="TxtOptRefB"/>
                                             </DockPanel>
                                             <DockPanel>
-                                                <Label Content="测量AMP" Width="96"/>
+                                                <Label Content="测量X25" Width="96"/>
                                                 <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
                                                         Tag="actamp" Click="BtnRegWriteOne_Click"/>
                                                 <TextBox x:Name="TxtOptActAmp"/>
                                             </DockPanel>
                                             <DockPanel>
-                                                <Label Content="测量A" Width="96"/>
+                                                <Label Content="测量a" Width="96"/>
                                                 <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
                                                         Tag="acta" Click="BtnRegWriteOne_Click"/>
                                                 <TextBox x:Name="TxtOptActA"/>
                                             </DockPanel>
                                             <DockPanel>
-                                                <Label Content="测量B" Width="96"/>
+                                                <Label Content="测量b" Width="96"/>
                                                 <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
                                                         Tag="actb" Click="BtnRegWriteOne_Click"/>
                                                 <TextBox x:Name="TxtOptActB"/>

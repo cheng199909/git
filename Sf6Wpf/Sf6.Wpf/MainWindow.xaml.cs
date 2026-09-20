@@ -1741,13 +1741,13 @@ namespace Sf6.Wpf
             m = Hub.State.Monitor;
             ChkChCorr.IsChecked = cfg.ChEn;
             ChkChToFa.IsChecked = cfg.ChToFa;
-            CmbChMode.SelectedIndex = ClampIdx(cfg.ChMode, 1);
+            CmbChMode.SelectedIndex = ChModeIdx(cfg.ChMode);
             TxtChT0.Text = ((cfg.ChT0 > 0) ? cfg.ChT0 : 25.0).ToString("F2", CultureInfo.InvariantCulture);
             lock (Hub.State.DataLock)
             {
                 m.ChEn = cfg.ChEn;
                 m.ChToFa = cfg.ChToFa;
-                m.ChMode = ClampIdx(cfg.ChMode, 1);
+                m.ChMode = ChModeIdx(cfg.ChMode);
                 m.ChT0 = (cfg.ChT0 > 0) ? cfg.ChT0 : 25.0;
                 m.Pa0Y0 = cfg.ChY0;
                 m.Pa0K1 = cfg.ChYk1;
@@ -1768,10 +1768,31 @@ namespace Sf6.Wpf
                 case 1:
                     break;
                 default:
-                    s = ((m.ChMode == TempCorr.ModeQuad) ? "二阶" : "一阶")
+                    s = CorrName(m.ChMode)
                         + "  T0=" + m.ChT0.ToString("F2", CultureInfo.InvariantCulture)
-                        + "℃\n参考 " + ChAmpEq("Ŷ", m.ChMode, m.ChT0, m.Pa0Y0, m.Pa0K1, m.Pa0K2)
-                        + "\n测量 " + ChAmpEq("X̂", m.ChMode, m.ChT0, m.Pa1X0, m.Pa1K1, m.Pa1K2);
+                        + "℃\n参考 " + ChAmpEq((m.ChMode == TempCorr.ModeRat) ? "Y" : "Ŷ",
+                            m.ChMode, m.ChT0, m.Pa0Y0, m.Pa0K1, m.Pa0K2)
+                        + ChRatHint("Y", "m", "n", m.ChMode, m.Pa0K1, m.Pa0K2)
+                        + "\n测量 " + ChAmpEq((m.ChMode == TempCorr.ModeRat) ? "X" : "X̂",
+                            m.ChMode, m.ChT0, m.Pa1X0, m.Pa1K1, m.Pa1K2)
+                        + ChRatHint("X", "a", "b", m.ChMode, m.Pa1K1, m.Pa1K2);
+                    break;
+            }
+            return s;
+        }
+
+        private static string ChRatHint(string ch, string p1, string p2, int mode, double k1, double k2)
+        {
+            string s;
+            s = "";
+            switch (mode == TempCorr.ModeRat ? 1 : 0)
+            {
+                case 1:
+                    s = "\n  " + ch + "25=" + ch + "/(1+" + p1 + "ΔT+" + p2 + "ΔT²)  "
+                        + p1 + "=" + k1.ToString("G7", CultureInfo.InvariantCulture)
+                        + "  " + p2 + "=" + k2.ToString("G7", CultureInfo.InvariantCulture);
+                    break;
+                default:
                     break;
             }
             return s;
@@ -1819,7 +1840,7 @@ namespace Sf6.Wpf
             m = Hub.State.Monitor;
             en = ChkChCorr.IsChecked == true;
             toFa = ChkChToFa.IsChecked == true;
-            mode = ClampIdx(CmbChMode.SelectedIndex, 1);
+            mode = ChModeIdx(CmbChMode.SelectedIndex);
             t0 = ParseDouble(TxtChT0.Text, m.ChT0);
             chg = ((en != m.ChEn) || (toFa != m.ChToFa) || (mode != m.ChMode)
                 || (Math.Abs(m.ChT0 - t0) > 1.0e-12)) ? 1 : 0;
@@ -1970,15 +1991,37 @@ namespace Sf6.Wpf
             double ratio;
             double fa;
             double c;
+            double yHat;
+            double xHat;
+            double yStar;
+            double xStar;
+            t_MonitorBuf m;
+            string how;
             y = 0;
             x = 0;
+            how = "R";
             switch (TryTakeAmp(out x, out y) ? 1 : 0)
             {
                 case 0:
                     Tip("无法读取 0067/0068，请先连接并确认探头已上报幅值");
                     break;
                 default:
+                    m = Hub.State.Monitor;
+                    SyncChParm();
                     MonitorService.FaEval(x, y, 1.0, 0, out ratio, out fa, out c);
+                    switch ((m.ChEn && !double.IsNaN(m.PendingTemp)) ? 1 : 0)
+                    {
+                        case 1:
+                            TempCorr.AmpEval(m.ChMode, (double)y, m.PendingTemp, m.ChT0,
+                                m.Pa0Y0, m.Pa0K1, m.Pa0K2, out yHat, out yStar);
+                            TempCorr.AmpEval(m.ChMode, (double)x, m.PendingTemp, m.ChT0,
+                                m.Pa1X0, m.Pa1K1, m.Pa1K2, out xHat, out xStar);
+                            MonitorService.FaEvalD(xStar, yStar, 1.0, 0, out ratio, out fa, out c);
+                            how = (m.ChMode == TempCorr.ModeRat) ? "R25" : "R*";
+                            break;
+                        default:
+                            break;
+                    }
                     switch (double.IsNaN(ratio) ? 1 : 0)
                     {
                         case 1:
@@ -1989,7 +2032,9 @@ namespace Sf6.Wpf
                             Hub.State.Monitor.FaRZero = ratio;
                             RebuildFa();
                             PaintFaBox(Hub.State.Monitor);
-                            Log("已抓零点比值 R_ZERO=" + TxtRZero.Text + " (X=" + x + " Y=" + y + ")");
+                            Log("已抓零点比值 R_ZERO=" + TxtRZero.Text
+                                + " (" + how + " X=" + x.ToString(CultureInfo.InvariantCulture)
+                                + " Y=" + y.ToString(CultureInfo.InvariantCulture) + ")");
                             Hub.Hub_RecOp("FA", "抓零点比值 " + TxtRZero.Text, CurTab());
                             UiDirty = true;
                             break;
@@ -2047,20 +2092,28 @@ namespace Sf6.Wpf
             string msg;
             SyncChParm();
             m = Hub.State.Monitor;
-            mode = ClampIdx(CmbChMode.SelectedIndex, 1);
+            mode = ChModeIdx(CmbChMode.SelectedIndex);
             lock (Hub.State.DataLock)
             {
                 ny = CopyAmpT(m.Pa0, m.Temperature, out y, out ty);
                 nx = CopyAmpT(m.Pa1, m.Temperature, out x, out tx);
             }
             t0 = ParseDouble(TxtChT0.Text, 0);
-            switch ((t0 <= 0) && (ny > 0) ? 1 : 0)
+            switch (mode == TempCorr.ModeRat ? 1 : 0)
             {
                 case 1:
-                    t0 = MeanOf(ty, ny);
+                    t0 = ModbusRegisterMap.PtcT0;
                     break;
                 default:
-                    t0 = (t0 <= 0) ? Corr.RefT : t0;
+                    switch ((t0 <= 0) && (ny > 0) ? 1 : 0)
+                    {
+                        case 1:
+                            t0 = MeanOf(ty, ny);
+                            break;
+                        default:
+                            t0 = (t0 <= 0) ? Corr.RefT : t0;
+                            break;
+                    }
                     break;
             }
             yAns = TempCorr.Fit(mode, t0, y, ty, ny);
@@ -2083,7 +2136,7 @@ namespace Sf6.Wpf
                             case 1:
                                 m.Pa0Y0 = yAns.Y0;
                                 m.Pa0K1 = yAns.K1;
-                                m.Pa0K2 = (mode == TempCorr.ModeQuad) ? yAns.K2 : 0.0;
+                                m.Pa0K2 = (mode == TempCorr.ModeLin) ? 0.0 : yAns.K2;
                                 break;
                             default:
                                 break;
@@ -2093,7 +2146,7 @@ namespace Sf6.Wpf
                             case 1:
                                 m.Pa1X0 = xAns.Y0;
                                 m.Pa1K1 = xAns.K1;
-                                m.Pa1K2 = (mode == TempCorr.ModeQuad) ? xAns.K2 : 0.0;
+                                m.Pa1K2 = (mode == TempCorr.ModeLin) ? 0.0 : xAns.K2;
                                 break;
                             default:
                                 break;
@@ -2106,6 +2159,86 @@ namespace Sf6.Wpf
                     LblChFit.Text = msg;
                     Log("通道温补拟合 " + msg);
                     Hub.Hub_RecOp("通道温补", msg, CurTab());
+                    UiDirty = true;
+                    break;
+            }
+        }
+
+        private void BtnChFitToOpt_Click(object sender, RoutedEventArgs e)
+        {
+            t_MonitorBuf m;
+            string msg;
+            m = Hub.State.Monitor;
+            switch (m.ChMode == TempCorr.ModeRat ? 1 : 0)
+            {
+                case 0:
+                    Tip("请先用比例(方案B)拟合。一阶/二阶的 k 符号约定不同，不能写入 00E4–00EF");
+                    break;
+                default:
+                    TxtOptRefAmp.Text = m.Pa0Y0.ToString("G9", CultureInfo.InvariantCulture);
+                    TxtOptRefA.Text = m.Pa0K1.ToString("G9", CultureInfo.InvariantCulture);
+                    TxtOptRefB.Text = m.Pa0K2.ToString("G9", CultureInfo.InvariantCulture);
+                    TxtOptActAmp.Text = m.Pa1X0.ToString("G9", CultureInfo.InvariantCulture);
+                    TxtOptActA.Text = m.Pa1K1.ToString("G9", CultureInfo.InvariantCulture);
+                    TxtOptActB.Text = m.Pa1K2.ToString("G9", CultureInfo.InvariantCulture);
+                    msg = "已填入 Y25/m/n 与 X25/a/b，需点写入才会下发探头";
+                    switch (Math.Abs(m.ChT0 - ModbusRegisterMap.PtcT0) > 0.5 ? 1 : 0)
+                    {
+                        case 1:
+                            msg = msg + "。T0=" + m.ChT0.ToString("F2", CultureInfo.InvariantCulture)
+                                + "℃，方案B 应为 25℃";
+                            break;
+                        default:
+                            break;
+                    }
+                    LblChFit.Text = ChFitLine(m) + "\n" + msg;
+                    Tip(msg);
+                    Log(msg);
+                    break;
+            }
+        }
+
+        private void BtnOptToCh_Click(object sender, RoutedEventArgs e)
+        {
+            t_MonitorBuf m;
+            double y25;
+            double km;
+            double kn;
+            double x25;
+            double ka;
+            double kb;
+            y25 = ParseDouble(TxtOptRefAmp.Text, 0);
+            km = ParseDouble(TxtOptRefA.Text, 0);
+            kn = ParseDouble(TxtOptRefB.Text, 0);
+            x25 = ParseDouble(TxtOptActAmp.Text, 0);
+            ka = ParseDouble(TxtOptActA.Text, 0);
+            kb = ParseDouble(TxtOptActB.Text, 0);
+            switch (((Math.Abs(y25) < 1.0e-6) && (Math.Abs(x25) < 1.0e-6)) ? 1 : 0)
+            {
+                case 1:
+                    Tip("请先读取 00E4–00EF");
+                    break;
+                default:
+                    CmbChMode.SelectedIndex = TempCorr.ModeRat;
+                    TxtChT0.Text = ModbusRegisterMap.PtcT0.ToString("F2", CultureInfo.InvariantCulture);
+                    ChkChCorr.IsChecked = true;
+                    m = Hub.State.Monitor;
+                    lock (Hub.State.DataLock)
+                    {
+                        m.ChMode = TempCorr.ModeRat;
+                        m.ChT0 = ModbusRegisterMap.PtcT0;
+                        m.Pa0Y0 = y25;
+                        m.Pa0K1 = km;
+                        m.Pa0K2 = kn;
+                        m.Pa1X0 = x25;
+                        m.Pa1K1 = ka;
+                        m.Pa1K2 = kb;
+                        m.ChEn = true;
+                        m.ChNeedRebuild = true;
+                    }
+                    LblChFit.Text = ChFitLine(m) + "\n已从 00E4–00EF 载入比例(方案B)";
+                    Log("通道温补从 00E4–00EF 载入");
+                    Hub.Hub_RecOp("通道温补", "从 00E4–00EF 载入", CurTab());
                     UiDirty = true;
                     break;
             }
@@ -4784,7 +4917,7 @@ namespace Sf6.Wpf
             cfg.FaCalGas = ParseDouble(TxtFaCalGas.Text, 50);
             cfg.ChEn = ChkChCorr.IsChecked == true;
             cfg.ChToFa = ChkChToFa.IsChecked == true;
-            cfg.ChMode = ClampIdx(CmbChMode.SelectedIndex, 1);
+            cfg.ChMode = ChModeIdx(CmbChMode.SelectedIndex);
             cfg.ChT0 = ParseDouble(TxtChT0.Text, Hub.State.Monitor.ChT0);
             cfg.ChY0 = Hub.State.Monitor.Pa0Y0;
             cfg.ChYk1 = Hub.State.Monitor.Pa0K1;
@@ -4990,7 +5123,7 @@ namespace Sf6.Wpf
                         + " 0065=" + ((Hub.State.Probe.FiltMode == 1) ? "滤波" : "原始")
                         + " FLAGS=0x" + Hub.State.Probe.Flag.ToString("X4")
                         + " " + Hub.State.Probe.Text
-                        + " 通道温补=" + (m.ChEn ? (((m.ChMode == TempCorr.ModeQuad) ? "二阶" : "一阶")
+                        + " 通道温补=" + (m.ChEn ? (CorrName(m.ChMode)
                             + " T0=" + m.ChT0.ToString("F2", CultureInfo.InvariantCulture)
                             + " Y0=" + m.Pa0Y0.ToString("F1", CultureInfo.InvariantCulture)
                             + " X0=" + m.Pa1X0.ToString("F1", CultureInfo.InvariantCulture))
@@ -5984,6 +6117,11 @@ namespace Sf6.Wpf
         #endregion
 
         #region 工具
+
+        private static int ChModeIdx(int v)
+        {
+            return ClampIdx(v, TempCorr.ModeRat);
+        }
 
         private static int ClampIdx(int v, int max)
         {
