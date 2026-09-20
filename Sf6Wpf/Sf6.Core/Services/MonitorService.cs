@@ -265,7 +265,23 @@ namespace ModbusASCIIClient.Services
             return ok;
         }
 
-        public static void FaEval(short x, short y, double rZero, double gain,
+        /* C = K0×FA×(SPAN/10000)。10000 为增益 1。 */
+        public static double FaConc(double fa, double k0, double span)
+        {
+            double c;
+            c = double.NaN;
+            switch ((double.IsNaN(fa) || (k0 <= 1.0e-12) || (span <= 1.0e-12)) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    c = k0 * fa * (span / ModbusRegisterMap.FaSpanScale);
+                    break;
+            }
+            return c;
+        }
+
+        public static void FaEval(short x, short y, double rZero, double k0, double span,
             out double ratio, out double fa, out double c)
         {
             ratio = double.NaN;
@@ -281,14 +297,7 @@ namespace ModbusASCIIClient.Services
                     {
                         case 1:
                             fa = 1.0 - (ratio / rZero);
-                            switch (gain > 0.0 ? 1 : 0)
-                            {
-                                case 1:
-                                    c = gain * fa;
-                                    break;
-                                default:
-                                    break;
-                            }
+                            c = FaConc(fa, k0, span);
                             break;
                         default:
                             break;
@@ -297,7 +306,7 @@ namespace ModbusASCIIClient.Services
             }
         }
 
-        public static void FaEvalD(double x, double y, double rZero, double gain,
+        public static void FaEvalD(double x, double y, double rZero, double k0, double span,
             out double ratio, out double fa, out double c)
         {
             ratio = double.NaN;
@@ -313,14 +322,7 @@ namespace ModbusASCIIClient.Services
                     {
                         case 1:
                             fa = 1.0 - (ratio / rZero);
-                            switch (gain > 0.0 ? 1 : 0)
-                            {
-                                case 1:
-                                    c = gain * fa;
-                                    break;
-                                default:
-                                    break;
-                            }
+                            c = FaConc(fa, k0, span);
                             break;
                         default:
                             break;
@@ -349,7 +351,7 @@ namespace ModbusASCIIClient.Services
                         mon.Pa0Y0, mon.Pa0K1, mon.Pa0K2, out yHat, out yStar);
                     TempCorr.AmpEval(mon.ChMode, mon.PendingPa1, t, mon.ChT0,
                         mon.Pa1X0, mon.Pa1K1, mon.Pa1K2, out xHat, out xStar);
-                    FaEvalD(xStar, yStar, mon.FaRZero, mon.FaGain, out ratio, out fa, out c);
+                    FaEvalD(xStar, yStar, mon.FaRZero, mon.FaK0, mon.FaGain, out ratio, out fa, out c);
                     break;
             }
         }
@@ -404,7 +406,7 @@ namespace ModbusASCIIClient.Services
                 switch (ampOk ? 1 : 0)
                 {
                     case 1:
-                        FaEval(ampX, ampY, mon.FaRZero, mon.FaGain, out ratio, out fa, out fac);
+                        FaEval(ampX, ampY, mon.FaRZero, mon.FaK0, mon.FaGain, out ratio, out fa, out fac);
                         mon.PendingPa0 = ampY;
                         mon.PendingPa1 = ampX;
                         break;

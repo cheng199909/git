@@ -1703,11 +1703,25 @@ namespace Sf6.Wpf
 
         private void FillFaTxt(t_AppConfig cfg)
         {
+            double k0;
+            double span;
+            k0 = cfg.FaK0;
+            span = cfg.FaGain;
+            switch (((k0 <= 1.0e-12) && (span > 1.0e-12) && (span < 5000.0)) ? 1 : 0)
+            {
+                case 1:
+                    k0 = span;
+                    span = ModbusRegisterMap.FaSpanScale;
+                    break;
+                default:
+                    break;
+            }
             TxtRZero.Text = (cfg.FaRZero > 0) ? cfg.FaRZero.ToString("G7", CultureInfo.InvariantCulture) : "";
-            TxtFaGain.Text = (cfg.FaGain > 0) ? cfg.FaGain.ToString("G7", CultureInfo.InvariantCulture) : "";
+            TxtFaGain.Text = (span > 0) ? span.ToString("G7", CultureInfo.InvariantCulture) : "";
             TxtFaCalGas.Text = ((cfg.FaCalGas > 0) ? cfg.FaCalGas : 50).ToString("G7", CultureInfo.InvariantCulture);
             Hub.State.Monitor.FaRZero = cfg.FaRZero;
-            Hub.State.Monitor.FaGain = cfg.FaGain;
+            Hub.State.Monitor.FaK0 = k0;
+            Hub.State.Monitor.FaGain = span;
             FillChTxt(cfg);
         }
 
@@ -1892,7 +1906,7 @@ namespace Sf6.Wpf
                         default:
                             y = (short)m.Pa0[i];
                             x = (short)m.Pa1[i];
-                            MonitorService.FaEval(x, y, m.FaRZero, m.FaGain, out ratio, out fa, out c);
+                            MonitorService.FaEval(x, y, m.FaRZero, m.FaK0, m.FaGain, out ratio, out fa, out c);
                             m.Ratio[i] = ratio;
                             m.Fa[i] = fa;
                             m.FaC[i] = c;
@@ -1906,7 +1920,7 @@ namespace Sf6.Wpf
                     default:
                         y = (short)m.PendingPa0;
                         x = (short)m.PendingPa1;
-                        MonitorService.FaEval(x, y, m.FaRZero, m.FaGain, out ratio, out fa, out c);
+                        MonitorService.FaEval(x, y, m.FaRZero, m.FaK0, m.FaGain, out ratio, out fa, out c);
                         m.PendingRatio = ratio;
                         m.PendingFa = fa;
                         m.PendingFaC = c;
@@ -1961,7 +1975,7 @@ namespace Sf6.Wpf
                                 m.Pa0Y0, m.Pa0K1, m.Pa0K2, out yHat, out yStar);
                             TempCorr.AmpEval(m.ChMode, m.Pa1[i], t, m.ChT0,
                                 m.Pa1X0, m.Pa1K1, m.Pa1K2, out xHat, out xStar);
-                            MonitorService.FaEvalD(xStar, yStar, m.FaRZero, m.FaGain, out ratio, out fa, out c);
+                            MonitorService.FaEvalD(xStar, yStar, m.FaRZero, m.FaK0, m.FaGain, out ratio, out fa, out c);
                             m.Pa0Hat[i] = yHat;
                             m.Pa1Hat[i] = xHat;
                             m.Pa0Star[i] = yStar;
@@ -2008,7 +2022,7 @@ namespace Sf6.Wpf
                 default:
                     m = Hub.State.Monitor;
                     SyncChParm();
-                    MonitorService.FaEval(x, y, 1.0, 0, out ratio, out fa, out c);
+                    MonitorService.FaEval(x, y, 1.0, 0, 0, out ratio, out fa, out c);
                     switch ((m.ChEn && !double.IsNaN(m.PendingTemp)) ? 1 : 0)
                     {
                         case 1:
@@ -2016,7 +2030,7 @@ namespace Sf6.Wpf
                                 m.Pa0Y0, m.Pa0K1, m.Pa0K2, out yHat, out yStar);
                             TempCorr.AmpEval(m.ChMode, (double)x, m.PendingTemp, m.ChT0,
                                 m.Pa1X0, m.Pa1K1, m.Pa1K2, out xHat, out xStar);
-                            MonitorService.FaEvalD(xStar, yStar, 1.0, 0, out ratio, out fa, out c);
+                            MonitorService.FaEvalD(xStar, yStar, 1.0, 0, 0, out ratio, out fa, out c);
                             how = (m.ChMode == TempCorr.ModeRat) ? "R25" : "R*";
                             break;
                         default:
@@ -2047,7 +2061,9 @@ namespace Sf6.Wpf
         {
             double gas;
             double fa;
-            double gain;
+            double k0;
+            double span;
+            t_MonitorBuf m;
             fa = Hub.State.Monitor.PendingFa;
             switch ((Hub.State.Monitor.ChEn && Hub.State.Monitor.ChToFa) ? 1 : 0)
             {
@@ -2058,19 +2074,37 @@ namespace Sf6.Wpf
                     break;
             }
             gas = ParseDouble(TxtFaCalGas.Text, 50);
+            m = Hub.State.Monitor;
+            k0 = m.FaK0;
+            span = m.FaGain;
             switch ((double.IsNaN(fa) || (Math.Abs(fa) < 1.0e-9) || (gas <= 0)) ? 1 : 0)
             {
                 case 1:
-                    Tip("先抓零点并通入标气，待 FA 不为 0 后再算 Gain");
+                    Tip("先抓零点并通入标气，待 FA 不为 0 后再做满度");
                     break;
                 default:
-                    gain = gas / fa;
-                    TxtFaGain.Text = gain.ToString("G7", CultureInfo.InvariantCulture);
-                    Hub.State.Monitor.FaGain = gain;
+                    switch ((k0 <= 1.0e-12) ? 1 : 0)
+                    {
+                        case 1:
+                            k0 = gas / fa;
+                            span = ModbusRegisterMap.FaSpanScale;
+                            break;
+                        default:
+                            span = ModbusRegisterMap.FaSpanScale * gas / (k0 * fa);
+                            break;
+                    }
+                    TxtFaGain.Text = span.ToString("G7", CultureInfo.InvariantCulture);
+                    lock (Hub.State.DataLock)
+                    {
+                        m.FaK0 = k0;
+                        m.FaGain = span;
+                    }
                     RebuildFa();
                     PaintFaBox(Hub.State.Monitor);
-                    Log("Gain=" + TxtFaGain.Text + " （标气 " + gas.ToString("G7") + " ppm / FA " + fa.ToString("G7") + "）");
-                    Hub.Hub_RecOp("FA", "算Gain " + TxtFaGain.Text, CurTab());
+                    Log("满度 SPAN=" + TxtFaGain.Text
+                        + " （10000=增益1，标气 " + gas.ToString("G7", CultureInfo.InvariantCulture)
+                        + " ppm / C10000=" + (k0 * fa).ToString("G7", CultureInfo.InvariantCulture) + "）");
+                    Hub.Hub_RecOp("FA", "满度 SPAN " + TxtFaGain.Text, CurTab());
                     UiDirty = true;
                     break;
             }
@@ -4913,6 +4947,7 @@ namespace Sf6.Wpf
             cfg.ShowPa0s = ChartOn(ChkShowPa0s);
             cfg.ShowPa1s = ChartOn(ChkShowPa1s);
             cfg.FaRZero = ParseDouble(TxtRZero.Text, 0);
+            cfg.FaK0 = Hub.State.Monitor.FaK0;
             cfg.FaGain = ParseDouble(TxtFaGain.Text, 0);
             cfg.FaCalGas = ParseDouble(TxtFaCalGas.Text, 50);
             cfg.ChEn = ChkChCorr.IsChecked == true;

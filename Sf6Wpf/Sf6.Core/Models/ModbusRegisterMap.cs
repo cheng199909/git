@@ -58,6 +58,7 @@ namespace ModbusASCIIClient.Models
         public const double ConcUnit = 0.01;
         public const double TempUnit = 0.1;
         public const double ZeroScale = 10000.0;
+        public const double FaSpanScale = 10000.0;
         public const double OptAmpScale = 100000.0;
         public const double OptAScale = 1000000000.0;
         public const double OptBScale = 10000000000.0;

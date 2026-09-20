@@ -40,6 +40,7 @@ namespace ModbusASCIIClient.Models
         public double PendingFa = double.NaN;
         public double PendingFaC = double.NaN;
         public double FaRZero;
+        public double FaK0;
         public double FaGain;
         public bool ChEn;
         public bool ChToFa;

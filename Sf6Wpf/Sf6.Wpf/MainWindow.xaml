@@ -215,7 +215,7 @@
                                      ToolTip="FA = 1 − (X/Y) / ZERO。X=0068 测量 PA1，Y=0067 参考 PA0。"/>
                             <Label Content="C"/>
                             <TextBox x:Name="TxtFaC" Width="80" IsReadOnly="True" Text="—"
-                                     ToolTip="C = Gain × FA，由比值计算，不是探头 000A 浓度。"/>
+                                     ToolTip="C = K0×FA×(SPAN/10000)。10000=增益1。不是探头 000A 浓度。"/>
                             <CheckBox x:Name="ChkTempCorr" Content="温度修正" VerticalAlignment="Center" Margin="8,0"/>
                             <Label Content="滤波值"/>
                             <TextBox x:Name="TxtFlt2" Width="80" IsReadOnly="True" Text="—"/>
@@ -546,14 +546,14 @@
                                             <DockPanel><Label Content="ZERO_TC 0069" Width="96"/><TextBox x:Name="TxtRegR69" IsReadOnly="True"/></DockPanel>
                                             <TextBlock Text="0069 为温度补偿后的 ZERO×10000（只读，固件隐式刷新）。0047 读同样是 ZERO×10000；写 1 触发零点校准，写其他值（&gt;100）直接设零点。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,4"/>
-                                            <TextBlock Text="FA=1−(X/Y)/ZERO，C=Gain×FA。X=0068 测量 PA1，Y=0067 参考 PA0。通氮气后抓零点比值。"
+                                            <TextBlock Text="FA=1−(X/Y)/ZERO。C=K0×FA×(SPAN/10000)，10000=增益1。满度：SPAN=10000×标气/C10000（50 读成 40 → 12500）。不写探头 0054。通氮气后抓零点比值。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,4"/>
                                             <DockPanel>
                                                 <Label Content="R_ZERO" Width="96"/>
                                                 <TextBox x:Name="TxtRZero"/>
                                             </DockPanel>
                                             <DockPanel>
-                                                <Label Content="Gain" Width="96"/>
+                                                <Label Content="SPAN" Width="96"/>
                                                 <TextBox x:Name="TxtFaGain"/>
                                             </DockPanel>
                                             <DockPanel>
@@ -562,7 +562,7 @@
                                             </DockPanel>
                                             <WrapPanel Margin="0,4,0,8">
                                                 <Button Content="抓零点比值" Style="{StaticResource OkBtn}" Click="BtnFaZero_Click"/>
-                                                <Button Content="用标气算Gain" Style="{StaticResource NeutralBtn}" Click="BtnFaGain_Click"/>
+                                                <Button Content="满度(10000)" Style="{StaticResource NeutralBtn}" Click="BtnFaGain_Click"/>
                                             </WrapPanel>
                                             <TextBlock Text="通道温补：一阶/二阶为加减；比例(方案B)为 g(T)=1+αΔT+βΔT²，补偿用除法 A25=A(T)/g(T)，T0=25℃。再算 R25、FA、C。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,4"/>
