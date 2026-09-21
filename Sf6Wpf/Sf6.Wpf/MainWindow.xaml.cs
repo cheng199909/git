@@ -1752,17 +1752,28 @@ namespace Sf6.Wpf
         private void FillChTxt(t_AppConfig cfg)
         {
             t_MonitorBuf m;
+            int mode;
             m = Hub.State.Monitor;
+            mode = ChModeIdx(cfg.ChMode);
+            switch ((!cfg.ChEn && (mode == TempCorr.ModeLin)) ? 1 : 0)
+            {
+                case 1:
+                    mode = TempCorr.ModeRat;
+                    break;
+                default:
+                    break;
+            }
             ChkChCorr.IsChecked = cfg.ChEn;
             ChkChToFa.IsChecked = cfg.ChToFa;
-            CmbChMode.SelectedIndex = ChModeIdx(cfg.ChMode);
+            CmbChMode.SelectedIndex = mode;
             TxtChT0.Text = ((cfg.ChT0 > 0) ? cfg.ChT0 : 25.0).ToString("F2", CultureInfo.InvariantCulture);
+            ApplyChModeUi();
             lock (Hub.State.DataLock)
             {
                 m.ChEn = cfg.ChEn;
-                m.ChToFa = cfg.ChToFa;
-                m.ChMode = ChModeIdx(cfg.ChMode);
-                m.ChT0 = (cfg.ChT0 > 0) ? cfg.ChT0 : 25.0;
+                m.ChToFa = ChkChToFa.IsChecked == true;
+                m.ChMode = mode;
+                m.ChT0 = ParseDouble(TxtChT0.Text, 25.0);
                 m.Pa0Y0 = cfg.ChY0;
                 m.Pa0K1 = cfg.ChYk1;
                 m.Pa0K2 = cfg.ChYk2;
@@ -1771,6 +1782,35 @@ namespace Sf6.Wpf
                 m.Pa1K2 = cfg.ChXk2;
             }
             LblChFit.Text = ChFitLine(m);
+        }
+
+        private void CmbChMode_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            switch (Ready ? 1 : 0)
+            {
+                case 1:
+                    ApplyChModeUi();
+                    SyncChParm();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void ApplyChModeUi()
+        {
+            int mode;
+            mode = ChModeIdx(CmbChMode.SelectedIndex);
+            TxtChT0.IsEnabled = (mode != TempCorr.ModeRat);
+            switch (mode == TempCorr.ModeRat ? 1 : 0)
+            {
+                case 1:
+                    TxtChT0.Text = ModbusRegisterMap.PtcT0.ToString("F2", CultureInfo.InvariantCulture);
+                    ChkChToFa.IsChecked = true;
+                    break;
+                default:
+                    break;
+            }
         }
 
         private static string ChFitLine(t_MonitorBuf m)
@@ -1856,6 +1896,14 @@ namespace Sf6.Wpf
             toFa = ChkChToFa.IsChecked == true;
             mode = ChModeIdx(CmbChMode.SelectedIndex);
             t0 = ParseDouble(TxtChT0.Text, m.ChT0);
+            switch (mode == TempCorr.ModeRat ? 1 : 0)
+            {
+                case 1:
+                    t0 = ModbusRegisterMap.PtcT0;
+                    break;
+                default:
+                    break;
+            }
             chg = ((en != m.ChEn) || (toFa != m.ChToFa) || (mode != m.ChMode)
                 || (Math.Abs(m.ChT0 - t0) > 1.0e-12)) ? 1 : 0;
             switch (chg)
@@ -2186,9 +2234,11 @@ namespace Sf6.Wpf
                                 break;
                         }
                         m.ChEn = true;
+                        m.ChToFa = true;
                         m.ChNeedRebuild = true;
                     }
                     ChkChCorr.IsChecked = true;
+                    ChkChToFa.IsChecked = true;
                     msg = ChFitLine(m) + "\n" + ChFitRmse(yAns, "参考") + "  " + ChFitRmse(xAns, "测量");
                     LblChFit.Text = msg;
                     Log("通道温补拟合 " + msg);
@@ -2256,6 +2306,8 @@ namespace Sf6.Wpf
                     CmbChMode.SelectedIndex = TempCorr.ModeRat;
                     TxtChT0.Text = ModbusRegisterMap.PtcT0.ToString("F2", CultureInfo.InvariantCulture);
                     ChkChCorr.IsChecked = true;
+                    ChkChToFa.IsChecked = true;
+                    ApplyChModeUi();
                     m = Hub.State.Monitor;
                     lock (Hub.State.DataLock)
                     {
@@ -2268,6 +2320,7 @@ namespace Sf6.Wpf
                         m.Pa1K1 = ka;
                         m.Pa1K2 = kb;
                         m.ChEn = true;
+                        m.ChToFa = true;
                         m.ChNeedRebuild = true;
                     }
                     LblChFit.Text = ChFitLine(m) + "\n已从 00E4–00EF 载入比例(方案B)";

@@ -43,9 +43,9 @@ namespace ModbusASCIIClient.Models
         public double FaK0;
         public double FaGain;
         public bool ChEn;
-        public bool ChToFa;
+        public bool ChToFa = true;
         public bool ChNeedRebuild;
-        public int ChMode;
+        public int ChMode = 2;
         public double ChT0 = 25.0;
         public double Pa0Y0;
         public double Pa0K1;

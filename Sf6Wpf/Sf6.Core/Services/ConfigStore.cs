@@ -400,8 +400,8 @@ namespace ModbusASCIIClient.Services
         public double FaGain;
         public double FaCalGas = 50;
         public bool ChEn;
-        public bool ChToFa;
-        public int ChMode;
+        public bool ChToFa = true;
+        public int ChMode = TempCorr.ModeRat;
         public double ChT0 = 25.0;
         public double ChY0;
         public double ChYk1;

@@ -564,16 +564,16 @@
                                                 <Button Content="抓零点比值" Style="{StaticResource OkBtn}" Click="BtnFaZero_Click"/>
                                                 <Button Content="满度(10000)" Style="{StaticResource NeutralBtn}" Click="BtnFaGain_Click"/>
                                             </WrapPanel>
-                                            <TextBlock Text="通道温补：一阶/二阶为加减；比例(方案B)为 g(T)=1+αΔT+βΔT²，补偿用除法 A25=A(T)/g(T)，T0=25℃。再算 R25、FA、C。"
+                                            <TextBlock Text="通道温补：一阶/二阶为加减；比例为 g(T)=1+αΔT+βΔT²，A25=A(T)/g(T)，T0 固定 25℃。选比例后拟合并应用到 FA/C，零气 FA 贴 0，50 ppm 的 FA 应接近水平。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,4"/>
                                             <CheckBox x:Name="ChkChCorr" Content="启用通道温补" Margin="4,0,4,4"/>
-                                            <CheckBox x:Name="ChkChToFa" Content="应用到 FA/C 显示" Margin="4,0,4,4"/>
+                                            <CheckBox x:Name="ChkChToFa" Content="应用到 FA/C 显示" Margin="4,0,4,4" IsChecked="True"/>
                                             <DockPanel>
                                                 <Label Content="阶次" Width="96"/>
-                                                <ComboBox x:Name="CmbChMode">
-                                                    <ComboBoxItem Content="一阶" IsSelected="True"/>
+                                                <ComboBox x:Name="CmbChMode" SelectionChanged="CmbChMode_Changed">
+                                                    <ComboBoxItem Content="一阶"/>
                                                     <ComboBoxItem Content="二阶"/>
-                                                    <ComboBoxItem Content="比例"/>
+                                                    <ComboBoxItem Content="比例" IsSelected="True"/>
                                                 </ComboBox>
                                             </DockPanel>
                                             <DockPanel>
