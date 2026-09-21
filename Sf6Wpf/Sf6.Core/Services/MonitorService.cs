@@ -632,9 +632,21 @@ namespace ModbusASCIIClient.Services
             switch (ok)
             {
                 case 1:
-                    x[2] = m[2, 3] / m[2, 2];
-                    x[1] = (m[1, 3] - (m[1, 2] * x[2])) / m[1, 1];
-                    x[0] = (m[0, 3] - (m[0, 2] * x[2]) - (m[0, 1] * x[1])) / m[0, 0];
+                    switch (((Math.Abs(m[0, 0]) < 1.0e-18) || (Math.Abs(m[1, 1]) < 1.0e-18)
+                        || (Math.Abs(m[2, 2]) < 1.0e-18)) ? 1 : 0)
+                    {
+                        case 1:
+                            ok = 0;
+                            x[0] = 0.0;
+                            x[1] = 0.0;
+                            x[2] = 0.0;
+                            break;
+                        default:
+                            x[2] = m[2, 3] / m[2, 2];
+                            x[1] = (m[1, 3] - (m[1, 2] * x[2])) / m[1, 1];
+                            x[0] = (m[0, 3] - (m[0, 2] * x[2]) - (m[0, 1] * x[1])) / m[0, 0];
+                            break;
+                    }
                     break;
                 default:
                     x[0] = 0.0;

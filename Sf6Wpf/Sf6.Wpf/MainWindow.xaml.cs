@@ -1809,16 +1809,24 @@ namespace Sf6.Wpf
 
         private void CmbFaCmode_Changed(object sender, SelectionChangedEventArgs e)
         {
-            switch ((Ready && (FaUiFill == 0)) ? 1 : 0)
+            switch (((PnlFaFit == null) || (PnlFaPhys == null) || (LblFaGain == null)
+                || (CmbFaCmode.SelectedIndex < 0)) ? 1 : 0)
             {
                 case 1:
-                    StashFaGain();
-                    ApplyFaCmodeUi();
-                    ShowFaGainTxt();
-                    SyncFaParm();
                     break;
                 default:
-                    ApplyFaCmodeUi();
+                    switch ((Ready && (FaUiFill == 0)) ? 1 : 0)
+                    {
+                        case 1:
+                            StashFaGain();
+                            ApplyFaCmodeUi();
+                            ShowFaGainTxt();
+                            SyncFaParm();
+                            break;
+                        default:
+                            ApplyFaCmodeUi();
+                            break;
+                    }
                     break;
             }
         }
