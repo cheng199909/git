@@ -9,6 +9,7 @@ namespace ModbusASCIIClient.Models
     {
         public double Gas;
         public double FaP;
+        public int N;
     }
 
     public class t_MonitorBuf

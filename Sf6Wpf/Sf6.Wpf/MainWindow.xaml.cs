@@ -113,6 +113,12 @@ namespace Sf6.Wpf
         private double AbnTh = 50;
         private bool Ready;
         private int FaUiFill;
+        private int FaSampOn;
+        private DateTime FaSampT0;
+        private double FaSampSec;
+        private double FaSampGas;
+        private double FaSampSum;
+        private int FaSampN;
         private bool EnMed = true;
         private bool EnKal;
         private bool EnMk;
@@ -1503,6 +1509,7 @@ namespace Sf6.Wpf
             SyncMonOpt();
             SyncFaParm();
             SyncChParm();
+            AccFaFitSamp();
             m = Hub.State.Monitor;
             switch (Corr.NeedRebuild ? 1 : 0)
             {
@@ -1748,6 +1755,7 @@ namespace Sf6.Wpf
             FaUiFill = 1;
             TxtRZero.Text = (cfg.FaRZero > 0) ? cfg.FaRZero.ToString("G7", CultureInfo.InvariantCulture) : "";
             TxtFaCalGas.Text = ((cfg.FaCalGas > 0) ? cfg.FaCalGas : 50).ToString("G7", CultureInfo.InvariantCulture);
+            TxtFaFitSec.Text = ((cfg.FaFitAvgSec > 0) ? cfg.FaFitAvgSec : 10).ToString("G7", CultureInfo.InvariantCulture);
             CmbFaCmode.SelectedIndex = mode;
             TxtFaAlpha.Text = cfg.FaAlpha.ToString("G7", CultureInfo.InvariantCulture);
             TxtFaFitA.Text = cfg.FaFitA.ToString("G7", CultureInfo.InvariantCulture);
@@ -2430,60 +2438,149 @@ namespace Sf6.Wpf
 
         private void BtnFaFitAdd_Click(object sender, RoutedEventArgs e)
         {
-            t_MonitorBuf m;
-            t_FaFitPt pt;
             double gas;
-            double faP;
-            int i;
-            int hit;
-            faP = 0.0;
-            SyncFaParm();
-            gas = ParseDouble(TxtFaCalGas.Text, 0);
-            switch ((gas <= 0.0) || (TakeFaPrime(out faP) == 0) ? 1 : 0)
+            double sec;
+            switch (FaSampOn)
             {
                 case 1:
-                    Tip("先抓零点，通入非零标气，待 FA′ 不为 0 后再采点");
+                    StopFaSamp();
+                    ShowFaFitPts();
+                    Log("已停止采点");
+                    Hub.Hub_RecOp("FA", "停止采点", CurTab());
+                    break;
+                default:
+                    SyncFaParm();
+                    gas = ParseDouble(TxtFaCalGas.Text, 0);
+                    sec = ParseDouble(TxtFaFitSec.Text, 10);
+                    sec = (sec < 2.0) ? 2.0 : sec;
+                    sec = (sec > 60.0) ? 60.0 : sec;
+                    TxtFaFitSec.Text = sec.ToString("G7", CultureInfo.InvariantCulture);
+                    switch ((gas <= 0.0) || (!Hub.Monitor.Mon_IsRunning) ? 1 : 0)
+                    {
+                        case 1:
+                            Tip((gas <= 0.0) ? "请先填标气 ppm" : "请先开始监控，再按平均秒采点");
+                            break;
+                        default:
+                            FaSampOn = 1;
+                            FaSampT0 = DateTime.Now;
+                            FaSampSec = sec;
+                            FaSampGas = gas;
+                            FaSampSum = 0.0;
+                            FaSampN = 0;
+                            BtnFaFitAdd.Content = "停止";
+                            LblFaFitPts.Text = "采点中 0/" + sec.ToString("G4", CultureInfo.InvariantCulture)
+                                + " s  n=0";
+                            Log("开始采点 " + gas.ToString("G7", CultureInfo.InvariantCulture)
+                                + " ppm  平均 " + sec.ToString("G4", CultureInfo.InvariantCulture) + " s");
+                            Hub.Hub_RecOp("FA", "开始采点 " + gas.ToString("G7", CultureInfo.InvariantCulture) + " ppm", CurTab());
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        private void StopFaSamp()
+        {
+            FaSampOn = 0;
+            FaSampN = 0;
+            FaSampSum = 0.0;
+            BtnFaFitAdd.Content = "采点";
+        }
+
+        private void AccFaFitSamp()
+        {
+            t_MonitorBuf m;
+            t_FaFitPt pt;
+            double faP;
+            double sec;
+            double mean;
+            int i;
+            int hit;
+            switch (FaSampOn)
+            {
+                case 0:
                     break;
                 default:
                     m = Hub.State.Monitor;
-                    hit = -1;
-                    lock (Hub.State.DataLock)
+                    faP = 0.0;
+                    switch ((m.HasPendingSample && (TakeFaPrime(out faP) == 1)) ? 1 : 0)
                     {
-                        for (i = 0; i < m.FaFitPts.Count; i++)
-                        {
-                            switch (Math.Abs(m.FaFitPts[i].Gas - gas) < 0.05 ? 1 : 0)
+                        case 1:
+                            FaSampSum += faP;
+                            FaSampN += 1;
+                            break;
+                        default:
+                            break;
+                    }
+                    sec = (DateTime.Now - FaSampT0).TotalSeconds;
+                    LblFaFitPts.Text = "采点中 " + sec.ToString("F1", CultureInfo.InvariantCulture)
+                        + "/" + FaSampSec.ToString("G4", CultureInfo.InvariantCulture)
+                        + " s  n=" + FaSampN.ToString(CultureInfo.InvariantCulture)
+                        + ((FaSampN > 0)
+                            ? ("  FA′=" + (FaSampSum / FaSampN).ToString("G6", CultureInfo.InvariantCulture))
+                            : "");
+                    switch (sec >= FaSampSec ? 1 : 0)
+                    {
+                        case 1:
+                            switch (FaSampN < 3 ? 1 : 0)
                             {
                                 case 1:
-                                    hit = i;
+                                    StopFaSamp();
+                                    ShowFaFitPts();
+                                    Tip("有效点数不足，请通标气并保持监控后再采");
                                     break;
                                 default:
+                                    mean = FaSampSum / FaSampN;
+                                    hit = -1;
+                                    lock (Hub.State.DataLock)
+                                    {
+                                        for (i = 0; i < m.FaFitPts.Count; i++)
+                                        {
+                                            switch (Math.Abs(m.FaFitPts[i].Gas - FaSampGas) < 0.05 ? 1 : 0)
+                                            {
+                                                case 1:
+                                                    hit = i;
+                                                    break;
+                                                default:
+                                                    break;
+                                            }
+                                        }
+                                        switch (hit >= 0 ? 1 : 0)
+                                        {
+                                            case 1:
+                                                m.FaFitPts[hit].FaP = mean;
+                                                m.FaFitPts[hit].N = FaSampN;
+                                                break;
+                                            default:
+                                                pt = new t_FaFitPt();
+                                                pt.Gas = FaSampGas;
+                                                pt.FaP = mean;
+                                                pt.N = FaSampN;
+                                                m.FaFitPts.Add(pt);
+                                                break;
+                                        }
+                                    }
+                                    Log("拟合采点 " + FaSampGas.ToString("G7", CultureInfo.InvariantCulture)
+                                        + " ppm  FA′=" + mean.ToString("G7", CultureInfo.InvariantCulture)
+                                        + "  n=" + FaSampN.ToString(CultureInfo.InvariantCulture)
+                                        + "  " + FaSampSec.ToString("G4", CultureInfo.InvariantCulture) + " s");
+                                    Hub.Hub_RecOp("FA", "采点均值 " + FaSampGas.ToString("G7", CultureInfo.InvariantCulture) + " ppm", CurTab());
+                                    StopFaSamp();
+                                    ShowFaFitPts();
+                                    UiDirty = true;
                                     break;
                             }
-                        }
-                        switch (hit >= 0 ? 1 : 0)
-                        {
-                            case 1:
-                                m.FaFitPts[hit].FaP = faP;
-                                break;
-                            default:
-                                pt = new t_FaFitPt();
-                                pt.Gas = gas;
-                                pt.FaP = faP;
-                                m.FaFitPts.Add(pt);
-                                break;
-                        }
+                            break;
+                        default:
+                            break;
                     }
-                    ShowFaFitPts();
-                    Log("拟合采点 " + gas.ToString("G7", CultureInfo.InvariantCulture)
-                        + " ppm  FA′=" + faP.ToString("G7", CultureInfo.InvariantCulture));
-                    Hub.Hub_RecOp("FA", "采点 " + gas.ToString("G7", CultureInfo.InvariantCulture) + " ppm", CurTab());
-                    UiDirty = true;
                     break;
             }
         }
 
         private void BtnFaFitClr_Click(object sender, RoutedEventArgs e)
         {
+            StopFaSamp();
             lock (Hub.State.DataLock)
             {
                 Hub.State.Monitor.FaFitPts.Clear();
@@ -2502,6 +2599,14 @@ namespace Sf6.Wpf
             double[] y;
             int n;
             int i;
+            switch (FaSampOn)
+            {
+                case 1:
+                    Tip("请等采点结束，或先点停止");
+                    return;
+                default:
+                    break;
+            }
             SyncFaParm();
             m = Hub.State.Monitor;
             lock (Hub.State.DataLock)
@@ -2562,12 +2667,20 @@ namespace Sf6.Wpf
                     s += (i == 0) ? "" : "；";
                     s += m.FaFitPts[i].Gas.ToString("G4", CultureInfo.InvariantCulture) + " ppm  FA′="
                         + m.FaFitPts[i].FaP.ToString("G6", CultureInfo.InvariantCulture);
+                    switch (m.FaFitPts[i].N > 0 ? 1 : 0)
+                    {
+                        case 1:
+                            s += " n=" + m.FaFitPts[i].N.ToString(CultureInfo.InvariantCulture);
+                            break;
+                        default:
+                            break;
+                    }
                 }
             }
             switch (s.Length == 0 ? 1 : 0)
             {
                 case 1:
-                    s = "通不同浓度标气后采点，再拟合 a/b/c。1 点只定 c，3 点才有 a、b。";
+                    s = "通不同浓度标气后点采点，按平均秒取 FA′ 均值。1 档只定 c，3 档才有 a、b。";
                     break;
                 default:
                     break;
@@ -5447,6 +5560,7 @@ namespace Sf6.Wpf
             cfg.FaGainFit = Hub.State.Monitor.FaGainFit;
             cfg.FaGainPhys = Hub.State.Monitor.FaGainPhys;
             cfg.FaCalGas = ParseDouble(TxtFaCalGas.Text, 50);
+            cfg.FaFitAvgSec = ParseDouble(TxtFaFitSec.Text, 10);
             cfg.FaCmode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModePhys);
             cfg.FaAlpha = ParseDouble(TxtFaAlpha.Text, 0);
             cfg.FaFitA = ParseDouble(TxtFaFitA.Text, 0);

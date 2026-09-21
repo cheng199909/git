@@ -584,13 +584,17 @@
                                                     <Label Content="拟合 c" Width="96"/>
                                                     <TextBox x:Name="TxtFaFitC"/>
                                                 </DockPanel>
+                                                <DockPanel>
+                                                    <Label Content="平均秒" Width="96"/>
+                                                    <TextBox x:Name="TxtFaFitSec" Text="10"/>
+                                                </DockPanel>
                                                 <WrapPanel Margin="0,4,0,4">
-                                                    <Button Content="采点" Style="{StaticResource NeutralBtn}" Click="BtnFaFitAdd_Click"/>
+                                                    <Button x:Name="BtnFaFitAdd" Content="采点" Style="{StaticResource NeutralBtn}" Click="BtnFaFitAdd_Click"/>
                                                     <Button Content="拟合a/b/c" Style="{StaticResource OkBtn}" Click="BtnFaFitGo_Click"/>
                                                     <Button Content="清除采点" Style="{StaticResource NeutralBtn}" Click="BtnFaFitClr_Click"/>
                                                 </WrapPanel>
                                                 <TextBlock x:Name="LblFaFitPts" TextWrapping="Wrap" Foreground="{StaticResource Muted}"
-                                                           Text="通不同浓度标气后采点，再拟合 a/b/c。1 点只定 c，3 点才有 a、b。"/>
+                                                           Text="通不同浓度标气后点采点，按平均秒取 FA′ 均值。1 档只定 c，3 档才有 a、b。"/>
                                             </StackPanel>
                                             <StackPanel x:Name="PnlFaPhys" Visibility="Collapsed">
                                                 <DockPanel>
