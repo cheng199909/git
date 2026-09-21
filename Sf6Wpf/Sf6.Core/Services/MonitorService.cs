@@ -1,10 +1,23 @@
 using System;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using ModbusASCIIClient.Models;
 
 namespace ModbusASCIIClient.Services
 {
+    public sealed class t_FaFitAns
+    {
+        public int Ok;
+        public int Rank;
+        public double A;
+        public double B;
+        public double C;
+        public double Rmse;
+        public int N;
+        public string Msg = "";
+    }
+
     // ==================== 区域：单机监控服务 ====================
     /* 后台循环读浓度/温度；断线走 LinkWatch 重连，采样写入环形缓冲。 */
     public sealed class MonitorService
@@ -349,12 +362,29 @@ namespace ModbusASCIIClient.Services
             return r;
         }
 
+        public static double FaGainOf(t_MonitorBuf mon)
+        {
+            double r;
+            r = 0.0;
+            switch (mon == null ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    r = (mon.FaCmode == FaModePhys) ? mon.FaGainPhys : mon.FaGainFit;
+                    break;
+            }
+            return r;
+        }
+
         public static double FaConc(t_MonitorBuf mon, double fa, double t)
         {
             double c;
             double cp;
+            double g;
             c = double.NaN;
-            switch ((mon == null) || double.IsNaN(fa) || (mon.FaGain <= 1.0e-12) ? 1 : 0)
+            g = FaGainOf(mon);
+            switch ((mon == null) || double.IsNaN(fa) || (g <= 1.0e-12) ? 1 : 0)
             {
                 case 1:
                     break;
@@ -365,12 +395,254 @@ namespace ModbusASCIIClient.Services
                         case 1:
                             break;
                         default:
-                            c = cp * (mon.FaGain / ModbusRegisterMap.FaSpanScale);
+                            c = cp * (g / ModbusRegisterMap.FaSpanScale);
                             break;
                     }
                     break;
             }
             return c;
+        }
+
+        /* C′=a FA′³+b FA′²+c FA′，过原点。1 点定 c，2 点定 b/c，≥3 点定 a/b/c。 */
+        public static t_FaFitAns FitFaPoly(double[] x, double[] y, int n)
+        {
+            t_FaFitAns a;
+            double[] xx;
+            double[] yy;
+            double s2;
+            double s3;
+            double s4;
+            double s5;
+            double s6;
+            double sy1;
+            double sy2;
+            double sy3;
+            double den;
+            double se;
+            double pred;
+            double u;
+            double[] g;
+            double[,] m;
+            int i;
+            int mN;
+            int ok;
+            a = new t_FaFitAns();
+            mN = 0;
+            switch (((x == null) || (y == null) || (n <= 0)) ? 1 : 0)
+            {
+                case 1:
+                    a.Msg = "没有采点";
+                    return a;
+                default:
+                    break;
+            }
+            n = (n > x.Length) ? x.Length : n;
+            n = (n > y.Length) ? y.Length : n;
+            xx = new double[n];
+            yy = new double[n];
+            for (i = 0; i < n; i++)
+            {
+                switch ((double.IsNaN(x[i]) || double.IsNaN(y[i]) || (Math.Abs(x[i]) < 1.0e-9)
+                    || (y[i] <= 0.0)) ? 1 : 0)
+                {
+                    case 1:
+                        break;
+                    default:
+                        xx[mN] = x[i];
+                        yy[mN] = y[i];
+                        mN += 1;
+                        break;
+                }
+            }
+            a.N = mN;
+            switch (mN < 1 ? 1 : 0)
+            {
+                case 1:
+                    a.Msg = "至少通一档非零标气并采点";
+                    return a;
+                default:
+                    break;
+            }
+            s2 = 0.0;
+            s3 = 0.0;
+            s4 = 0.0;
+            s5 = 0.0;
+            s6 = 0.0;
+            sy1 = 0.0;
+            sy2 = 0.0;
+            sy3 = 0.0;
+            for (i = 0; i < mN; i++)
+            {
+                u = xx[i];
+                s2 += u * u;
+                s3 += u * u * u;
+                s4 += u * u * u * u;
+                s5 += u * u * u * u * u;
+                s6 += u * u * u * u * u * u;
+                sy1 += u * yy[i];
+                sy2 += u * u * yy[i];
+                sy3 += u * u * u * yy[i];
+            }
+            g = new double[3];
+            ok = 0;
+            switch (mN >= 3 ? 1 : 0)
+            {
+                case 1:
+                    m = new double[3, 4];
+                    m[0, 0] = s6;
+                    m[0, 1] = s5;
+                    m[0, 2] = s4;
+                    m[0, 3] = sy3;
+                    m[1, 0] = s5;
+                    m[1, 1] = s4;
+                    m[1, 2] = s3;
+                    m[1, 3] = sy2;
+                    m[2, 0] = s4;
+                    m[2, 1] = s3;
+                    m[2, 2] = s2;
+                    m[2, 3] = sy1;
+                    ok = Gauss3(m, g);
+                    switch (ok)
+                    {
+                        case 1:
+                            a.Rank = 3;
+                            a.A = g[0];
+                            a.B = g[1];
+                            a.C = g[2];
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                default:
+                    break;
+            }
+            switch ((ok == 0) && (mN >= 2) ? 1 : 0)
+            {
+                case 1:
+                    den = (s4 * s2) - (s3 * s3);
+                    switch (Math.Abs(den) < 1.0e-30 ? 1 : 0)
+                    {
+                        case 1:
+                            break;
+                        default:
+                            ok = 1;
+                            a.Rank = 2;
+                            a.A = 0.0;
+                            a.B = ((sy2 * s2) - (sy1 * s3)) / den;
+                            a.C = ((s4 * sy1) - (s3 * sy2)) / den;
+                            break;
+                    }
+                    break;
+                default:
+                    break;
+            }
+            switch (ok)
+            {
+                case 1:
+                    break;
+                default:
+                    ok = 1;
+                    a.Rank = 1;
+                    a.A = 0.0;
+                    a.B = 0.0;
+                    a.C = sy1 / s2;
+                    break;
+            }
+            se = 0.0;
+            for (i = 0; i < mN; i++)
+            {
+                u = xx[i];
+                pred = ((((a.A * u) + a.B) * u) + a.C) * u;
+                se += (yy[i] - pred) * (yy[i] - pred);
+            }
+            a.Ok = 1;
+            a.Rmse = Math.Sqrt(se / mN);
+            a.Msg = ((a.Rank == 3) ? "三次" : ((a.Rank == 2) ? "二次" : "一次"))
+                + " n=" + mN.ToString(CultureInfo.InvariantCulture)
+                + " RMSE " + a.Rmse.ToString("F3", CultureInfo.InvariantCulture) + " ppm";
+            return a;
+        }
+
+        private static int Gauss3(double[,] m, double[] x)
+        {
+            int c;
+            int r;
+            int p;
+            int k;
+            int ok;
+            double max;
+            double t;
+            double f;
+            ok = 1;
+            for (c = 0; c < 3; c++)
+            {
+                switch (ok)
+                {
+                    case 0:
+                        break;
+                    default:
+                        p = c;
+                        max = Math.Abs(m[c, c]);
+                        for (r = c + 1; r < 3; r++)
+                        {
+                            t = Math.Abs(m[r, c]);
+                            switch (t > max ? 1 : 0)
+                            {
+                                case 1:
+                                    max = t;
+                                    p = r;
+                                    break;
+                                default:
+                                    break;
+                            }
+                        }
+                        switch (max < 1.0e-18 ? 1 : 0)
+                        {
+                            case 1:
+                                ok = 0;
+                                break;
+                            default:
+                                switch (p != c ? 1 : 0)
+                                {
+                                    case 1:
+                                        for (k = c; k < 4; k++)
+                                        {
+                                            t = m[c, k];
+                                            m[c, k] = m[p, k];
+                                            m[p, k] = t;
+                                        }
+                                        break;
+                                    default:
+                                        break;
+                                }
+                                for (r = c + 1; r < 3; r++)
+                                {
+                                    f = m[r, c] / m[c, c];
+                                    for (k = c; k < 4; k++)
+                                    {
+                                        m[r, k] -= f * m[c, k];
+                                    }
+                                }
+                                break;
+                        }
+                        break;
+                }
+            }
+            switch (ok)
+            {
+                case 1:
+                    x[2] = m[2, 3] / m[2, 2];
+                    x[1] = (m[1, 3] - (m[1, 2] * x[2])) / m[1, 1];
+                    x[0] = (m[0, 3] - (m[0, 2] * x[2]) - (m[0, 1] * x[1])) / m[0, 0];
+                    break;
+                default:
+                    x[0] = 0.0;
+                    x[1] = 0.0;
+                    x[2] = 0.0;
+                    break;
+            }
+            return ok;
         }
 
         public static void FaEval(short x, short y, double rZero, t_MonitorBuf mon, double t,

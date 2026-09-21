@@ -112,6 +112,7 @@ namespace Sf6.Wpf
         private volatile bool UiDirty;
         private double AbnTh = 50;
         private bool Ready;
+        private int FaUiFill;
         private bool EnMed = true;
         private bool EnKal;
         private bool EnMk;
@@ -1704,22 +1705,48 @@ namespace Sf6.Wpf
         private void FillFaTxt(t_AppConfig cfg)
         {
             double k0;
+            double legacy;
+            double fitG;
+            double physG;
             double span;
             int mode;
+            int i;
+            int n;
+            t_MonitorBuf mon;
+            t_FaFitPt pt;
             k0 = cfg.FaK0;
-            span = cfg.FaGain;
-            switch (((k0 <= 1.0e-12) && (span > 1.0e-12) && (span < 5000.0)) ? 1 : 0)
+            legacy = cfg.FaGain;
+            fitG = cfg.FaGainFit;
+            physG = cfg.FaGainPhys;
+            switch (((k0 <= 1.0e-12) && (legacy > 1.0e-12) && (legacy < 5000.0)) ? 1 : 0)
             {
                 case 1:
-                    k0 = span;
-                    span = ModbusRegisterMap.FaSpanScale;
+                    k0 = legacy;
+                    legacy = ModbusRegisterMap.FaSpanScale;
                     break;
                 default:
                     break;
             }
             mode = ClampIdx(cfg.FaCmode, MonitorService.FaModePhys);
+            switch (((fitG <= 1.0e-12) && (physG <= 1.0e-12) && (legacy > 1.0e-12)) ? 1 : 0)
+            {
+                case 1:
+                    switch (mode == MonitorService.FaModePhys ? 1 : 0)
+                    {
+                        case 1:
+                            physG = legacy;
+                            break;
+                        default:
+                            fitG = legacy;
+                            break;
+                    }
+                    break;
+                default:
+                    break;
+            }
+            span = (mode == MonitorService.FaModePhys) ? physG : fitG;
+            FaUiFill = 1;
             TxtRZero.Text = (cfg.FaRZero > 0) ? cfg.FaRZero.ToString("G7", CultureInfo.InvariantCulture) : "";
-            TxtFaGain.Text = (span > 0) ? span.ToString("G7", CultureInfo.InvariantCulture) : "";
             TxtFaCalGas.Text = ((cfg.FaCalGas > 0) ? cfg.FaCalGas : 50).ToString("G7", CultureInfo.InvariantCulture);
             CmbFaCmode.SelectedIndex = mode;
             TxtFaAlpha.Text = cfg.FaAlpha.ToString("G7", CultureInfo.InvariantCulture);
@@ -1732,29 +1759,66 @@ namespace Sf6.Wpf
                 ? cfg.FaPhysB.ToString("G7", CultureInfo.InvariantCulture) : "";
             TxtFaPhysC.Text = (cfg.FaPhysC > 0)
                 ? cfg.FaPhysC.ToString("G7", CultureInfo.InvariantCulture) : "";
-            Hub.State.Monitor.FaRZero = cfg.FaRZero;
-            Hub.State.Monitor.FaK0 = k0;
-            Hub.State.Monitor.FaGain = span;
-            Hub.State.Monitor.FaCmode = mode;
-            Hub.State.Monitor.FaAlpha = cfg.FaAlpha;
-            Hub.State.Monitor.FaFitA = cfg.FaFitA;
-            Hub.State.Monitor.FaFitB = cfg.FaFitB;
-            Hub.State.Monitor.FaPhysSpan = cfg.FaPhysSpan;
-            Hub.State.Monitor.FaPhysB = cfg.FaPhysB;
-            Hub.State.Monitor.FaPhysC = cfg.FaPhysC;
+            TxtFaGain.Text = (span > 0) ? span.ToString("G7", CultureInfo.InvariantCulture) : "";
             ApplyFaCmodeUi();
+            FaUiFill = 0;
+            mon = Hub.State.Monitor;
+            lock (Hub.State.DataLock)
+            {
+                mon.FaRZero = cfg.FaRZero;
+                mon.FaK0 = k0;
+                mon.FaGainFit = fitG;
+                mon.FaGainPhys = physG;
+                mon.FaGain = span;
+                mon.FaCmode = mode;
+                mon.FaAlpha = cfg.FaAlpha;
+                mon.FaFitA = cfg.FaFitA;
+                mon.FaFitB = cfg.FaFitB;
+                mon.FaPhysSpan = cfg.FaPhysSpan;
+                mon.FaPhysB = cfg.FaPhysB;
+                mon.FaPhysC = cfg.FaPhysC;
+                mon.FaFitPts.Clear();
+                n = 0;
+                switch (((cfg.FaFitGas != null) && (cfg.FaFitFaP != null)) ? 1 : 0)
+                {
+                    case 1:
+                        n = cfg.FaFitGas.Length;
+                        n = (cfg.FaFitFaP.Length < n) ? cfg.FaFitFaP.Length : n;
+                        break;
+                    default:
+                        break;
+                }
+                for (i = 0; i < n; i++)
+                {
+                    switch ((cfg.FaFitGas[i] <= 0.0) || (Math.Abs(cfg.FaFitFaP[i]) < 1.0e-9) ? 1 : 0)
+                    {
+                        case 1:
+                            break;
+                        default:
+                            pt = new t_FaFitPt();
+                            pt.Gas = cfg.FaFitGas[i];
+                            pt.FaP = cfg.FaFitFaP[i];
+                            mon.FaFitPts.Add(pt);
+                            break;
+                    }
+                }
+            }
+            ShowFaFitPts();
             FillChTxt(cfg);
         }
 
         private void CmbFaCmode_Changed(object sender, SelectionChangedEventArgs e)
         {
-            switch (Ready ? 1 : 0)
+            switch ((Ready && (FaUiFill == 0)) ? 1 : 0)
             {
                 case 1:
+                    StashFaGain();
                     ApplyFaCmodeUi();
+                    ShowFaGainTxt();
                     SyncFaParm();
                     break;
                 default:
+                    ApplyFaCmodeUi();
                     break;
             }
         }
@@ -1767,6 +1831,61 @@ namespace Sf6.Wpf
                 ? Visibility.Visible : Visibility.Collapsed;
             PnlFaPhys.Visibility = (mode == MonitorService.FaModePhys)
                 ? Visibility.Visible : Visibility.Collapsed;
+            LblFaGain.Content = (mode == MonitorService.FaModePhys) ? "物理尺子" : "拟合尺子";
+        }
+
+        private void StashFaGain()
+        {
+            t_MonitorBuf m;
+            double g;
+            m = Hub.State.Monitor;
+            g = ParseDouble(TxtFaGain.Text, 0);
+            lock (Hub.State.DataLock)
+            {
+                switch (m.FaCmode == MonitorService.FaModePhys ? 1 : 0)
+                {
+                    case 1:
+                        m.FaGainPhys = g;
+                        break;
+                    default:
+                        m.FaGainFit = g;
+                        break;
+                }
+                m.FaGain = g;
+            }
+        }
+
+        private void ShowFaGainTxt()
+        {
+            t_MonitorBuf m;
+            double g;
+            int mode;
+            m = Hub.State.Monitor;
+            mode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModePhys);
+            g = (mode == MonitorService.FaModePhys) ? m.FaGainPhys : m.FaGainFit;
+            TxtFaGain.Text = (g > 0) ? g.ToString("G7", CultureInfo.InvariantCulture) : "";
+        }
+
+        private void PutFaGain(double span)
+        {
+            t_MonitorBuf m;
+            int mode;
+            m = Hub.State.Monitor;
+            mode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModePhys);
+            TxtFaGain.Text = span.ToString("G7", CultureInfo.InvariantCulture);
+            lock (Hub.State.DataLock)
+            {
+                m.FaGain = span;
+                switch (mode == MonitorService.FaModePhys ? 1 : 0)
+                {
+                    case 1:
+                        m.FaGainPhys = span;
+                        break;
+                    default:
+                        m.FaGainFit = span;
+                        break;
+                }
+            }
         }
 
         private void SyncFaParm()
@@ -1781,6 +1900,8 @@ namespace Sf6.Wpf
             double pSpan;
             double pB;
             double pC;
+            double oldFit;
+            double oldPhys;
             int mode;
             int chg;
             m = Hub.State.Monitor;
@@ -1794,7 +1915,19 @@ namespace Sf6.Wpf
             pSpan = ParseDouble(TxtFaPhysSpan.Text, 0);
             pB = ParseDouble(TxtFaPhysB.Text, 0);
             pC = ParseDouble(TxtFaPhysC.Text, 0);
-            chg = ((Math.Abs(m.FaRZero - z) > 1.0e-12) || (Math.Abs(m.FaGain - g) > 1.0e-12)
+            switch (mode == MonitorService.FaModePhys ? 1 : 0)
+            {
+                case 1:
+                    oldPhys = g;
+                    oldFit = m.FaGainFit;
+                    break;
+                default:
+                    oldFit = g;
+                    oldPhys = m.FaGainPhys;
+                    break;
+            }
+            chg = ((Math.Abs(m.FaRZero - z) > 1.0e-12) || (Math.Abs(m.FaGainFit - oldFit) > 1.0e-12)
+                || (Math.Abs(m.FaGainPhys - oldPhys) > 1.0e-12)
                 || (mode != m.FaCmode) || (Math.Abs(m.FaAlpha - alpha) > 1.0e-18)
                 || (Math.Abs(m.FaFitA - fitA) > 1.0e-18) || (Math.Abs(m.FaFitB - fitB) > 1.0e-18)
                 || (Math.Abs(m.FaK0 - fitC) > 1.0e-18)
@@ -1807,6 +1940,8 @@ namespace Sf6.Wpf
                     lock (Hub.State.DataLock)
                     {
                         m.FaRZero = z;
+                        m.FaGainFit = oldFit;
+                        m.FaGainPhys = oldPhys;
                         m.FaGain = g;
                         m.FaCmode = mode;
                         m.FaAlpha = alpha;
@@ -2194,6 +2329,7 @@ namespace Sf6.Wpf
             double k0;
             double span;
             t_MonitorBuf m;
+            string tag;
             fa = Hub.State.Monitor.PendingFa;
             switch ((Hub.State.Monitor.ChEn && Hub.State.Monitor.ChToFa) ? 1 : 0)
             {
@@ -2213,7 +2349,7 @@ namespace Sf6.Wpf
                 default:
                     faP = MonitorService.FaPrime(m, fa, m.PendingTemp);
                     k0 = m.FaK0;
-                    span = m.FaGain;
+                    span = MonitorService.FaGainOf(m);
                     switch (((m.FaCmode != MonitorService.FaModePhys)
                         && (Math.Abs(m.FaFitA) < 1.0e-18)
                         && (Math.Abs(m.FaFitB) < 1.0e-18)
@@ -2231,7 +2367,7 @@ namespace Sf6.Wpf
                                 case 1:
                                     Tip((m.FaCmode == MonitorService.FaModePhys)
                                         ? "物理模型请先填饱和 SPAN、b、c"
-                                        : "拟合模型 C′ 为 0，请先填 a/b/c");
+                                        : "拟合模型 C′ 为 0，请先填 a/b/c 或先采点拟合");
                                     return;
                                 default:
                                     span = ModbusRegisterMap.FaSpanScale * gas / cp;
@@ -2239,19 +2375,219 @@ namespace Sf6.Wpf
                             }
                             break;
                     }
-                    TxtFaGain.Text = span.ToString("G7", CultureInfo.InvariantCulture);
                     lock (Hub.State.DataLock)
                     {
                         m.FaK0 = k0;
-                        m.FaGain = span;
                     }
+                    PutFaGain(span);
                     RebuildFa();
                     PaintFaBox(Hub.State.Monitor);
-                    Log("满度尺子=" + TxtFaGain.Text
+                    tag = (m.FaCmode == MonitorService.FaModePhys) ? "物理尺子" : "拟合尺子";
+                    Log(tag + "=" + TxtFaGain.Text
                         + " （10000=增益1，标气 " + gas.ToString("G7", CultureInfo.InvariantCulture) + " ppm）");
-                    Hub.Hub_RecOp("FA", "满度尺子 " + TxtFaGain.Text, CurTab());
+                    Hub.Hub_RecOp("FA", tag + " " + TxtFaGain.Text, CurTab());
                     UiDirty = true;
                     break;
+            }
+        }
+
+        private int TakeFaPrime(out double faP)
+        {
+            t_MonitorBuf m;
+            double fa;
+            int ok;
+            faP = double.NaN;
+            ok = 0;
+            m = Hub.State.Monitor;
+            fa = m.PendingFa;
+            switch ((m.ChEn && m.ChToFa) ? 1 : 0)
+            {
+                case 1:
+                    fa = m.PendingFaStar;
+                    break;
+                default:
+                    break;
+            }
+            switch ((double.IsNaN(fa) || (Math.Abs(fa) < 1.0e-9)) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    faP = MonitorService.FaPrime(m, fa, m.PendingTemp);
+                    ok = (double.IsNaN(faP) || (Math.Abs(faP) < 1.0e-9)) ? 0 : 1;
+                    break;
+            }
+            return ok;
+        }
+
+        private void BtnFaFitAdd_Click(object sender, RoutedEventArgs e)
+        {
+            t_MonitorBuf m;
+            t_FaFitPt pt;
+            double gas;
+            double faP;
+            int i;
+            int hit;
+            faP = 0.0;
+            SyncFaParm();
+            gas = ParseDouble(TxtFaCalGas.Text, 0);
+            switch ((gas <= 0.0) || (TakeFaPrime(out faP) == 0) ? 1 : 0)
+            {
+                case 1:
+                    Tip("先抓零点，通入非零标气，待 FA′ 不为 0 后再采点");
+                    break;
+                default:
+                    m = Hub.State.Monitor;
+                    hit = -1;
+                    lock (Hub.State.DataLock)
+                    {
+                        for (i = 0; i < m.FaFitPts.Count; i++)
+                        {
+                            switch (Math.Abs(m.FaFitPts[i].Gas - gas) < 0.05 ? 1 : 0)
+                            {
+                                case 1:
+                                    hit = i;
+                                    break;
+                                default:
+                                    break;
+                            }
+                        }
+                        switch (hit >= 0 ? 1 : 0)
+                        {
+                            case 1:
+                                m.FaFitPts[hit].FaP = faP;
+                                break;
+                            default:
+                                pt = new t_FaFitPt();
+                                pt.Gas = gas;
+                                pt.FaP = faP;
+                                m.FaFitPts.Add(pt);
+                                break;
+                        }
+                    }
+                    ShowFaFitPts();
+                    Log("拟合采点 " + gas.ToString("G7", CultureInfo.InvariantCulture)
+                        + " ppm  FA′=" + faP.ToString("G7", CultureInfo.InvariantCulture));
+                    Hub.Hub_RecOp("FA", "采点 " + gas.ToString("G7", CultureInfo.InvariantCulture) + " ppm", CurTab());
+                    UiDirty = true;
+                    break;
+            }
+        }
+
+        private void BtnFaFitClr_Click(object sender, RoutedEventArgs e)
+        {
+            lock (Hub.State.DataLock)
+            {
+                Hub.State.Monitor.FaFitPts.Clear();
+            }
+            ShowFaFitPts();
+            Log("已清除拟合采点");
+            Hub.Hub_RecOp("FA", "清除采点", CurTab());
+            UiDirty = true;
+        }
+
+        private void BtnFaFitGo_Click(object sender, RoutedEventArgs e)
+        {
+            t_MonitorBuf m;
+            t_FaFitAns ans;
+            double[] x;
+            double[] y;
+            int n;
+            int i;
+            SyncFaParm();
+            m = Hub.State.Monitor;
+            lock (Hub.State.DataLock)
+            {
+                n = m.FaFitPts.Count;
+                x = new double[n];
+                y = new double[n];
+                for (i = 0; i < n; i++)
+                {
+                    x[i] = m.FaFitPts[i].FaP;
+                    y[i] = m.FaFitPts[i].Gas;
+                }
+            }
+            ans = MonitorService.FitFaPoly(x, y, n);
+            switch (ans.Ok)
+            {
+                case 1:
+                    TxtFaFitA.Text = ans.A.ToString("G7", CultureInfo.InvariantCulture);
+                    TxtFaFitB.Text = ans.B.ToString("G7", CultureInfo.InvariantCulture);
+                    TxtFaFitC.Text = ans.C.ToString("G7", CultureInfo.InvariantCulture);
+                    lock (Hub.State.DataLock)
+                    {
+                        m.FaFitA = ans.A;
+                        m.FaFitB = ans.B;
+                        m.FaK0 = ans.C;
+                    }
+                    PutFaGain(ModbusRegisterMap.FaSpanScale);
+                    LblFaFitPts.Text = FaFitPtsLine() + "\n" + ans.Msg;
+                    Log("FA 拟合 " + ans.Msg
+                        + " a=" + ans.A.ToString("G7", CultureInfo.InvariantCulture)
+                        + " b=" + ans.B.ToString("G7", CultureInfo.InvariantCulture)
+                        + " c=" + ans.C.ToString("G7", CultureInfo.InvariantCulture));
+                    Hub.Hub_RecOp("FA", "拟合a/b/c " + ans.Msg, CurTab());
+                    RebuildFa();
+                    PaintFaBox(m);
+                    UiDirty = true;
+                    break;
+                default:
+                    LblFaFitPts.Text = FaFitPtsLine() + "\n" + ans.Msg;
+                    Tip(ans.Msg);
+                    break;
+            }
+        }
+
+        private string FaFitPtsLine()
+        {
+            t_MonitorBuf m;
+            string s;
+            int i;
+            int n;
+            m = Hub.State.Monitor;
+            s = "";
+            lock (Hub.State.DataLock)
+            {
+                n = m.FaFitPts.Count;
+                for (i = 0; i < n; i++)
+                {
+                    s += (i == 0) ? "" : "；";
+                    s += m.FaFitPts[i].Gas.ToString("G4", CultureInfo.InvariantCulture) + " ppm  FA′="
+                        + m.FaFitPts[i].FaP.ToString("G6", CultureInfo.InvariantCulture);
+                }
+            }
+            switch (s.Length == 0 ? 1 : 0)
+            {
+                case 1:
+                    s = "通不同浓度标气后采点，再拟合 a/b/c。1 点只定 c，3 点才有 a、b。";
+                    break;
+                default:
+                    break;
+            }
+            return s;
+        }
+
+        private void ShowFaFitPts()
+        {
+            LblFaFitPts.Text = FaFitPtsLine();
+        }
+
+        private void SaveFaFitPts(t_AppConfig cfg)
+        {
+            t_MonitorBuf m;
+            int n;
+            int i;
+            m = Hub.State.Monitor;
+            lock (Hub.State.DataLock)
+            {
+                n = m.FaFitPts.Count;
+                cfg.FaFitGas = new double[n];
+                cfg.FaFitFaP = new double[n];
+                for (i = 0; i < n; i++)
+                {
+                    cfg.FaFitGas[i] = m.FaFitPts[i].Gas;
+                    cfg.FaFitFaP[i] = m.FaFitPts[i].FaP;
+                }
             }
         }
 
@@ -5096,9 +5432,12 @@ namespace Sf6.Wpf
             cfg.ShowPa1d = ChartOn(ChkShowPa1d);
             cfg.ShowPa0s = ChartOn(ChkShowPa0s);
             cfg.ShowPa1s = ChartOn(ChkShowPa1s);
+            SyncFaParm();
             cfg.FaRZero = ParseDouble(TxtRZero.Text, 0);
             cfg.FaK0 = Hub.State.Monitor.FaK0;
             cfg.FaGain = ParseDouble(TxtFaGain.Text, 0);
+            cfg.FaGainFit = Hub.State.Monitor.FaGainFit;
+            cfg.FaGainPhys = Hub.State.Monitor.FaGainPhys;
             cfg.FaCalGas = ParseDouble(TxtFaCalGas.Text, 50);
             cfg.FaCmode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModePhys);
             cfg.FaAlpha = ParseDouble(TxtFaAlpha.Text, 0);
@@ -5107,6 +5446,7 @@ namespace Sf6.Wpf
             cfg.FaPhysSpan = ParseDouble(TxtFaPhysSpan.Text, 0);
             cfg.FaPhysB = ParseDouble(TxtFaPhysB.Text, 0);
             cfg.FaPhysC = ParseDouble(TxtFaPhysC.Text, 0);
+            SaveFaFitPts(cfg);
             cfg.ChEn = ChkChCorr.IsChecked == true;
             cfg.ChToFa = ChkChToFa.IsChecked == true;
             cfg.ChMode = ChModeIdx(CmbChMode.SelectedIndex);

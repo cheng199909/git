@@ -398,6 +398,8 @@ namespace ModbusASCIIClient.Services
         public double FaRZero;
         public double FaK0;
         public double FaGain;
+        public double FaGainFit;
+        public double FaGainPhys;
         public double FaCalGas = 50;
         public int FaCmode;
         public double FaAlpha;
@@ -406,6 +408,8 @@ namespace ModbusASCIIClient.Services
         public double FaPhysSpan;
         public double FaPhysB;
         public double FaPhysC;
+        public double[] FaFitGas;
+        public double[] FaFitFaP;
         public bool ChEn;
         public bool ChToFa = true;
         public int ChMode = TempCorr.ModeRat;

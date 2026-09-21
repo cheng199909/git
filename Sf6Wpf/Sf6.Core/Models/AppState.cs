@@ -5,6 +5,12 @@ namespace ModbusASCIIClient.Models
 {
     // ==================== 区域：类型定义 ====================
 
+    public sealed class t_FaFitPt
+    {
+        public double Gas;
+        public double FaP;
+    }
+
     public class t_MonitorBuf
     {
         public RingBuffer<double> Concentration;
@@ -42,6 +48,8 @@ namespace ModbusASCIIClient.Models
         public double FaRZero;
         public double FaK0;
         public double FaGain;
+        public double FaGainFit;
+        public double FaGainPhys;
         public int FaCmode;
         public double FaAlpha;
         public double FaFitA;
@@ -49,6 +57,7 @@ namespace ModbusASCIIClient.Models
         public double FaPhysSpan;
         public double FaPhysB;
         public double FaPhysC;
+        public List<t_FaFitPt> FaFitPts = new List<t_FaFitPt>();
         public bool ChEn;
         public bool ChToFa = true;
         public bool ChNeedRebuild;

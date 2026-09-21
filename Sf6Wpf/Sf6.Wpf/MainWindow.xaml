@@ -546,14 +546,14 @@
                                             <DockPanel><Label Content="ZERO_TC 0069" Width="96"/><TextBox x:Name="TxtRegR69" IsReadOnly="True"/></DockPanel>
                                             <TextBlock Text="0069 为温度补偿后的 ZERO×10000（只读，固件隐式刷新）。0047 读同样是 ZERO×10000；写 1 触发零点校准，写其他值（&gt;100）直接设零点。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,4"/>
-                                            <TextBlock Text="FA=1−(X/Y)/ZERO。FA′=FA×(1+α(T−25))。拟合 C′=a FA′³+b FA′²+c FA′；物理 C′=[ln(1−FA′/SPAN_phys)/(−b)]^(1/c)。C=C′×(尺子/10000)，10000=增益1。满度只改尺子。不写探头 0054。"
+                                            <TextBlock Text="FA′=FA×(1+αΔT)。拟合/物理各一把尺子。多档气采点后拟合 a/b/c；满度只改当前尺子。不写探头 0054。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,4"/>
                                             <DockPanel>
                                                 <Label Content="R_ZERO" Width="96"/>
                                                 <TextBox x:Name="TxtRZero"/>
                                             </DockPanel>
                                             <DockPanel>
-                                                <Label Content="尺子" Width="96"/>
+                                                <Label x:Name="LblFaGain" Content="拟合尺子" Width="96"/>
                                                 <TextBox x:Name="TxtFaGain"/>
                                             </DockPanel>
                                             <DockPanel>
@@ -584,6 +584,13 @@
                                                     <Label Content="拟合 c" Width="96"/>
                                                     <TextBox x:Name="TxtFaFitC"/>
                                                 </DockPanel>
+                                                <WrapPanel Margin="0,4,0,4">
+                                                    <Button Content="采点" Style="{StaticResource NeutralBtn}" Click="BtnFaFitAdd_Click"/>
+                                                    <Button Content="拟合a/b/c" Style="{StaticResource OkBtn}" Click="BtnFaFitGo_Click"/>
+                                                    <Button Content="清除采点" Style="{StaticResource NeutralBtn}" Click="BtnFaFitClr_Click"/>
+                                                </WrapPanel>
+                                                <TextBlock x:Name="LblFaFitPts" TextWrapping="Wrap" Foreground="{StaticResource Muted}"
+                                                           Text="通不同浓度标气后采点，再拟合 a/b/c。1 点只定 c，3 点才有 a、b。"/>
                                             </StackPanel>
                                             <StackPanel x:Name="PnlFaPhys" Visibility="Collapsed">
                                                 <DockPanel>
