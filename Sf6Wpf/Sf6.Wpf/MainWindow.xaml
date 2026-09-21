@@ -215,7 +215,7 @@
                                      ToolTip="FA = 1 − (X/Y) / ZERO。X=0068 测量 PA1，Y=0067 参考 PA0。"/>
                             <Label Content="C"/>
                             <TextBox x:Name="TxtFaC" Width="80" IsReadOnly="True" Text="—"
-                                     ToolTip="C = K0×FA×(SPAN/10000)。10000=增益1。不是探头 000A 浓度。"/>
+                                     ToolTip="C = C′×(尺子/10000)。C′ 为拟合三次或物理反函数。不是探头 000A。"/>
                             <CheckBox x:Name="ChkTempCorr" Content="温度修正" VerticalAlignment="Center" Margin="8,0"/>
                             <Label Content="滤波值"/>
                             <TextBox x:Name="TxtFlt2" Width="80" IsReadOnly="True" Text="—"/>
@@ -546,20 +546,59 @@
                                             <DockPanel><Label Content="ZERO_TC 0069" Width="96"/><TextBox x:Name="TxtRegR69" IsReadOnly="True"/></DockPanel>
                                             <TextBlock Text="0069 为温度补偿后的 ZERO×10000（只读，固件隐式刷新）。0047 读同样是 ZERO×10000；写 1 触发零点校准，写其他值（&gt;100）直接设零点。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,4"/>
-                                            <TextBlock Text="FA=1−(X/Y)/ZERO。C=K0×FA×(SPAN/10000)，10000=增益1。满度：SPAN=10000×标气/C10000（50 读成 40 → 12500）。不写探头 0054。通氮气后抓零点比值。"
+                                            <TextBlock Text="FA=1−(X/Y)/ZERO。FA′=FA×(1+α(T−25))。拟合 C′=a FA′³+b FA′²+c FA′；物理 C′=[ln(1−FA′/SPAN_phys)/(−b)]^(1/c)。C=C′×(尺子/10000)，10000=增益1。满度只改尺子。不写探头 0054。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,4"/>
                                             <DockPanel>
                                                 <Label Content="R_ZERO" Width="96"/>
                                                 <TextBox x:Name="TxtRZero"/>
                                             </DockPanel>
                                             <DockPanel>
-                                                <Label Content="SPAN" Width="96"/>
+                                                <Label Content="尺子" Width="96"/>
                                                 <TextBox x:Name="TxtFaGain"/>
                                             </DockPanel>
                                             <DockPanel>
                                                 <Label Content="标气ppm" Width="96"/>
                                                 <TextBox x:Name="TxtFaCalGas" Text="50"/>
                                             </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="浓度模型" Width="96"/>
+                                                <ComboBox x:Name="CmbFaCmode" SelectionChanged="CmbFaCmode_Changed">
+                                                    <ComboBoxItem Content="拟合" IsSelected="True"/>
+                                                    <ComboBoxItem Content="物理"/>
+                                                </ComboBox>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="α(T−25)" Width="96"/>
+                                                <TextBox x:Name="TxtFaAlpha" Text="0"/>
+                                            </DockPanel>
+                                            <StackPanel x:Name="PnlFaFit">
+                                                <DockPanel>
+                                                    <Label Content="拟合 a" Width="96"/>
+                                                    <TextBox x:Name="TxtFaFitA" Text="0"/>
+                                                </DockPanel>
+                                                <DockPanel>
+                                                    <Label Content="拟合 b" Width="96"/>
+                                                    <TextBox x:Name="TxtFaFitB" Text="0"/>
+                                                </DockPanel>
+                                                <DockPanel>
+                                                    <Label Content="拟合 c" Width="96"/>
+                                                    <TextBox x:Name="TxtFaFitC"/>
+                                                </DockPanel>
+                                            </StackPanel>
+                                            <StackPanel x:Name="PnlFaPhys" Visibility="Collapsed">
+                                                <DockPanel>
+                                                    <Label Content="饱和SPAN" Width="96"/>
+                                                    <TextBox x:Name="TxtFaPhysSpan"/>
+                                                </DockPanel>
+                                                <DockPanel>
+                                                    <Label Content="物理 b" Width="96"/>
+                                                    <TextBox x:Name="TxtFaPhysB"/>
+                                                </DockPanel>
+                                                <DockPanel>
+                                                    <Label Content="物理 c" Width="96"/>
+                                                    <TextBox x:Name="TxtFaPhysC"/>
+                                                </DockPanel>
+                                            </StackPanel>
                                             <WrapPanel Margin="0,4,0,8">
                                                 <Button Content="抓零点比值" Style="{StaticResource OkBtn}" Click="BtnFaZero_Click"/>
                                                 <Button Content="满度(10000)" Style="{StaticResource NeutralBtn}" Click="BtnFaGain_Click"/>

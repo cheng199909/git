@@ -42,6 +42,13 @@ namespace ModbusASCIIClient.Models
         public double FaRZero;
         public double FaK0;
         public double FaGain;
+        public int FaCmode;
+        public double FaAlpha;
+        public double FaFitA;
+        public double FaFitB;
+        public double FaPhysSpan;
+        public double FaPhysB;
+        public double FaPhysC;
         public bool ChEn;
         public bool ChToFa = true;
         public bool ChNeedRebuild;

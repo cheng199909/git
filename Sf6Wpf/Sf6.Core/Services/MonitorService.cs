@@ -265,48 +265,121 @@ namespace ModbusASCIIClient.Services
             return ok;
         }
 
-        /* C = K0×FA×(SPAN/10000)。10000 为增益 1。 */
-        public static double FaConc(double fa, double k0, double span)
+        public const int FaModeFit = 0;
+        public const int FaModePhys = 1;
+
+        /* FA′=FA×(1+αΔT)。拟合 C′=a FA′³+b FA′²+c FA′；物理 C′=[ln(1−FA′/SPAN)/(−b)]^(1/c)。C=C′×(尺子/10000)。 */
+        public static double FaPrime(t_MonitorBuf mon, double fa, double t)
         {
-            double c;
-            c = double.NaN;
-            switch ((double.IsNaN(fa) || (k0 <= 1.0e-12) || (span <= 1.0e-12)) ? 1 : 0)
+            double d;
+            double r;
+            r = fa;
+            switch ((mon == null) || double.IsNaN(fa) ? 1 : 0)
+            {
+                case 1:
+                    r = double.NaN;
+                    break;
+                default:
+                    d = double.IsNaN(t) ? 0.0 : (t - ModbusRegisterMap.PtcT0);
+                    r = fa * (1.0 + (mon.FaAlpha * d));
+                    break;
+            }
+            return r;
+        }
+
+        public static double FaCprime(t_MonitorBuf mon, double faP)
+        {
+            double r;
+            double u;
+            double z;
+            int phys;
+            r = double.NaN;
+            switch ((mon == null) || double.IsNaN(faP) ? 1 : 0)
             {
                 case 1:
                     break;
                 default:
-                    c = k0 * fa * (span / ModbusRegisterMap.FaSpanScale);
+                    phys = (mon.FaCmode == FaModePhys) ? 1 : 0;
+                    switch (phys)
+                    {
+                        case 1:
+                            switch (((mon.FaPhysSpan <= 1.0e-12) || (mon.FaPhysB <= 1.0e-18)
+                                || (Math.Abs(mon.FaPhysC) < 1.0e-12)) ? 1 : 0)
+                            {
+                                case 1:
+                                    break;
+                                default:
+                                    u = faP / mon.FaPhysSpan;
+                                    u = (u < 0.0) ? 0.0 : u;
+                                    switch (u >= 0.999999 ? 1 : 0)
+                                    {
+                                        case 1:
+                                            break;
+                                        default:
+                                            z = Math.Log(1.0 - u) / (-mon.FaPhysB);
+                                            switch (z <= 0.0 ? 1 : 0)
+                                            {
+                                                case 1:
+                                                    r = (Math.Abs(z) < 1.0e-18) ? 0.0 : double.NaN;
+                                                    break;
+                                                default:
+                                                    r = Math.Pow(z, 1.0 / mon.FaPhysC);
+                                                    break;
+                                            }
+                                            break;
+                                    }
+                                    break;
+                            }
+                            break;
+                        default:
+                            switch (((Math.Abs(mon.FaFitA) < 1.0e-18)
+                                && (Math.Abs(mon.FaFitB) < 1.0e-18)
+                                && (Math.Abs(mon.FaK0) < 1.0e-12)) ? 1 : 0)
+                            {
+                                case 1:
+                                    break;
+                                default:
+                                    r = ((((mon.FaFitA * faP) + mon.FaFitB) * faP) + mon.FaK0) * faP;
+                                    break;
+                            }
+                            break;
+                    }
+                    break;
+            }
+            return r;
+        }
+
+        public static double FaConc(t_MonitorBuf mon, double fa, double t)
+        {
+            double c;
+            double cp;
+            c = double.NaN;
+            switch ((mon == null) || double.IsNaN(fa) || (mon.FaGain <= 1.0e-12) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    cp = FaCprime(mon, FaPrime(mon, fa, t));
+                    switch (double.IsNaN(cp) ? 1 : 0)
+                    {
+                        case 1:
+                            break;
+                        default:
+                            c = cp * (mon.FaGain / ModbusRegisterMap.FaSpanScale);
+                            break;
+                    }
                     break;
             }
             return c;
         }
 
-        public static void FaEval(short x, short y, double rZero, double k0, double span,
+        public static void FaEval(short x, short y, double rZero, t_MonitorBuf mon, double t,
             out double ratio, out double fa, out double c)
         {
-            ratio = double.NaN;
-            fa = double.NaN;
-            c = double.NaN;
-            switch (y == 0 ? 1 : 0)
-            {
-                case 1:
-                    break;
-                default:
-                    ratio = (double)x / (double)y;
-                    switch (rZero > 1.0e-12 ? 1 : 0)
-                    {
-                        case 1:
-                            fa = 1.0 - (ratio / rZero);
-                            c = FaConc(fa, k0, span);
-                            break;
-                        default:
-                            break;
-                    }
-                    break;
-            }
+            FaEvalD((double)x, (double)y, rZero, mon, t, out ratio, out fa, out c);
         }
 
-        public static void FaEvalD(double x, double y, double rZero, double k0, double span,
+        public static void FaEvalD(double x, double y, double rZero, t_MonitorBuf mon, double t,
             out double ratio, out double fa, out double c)
         {
             ratio = double.NaN;
@@ -322,7 +395,7 @@ namespace ModbusASCIIClient.Services
                     {
                         case 1:
                             fa = 1.0 - (ratio / rZero);
-                            c = FaConc(fa, k0, span);
+                            c = FaConc(mon, fa, t);
                             break;
                         default:
                             break;
@@ -351,7 +424,7 @@ namespace ModbusASCIIClient.Services
                         mon.Pa0Y0, mon.Pa0K1, mon.Pa0K2, out yHat, out yStar);
                     TempCorr.AmpEval(mon.ChMode, mon.PendingPa1, t, mon.ChT0,
                         mon.Pa1X0, mon.Pa1K1, mon.Pa1K2, out xHat, out xStar);
-                    FaEvalD(xStar, yStar, mon.FaRZero, mon.FaK0, mon.FaGain, out ratio, out fa, out c);
+                    FaEvalD(xStar, yStar, mon.FaRZero, mon, t, out ratio, out fa, out c);
                     break;
             }
         }
@@ -406,7 +479,7 @@ namespace ModbusASCIIClient.Services
                 switch (ampOk ? 1 : 0)
                 {
                     case 1:
-                        FaEval(ampX, ampY, mon.FaRZero, mon.FaK0, mon.FaGain, out ratio, out fa, out fac);
+                        FaEval(ampX, ampY, mon.FaRZero, mon, temperature, out ratio, out fa, out fac);
                         mon.PendingPa0 = ampY;
                         mon.PendingPa1 = ampX;
                         break;

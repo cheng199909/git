@@ -1705,6 +1705,7 @@ namespace Sf6.Wpf
         {
             double k0;
             double span;
+            int mode;
             k0 = cfg.FaK0;
             span = cfg.FaGain;
             switch (((k0 <= 1.0e-12) && (span > 1.0e-12) && (span < 5000.0)) ? 1 : 0)
@@ -1716,13 +1717,56 @@ namespace Sf6.Wpf
                 default:
                     break;
             }
+            mode = ClampIdx(cfg.FaCmode, MonitorService.FaModePhys);
             TxtRZero.Text = (cfg.FaRZero > 0) ? cfg.FaRZero.ToString("G7", CultureInfo.InvariantCulture) : "";
             TxtFaGain.Text = (span > 0) ? span.ToString("G7", CultureInfo.InvariantCulture) : "";
             TxtFaCalGas.Text = ((cfg.FaCalGas > 0) ? cfg.FaCalGas : 50).ToString("G7", CultureInfo.InvariantCulture);
+            CmbFaCmode.SelectedIndex = mode;
+            TxtFaAlpha.Text = cfg.FaAlpha.ToString("G7", CultureInfo.InvariantCulture);
+            TxtFaFitA.Text = cfg.FaFitA.ToString("G7", CultureInfo.InvariantCulture);
+            TxtFaFitB.Text = cfg.FaFitB.ToString("G7", CultureInfo.InvariantCulture);
+            TxtFaFitC.Text = (k0 > 0) ? k0.ToString("G7", CultureInfo.InvariantCulture) : "";
+            TxtFaPhysSpan.Text = (cfg.FaPhysSpan > 0)
+                ? cfg.FaPhysSpan.ToString("G7", CultureInfo.InvariantCulture) : "";
+            TxtFaPhysB.Text = (cfg.FaPhysB > 0)
+                ? cfg.FaPhysB.ToString("G7", CultureInfo.InvariantCulture) : "";
+            TxtFaPhysC.Text = (cfg.FaPhysC > 0)
+                ? cfg.FaPhysC.ToString("G7", CultureInfo.InvariantCulture) : "";
             Hub.State.Monitor.FaRZero = cfg.FaRZero;
             Hub.State.Monitor.FaK0 = k0;
             Hub.State.Monitor.FaGain = span;
+            Hub.State.Monitor.FaCmode = mode;
+            Hub.State.Monitor.FaAlpha = cfg.FaAlpha;
+            Hub.State.Monitor.FaFitA = cfg.FaFitA;
+            Hub.State.Monitor.FaFitB = cfg.FaFitB;
+            Hub.State.Monitor.FaPhysSpan = cfg.FaPhysSpan;
+            Hub.State.Monitor.FaPhysB = cfg.FaPhysB;
+            Hub.State.Monitor.FaPhysC = cfg.FaPhysC;
+            ApplyFaCmodeUi();
             FillChTxt(cfg);
+        }
+
+        private void CmbFaCmode_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            switch (Ready ? 1 : 0)
+            {
+                case 1:
+                    ApplyFaCmodeUi();
+                    SyncFaParm();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void ApplyFaCmodeUi()
+        {
+            int mode;
+            mode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModePhys);
+            PnlFaFit.Visibility = (mode == MonitorService.FaModeFit)
+                ? Visibility.Visible : Visibility.Collapsed;
+            PnlFaPhys.Visibility = (mode == MonitorService.FaModePhys)
+                ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void SyncFaParm()
@@ -1730,16 +1774,48 @@ namespace Sf6.Wpf
             t_MonitorBuf m;
             double z;
             double g;
+            double alpha;
+            double fitA;
+            double fitB;
+            double fitC;
+            double pSpan;
+            double pB;
+            double pC;
+            int mode;
+            int chg;
             m = Hub.State.Monitor;
             z = ParseDouble(TxtRZero.Text, 0);
             g = ParseDouble(TxtFaGain.Text, 0);
-            switch (((Math.Abs(m.FaRZero - z) > 1.0e-12) || (Math.Abs(m.FaGain - g) > 1.0e-12)) ? 1 : 0)
+            mode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModePhys);
+            alpha = ParseDouble(TxtFaAlpha.Text, 0);
+            fitA = ParseDouble(TxtFaFitA.Text, 0);
+            fitB = ParseDouble(TxtFaFitB.Text, 0);
+            fitC = ParseDouble(TxtFaFitC.Text, 0);
+            pSpan = ParseDouble(TxtFaPhysSpan.Text, 0);
+            pB = ParseDouble(TxtFaPhysB.Text, 0);
+            pC = ParseDouble(TxtFaPhysC.Text, 0);
+            chg = ((Math.Abs(m.FaRZero - z) > 1.0e-12) || (Math.Abs(m.FaGain - g) > 1.0e-12)
+                || (mode != m.FaCmode) || (Math.Abs(m.FaAlpha - alpha) > 1.0e-18)
+                || (Math.Abs(m.FaFitA - fitA) > 1.0e-18) || (Math.Abs(m.FaFitB - fitB) > 1.0e-18)
+                || (Math.Abs(m.FaK0 - fitC) > 1.0e-18)
+                || (Math.Abs(m.FaPhysSpan - pSpan) > 1.0e-18)
+                || (Math.Abs(m.FaPhysB - pB) > 1.0e-18)
+                || (Math.Abs(m.FaPhysC - pC) > 1.0e-18)) ? 1 : 0;
+            switch (chg)
             {
                 case 1:
                     lock (Hub.State.DataLock)
                     {
                         m.FaRZero = z;
                         m.FaGain = g;
+                        m.FaCmode = mode;
+                        m.FaAlpha = alpha;
+                        m.FaFitA = fitA;
+                        m.FaFitB = fitB;
+                        m.FaK0 = fitC;
+                        m.FaPhysSpan = pSpan;
+                        m.FaPhysB = pB;
+                        m.FaPhysC = pC;
                     }
                     RebuildFa();
                     UiDirty = true;
@@ -1932,6 +2008,8 @@ namespace Sf6.Wpf
             double ratio;
             double fa;
             double c;
+            double t;
+            int nt;
             short x;
             short y;
             lock (Hub.State.DataLock)
@@ -1942,8 +2020,10 @@ namespace Sf6.Wpf
                 n = (m.Ratio.Count < n) ? m.Ratio.Count : n;
                 n = (m.Fa.Count < n) ? m.Fa.Count : n;
                 n = (m.FaC.Count < n) ? m.FaC.Count : n;
+                nt = m.Temperature.Count;
                 for (i = 0; i < n; i++)
                 {
+                    t = (i < nt) ? m.Temperature[i] : double.NaN;
                     switch ((double.IsNaN(m.Pa0[i]) || double.IsNaN(m.Pa1[i])) ? 1 : 0)
                     {
                         case 1:
@@ -1954,7 +2034,7 @@ namespace Sf6.Wpf
                         default:
                             y = (short)m.Pa0[i];
                             x = (short)m.Pa1[i];
-                            MonitorService.FaEval(x, y, m.FaRZero, m.FaK0, m.FaGain, out ratio, out fa, out c);
+                            MonitorService.FaEval(x, y, m.FaRZero, m, t, out ratio, out fa, out c);
                             m.Ratio[i] = ratio;
                             m.Fa[i] = fa;
                             m.FaC[i] = c;
@@ -1968,7 +2048,7 @@ namespace Sf6.Wpf
                     default:
                         y = (short)m.PendingPa0;
                         x = (short)m.PendingPa1;
-                        MonitorService.FaEval(x, y, m.FaRZero, m.FaK0, m.FaGain, out ratio, out fa, out c);
+                        MonitorService.FaEval(x, y, m.FaRZero, m, m.PendingTemp, out ratio, out fa, out c);
                         m.PendingRatio = ratio;
                         m.PendingFa = fa;
                         m.PendingFaC = c;
@@ -2023,7 +2103,7 @@ namespace Sf6.Wpf
                                 m.Pa0Y0, m.Pa0K1, m.Pa0K2, out yHat, out yStar);
                             TempCorr.AmpEval(m.ChMode, m.Pa1[i], t, m.ChT0,
                                 m.Pa1X0, m.Pa1K1, m.Pa1K2, out xHat, out xStar);
-                            MonitorService.FaEvalD(xStar, yStar, m.FaRZero, m.FaK0, m.FaGain, out ratio, out fa, out c);
+                            MonitorService.FaEvalD(xStar, yStar, m.FaRZero, m, t, out ratio, out fa, out c);
                             m.Pa0Hat[i] = yHat;
                             m.Pa1Hat[i] = xHat;
                             m.Pa0Star[i] = yStar;
@@ -2070,7 +2150,7 @@ namespace Sf6.Wpf
                 default:
                     m = Hub.State.Monitor;
                     SyncChParm();
-                    MonitorService.FaEval(x, y, 1.0, 0, 0, out ratio, out fa, out c);
+                    MonitorService.FaEval(x, y, 1.0, null, double.NaN, out ratio, out fa, out c);
                     switch ((m.ChEn && !double.IsNaN(m.PendingTemp)) ? 1 : 0)
                     {
                         case 1:
@@ -2078,7 +2158,7 @@ namespace Sf6.Wpf
                                 m.Pa0Y0, m.Pa0K1, m.Pa0K2, out yHat, out yStar);
                             TempCorr.AmpEval(m.ChMode, (double)x, m.PendingTemp, m.ChT0,
                                 m.Pa1X0, m.Pa1K1, m.Pa1K2, out xHat, out xStar);
-                            MonitorService.FaEvalD(xStar, yStar, 1.0, 0, 0, out ratio, out fa, out c);
+                            MonitorService.FaEvalD(xStar, yStar, 1.0, null, double.NaN, out ratio, out fa, out c);
                             how = (m.ChMode == TempCorr.ModeRat) ? "R25" : "R*";
                             break;
                         default:
@@ -2109,6 +2189,8 @@ namespace Sf6.Wpf
         {
             double gas;
             double fa;
+            double faP;
+            double cp;
             double k0;
             double span;
             t_MonitorBuf m;
@@ -2123,22 +2205,38 @@ namespace Sf6.Wpf
             }
             gas = ParseDouble(TxtFaCalGas.Text, 50);
             m = Hub.State.Monitor;
-            k0 = m.FaK0;
-            span = m.FaGain;
             switch ((double.IsNaN(fa) || (Math.Abs(fa) < 1.0e-9) || (gas <= 0)) ? 1 : 0)
             {
                 case 1:
                     Tip("先抓零点并通入标气，待 FA 不为 0 后再做满度");
                     break;
                 default:
-                    switch ((k0 <= 1.0e-12) ? 1 : 0)
+                    faP = MonitorService.FaPrime(m, fa, m.PendingTemp);
+                    k0 = m.FaK0;
+                    span = m.FaGain;
+                    switch (((m.FaCmode != MonitorService.FaModePhys)
+                        && (Math.Abs(m.FaFitA) < 1.0e-18)
+                        && (Math.Abs(m.FaFitB) < 1.0e-18)
+                        && (k0 <= 1.0e-12)) ? 1 : 0)
                     {
                         case 1:
-                            k0 = gas / fa;
+                            k0 = gas / faP;
                             span = ModbusRegisterMap.FaSpanScale;
+                            TxtFaFitC.Text = k0.ToString("G7", CultureInfo.InvariantCulture);
                             break;
                         default:
-                            span = ModbusRegisterMap.FaSpanScale * gas / (k0 * fa);
+                            cp = MonitorService.FaCprime(m, faP);
+                            switch (double.IsNaN(cp) || (Math.Abs(cp) < 1.0e-9) ? 1 : 0)
+                            {
+                                case 1:
+                                    Tip((m.FaCmode == MonitorService.FaModePhys)
+                                        ? "物理模型请先填饱和 SPAN、b、c"
+                                        : "拟合模型 C′ 为 0，请先填 a/b/c");
+                                    return;
+                                default:
+                                    span = ModbusRegisterMap.FaSpanScale * gas / cp;
+                                    break;
+                            }
                             break;
                     }
                     TxtFaGain.Text = span.ToString("G7", CultureInfo.InvariantCulture);
@@ -2149,10 +2247,9 @@ namespace Sf6.Wpf
                     }
                     RebuildFa();
                     PaintFaBox(Hub.State.Monitor);
-                    Log("满度 SPAN=" + TxtFaGain.Text
-                        + " （10000=增益1，标气 " + gas.ToString("G7", CultureInfo.InvariantCulture)
-                        + " ppm / C10000=" + (k0 * fa).ToString("G7", CultureInfo.InvariantCulture) + "）");
-                    Hub.Hub_RecOp("FA", "满度 SPAN " + TxtFaGain.Text, CurTab());
+                    Log("满度尺子=" + TxtFaGain.Text
+                        + " （10000=增益1，标气 " + gas.ToString("G7", CultureInfo.InvariantCulture) + " ppm）");
+                    Hub.Hub_RecOp("FA", "满度尺子 " + TxtFaGain.Text, CurTab());
                     UiDirty = true;
                     break;
             }
@@ -5003,6 +5100,13 @@ namespace Sf6.Wpf
             cfg.FaK0 = Hub.State.Monitor.FaK0;
             cfg.FaGain = ParseDouble(TxtFaGain.Text, 0);
             cfg.FaCalGas = ParseDouble(TxtFaCalGas.Text, 50);
+            cfg.FaCmode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModePhys);
+            cfg.FaAlpha = ParseDouble(TxtFaAlpha.Text, 0);
+            cfg.FaFitA = ParseDouble(TxtFaFitA.Text, 0);
+            cfg.FaFitB = ParseDouble(TxtFaFitB.Text, 0);
+            cfg.FaPhysSpan = ParseDouble(TxtFaPhysSpan.Text, 0);
+            cfg.FaPhysB = ParseDouble(TxtFaPhysB.Text, 0);
+            cfg.FaPhysC = ParseDouble(TxtFaPhysC.Text, 0);
             cfg.ChEn = ChkChCorr.IsChecked == true;
             cfg.ChToFa = ChkChToFa.IsChecked == true;
             cfg.ChMode = ChModeIdx(CmbChMode.SelectedIndex);
