@@ -54,6 +54,8 @@ namespace ModbusASCIIClient.Models
         public double FaGainPhys;
         public int FaCmode;
         public double FaAlpha = 0.001;
+        public double FaAlphaPhys = 0.001;
+        public double FaAlphaFit = 0.001;
         public double FaFitA;
         public double FaFitB;
         public double FaPhysSpan;

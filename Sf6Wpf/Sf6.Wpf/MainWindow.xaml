@@ -547,7 +547,7 @@
                                             <DockPanel><Label Content="ZERO_TC 0069" Width="96"/><TextBox x:Name="TxtRegR69" IsReadOnly="True"/></DockPanel>
                                             <TextBlock Text="0069 为温度补偿后的 ZERO×10000（只读，固件隐式刷新）。0047 读同样是 ZERO×10000；写 1 触发零点校准，写其他值（&gt;100）直接设零点。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,4"/>
-                                            <TextBlock Text="006A 选公式：0 反演，1 三次多项式。006B 修正 x 与拟合 a/b/c 为有符号数÷100000。x 默认 0.001（寄存器 100），物理值约 0.0036。"
+                                            <TextBlock Text="006A：0 反演，1 多项式。物理 α=006B，增益=0054。拟合 α=0072，增益=0073。α 为 ÷100000 的有符号数，默认 0.001，物理值约 0.0036。增益 10000=1。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,4"/>
                                             <DockPanel>
                                                 <Label Content="公式 006A" Width="96"/>
@@ -559,10 +559,16 @@
                                                 </ComboBox>
                                             </DockPanel>
                                             <DockPanel>
-                                                <Label Content="修正x 006B" Width="96"/>
+                                                <Label Content="物理α 006B" Width="96"/>
                                                 <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
                                                         Tag="ctrim" Click="BtnRegWriteOne_Click"/>
                                                 <TextBox x:Name="TxtConcTrim" Text="0.001"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="拟合α 0072" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="fitalpha" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtFitAlpha" Text="0.001"/>
                                             </DockPanel>
                                             <DockPanel>
                                                 <Label Content="拟合a" Width="96"/>
@@ -585,6 +591,7 @@
                                             <DockPanel Visibility="Collapsed">
                                                 <TextBox x:Name="TxtConcModelRaw"/>
                                                 <TextBox x:Name="TxtConcTrimRaw"/>
+                                                <TextBox x:Name="TxtFitAlphaRaw"/>
                                                 <TextBox x:Name="TxtPolyAH"/><TextBox x:Name="TxtPolyAL"/>
                                                 <TextBox x:Name="TxtPolyBH"/><TextBox x:Name="TxtPolyBL"/>
                                                 <TextBox x:Name="TxtPolyCH"/><TextBox x:Name="TxtPolyCL"/>
@@ -608,10 +615,16 @@
                                                 <TextBox x:Name="TxtRegZero"/>
                                             </DockPanel>
                                             <DockPanel>
-                                                <Label Content="满度 0054" Width="96"/>
+                                                <Label Content="物理增益 0054" Width="96"/>
                                                 <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
                                                         Tag="span" Click="BtnRegWriteOne_Click"/>
                                                 <TextBox x:Name="TxtRegSpan"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="拟合增益 0073" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="fitgain" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtFitGain" Text="10000"/>
                                             </DockPanel>
                                             <DockPanel><Label Content="出厂零点" Width="96"/><TextBox x:Name="TxtFacZero" IsReadOnly="True"/></DockPanel>
                                             <DockPanel><Label Content="出厂满度" Width="96"/><TextBox x:Name="TxtFacSpan" IsReadOnly="True"/></DockPanel>
@@ -746,10 +759,10 @@
                                                 </ComboBox>
                                             </DockPanel>
                                             <DockPanel>
-                                                <Label Content="α(C′后)" Width="96"/>
+                                                <Label x:Name="LblFaAlpha" Content="拟合α" Width="96"/>
                                                 <TextBox x:Name="TxtFaAlpha" Text="0.001"/>
                                             </DockPanel>
-                                            <TextBlock Text="α 就是密度。物理值约 0.0036，先默认 0.001。探头寄存器在「寄存器」页的 006B。"
+                                            <TextBlock Text="拟合 α 是 0072，物理 α 是 006B。拟合增益是 0073，物理增益是 0054。默认 0.001，物理值约 0.0036。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,4"/>
                                             <StackPanel x:Name="PnlFaFit">
                                                 <DockPanel>
@@ -790,8 +803,8 @@
                                                     <TextBox x:Name="TxtFaPhysC"/>
                                                 </DockPanel>
                                             </StackPanel>
-                                            <TextBlock Text="4  尺子" FontWeight="Bold" Margin="0,8,0,4"/>
-                                            <TextBlock Text="10000 = 增益 1。只改当前模型这一把。"
+                                            <TextBlock Text="4  增益" FontWeight="Bold" Margin="0,8,0,4"/>
+                                            <TextBlock Text="10000 = 增益 1。物理写 0054，拟合写 0073。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
                                             <DockPanel>
                                                 <Label Content="标气ppm" Width="96"/>

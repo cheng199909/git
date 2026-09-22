@@ -28,6 +28,8 @@ namespace ModbusASCIIClient.Models
         public const ushort PolyBLAddr = 0x006F;
         public const ushort PolyCHAddr = 0x0070;
         public const ushort PolyCLAddr = 0x0071;
+        public const ushort FitAlphaAddr = 0x0072;
+        public const ushort FitGainAddr = 0x0073;
         public const double ConcTrimScale = 100000.0;
         public const ushort VerAddr = 0x0084;
         public const ushort Ver2Addr = 0x0085;

@@ -1766,7 +1766,20 @@ namespace Sf6.Wpf
                 default:
                     break;
             }
-            TxtFaAlpha.Text = cfg.FaAlpha.ToString("G7", CultureInfo.InvariantCulture);
+            switch (((Math.Abs(cfg.FaAlphaPhys) < 1.0e-18) && (Math.Abs(cfg.FaAlphaFit) < 1.0e-18)) ? 1 : 0)
+            {
+                case 1:
+                    cfg.FaAlphaPhys = cfg.FaAlpha;
+                    cfg.FaAlphaFit = cfg.FaAlpha;
+                    break;
+                default:
+                    break;
+            }
+            TxtFaAlpha.Text = ((mode == MonitorService.FaModePhys) ? cfg.FaAlphaPhys : cfg.FaAlphaFit)
+                .ToString("G7", CultureInfo.InvariantCulture);
+            TxtConcTrim.Text = cfg.FaAlphaPhys.ToString("G7", CultureInfo.InvariantCulture);
+            TxtFitAlpha.Text = cfg.FaAlphaFit.ToString("G7", CultureInfo.InvariantCulture);
+            TxtFitGain.Text = ((fitG > 0) ? fitG : ModbusRegisterMap.FaSpanScale).ToString("G7", CultureInfo.InvariantCulture);
             TxtFaFitA.Text = cfg.FaFitA.ToString("G7", CultureInfo.InvariantCulture);
             TxtFaFitB.Text = cfg.FaFitB.ToString("G7", CultureInfo.InvariantCulture);
             TxtFaFitC.Text = (k0 > 0) ? k0.ToString("G7", CultureInfo.InvariantCulture) : "";
@@ -1788,7 +1801,9 @@ namespace Sf6.Wpf
                 mon.FaGainPhys = physG;
                 mon.FaGain = span;
                 mon.FaCmode = mode;
-                mon.FaAlpha = cfg.FaAlpha;
+                mon.FaAlpha = (mode == MonitorService.FaModePhys) ? cfg.FaAlphaPhys : cfg.FaAlphaFit;
+                mon.FaAlphaPhys = cfg.FaAlphaPhys;
+                mon.FaAlphaFit = cfg.FaAlphaFit;
                 mon.FaFitA = cfg.FaFitA;
                 mon.FaFitB = cfg.FaFitB;
                 mon.FaPhysSpan = cfg.FaPhysSpan;
@@ -1840,6 +1855,7 @@ namespace Sf6.Wpf
                             StashFaGain();
                             ApplyFaCmodeUi();
                             ShowFaGainTxt();
+                            ShowFaAlphaTxt();
                             SyncFaParm();
                             break;
                         default:
@@ -1858,28 +1874,52 @@ namespace Sf6.Wpf
                 ? Visibility.Visible : Visibility.Collapsed;
             PnlFaPhys.Visibility = (mode == MonitorService.FaModePhys)
                 ? Visibility.Visible : Visibility.Collapsed;
-            LblFaGain.Content = (mode == MonitorService.FaModePhys) ? "物理尺子" : "拟合尺子";
+            LblFaGain.Content = (mode == MonitorService.FaModePhys) ? "物理增益" : "拟合增益";
+            switch (LblFaAlpha != null ? 1 : 0)
+            {
+                case 1:
+                    LblFaAlpha.Content = (mode == MonitorService.FaModePhys) ? "物理α" : "拟合α";
+                    break;
+                default:
+                    break;
+            }
         }
 
         private void StashFaGain()
         {
             t_MonitorBuf m;
             double g;
+            double a;
             m = Hub.State.Monitor;
             g = ParseDouble(TxtFaGain.Text, 0);
+            a = ParseDouble(TxtFaAlpha.Text, 0.001);
             lock (Hub.State.DataLock)
             {
                 switch (m.FaCmode == MonitorService.FaModePhys ? 1 : 0)
                 {
                     case 1:
                         m.FaGainPhys = g;
+                        m.FaAlphaPhys = a;
                         break;
                     default:
                         m.FaGainFit = g;
+                        m.FaAlphaFit = a;
                         break;
                 }
                 m.FaGain = g;
+                m.FaAlpha = a;
             }
+        }
+
+        private void ShowFaAlphaTxt()
+        {
+            t_MonitorBuf m;
+            double a;
+            int mode;
+            m = Hub.State.Monitor;
+            mode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModePhys);
+            a = (mode == MonitorService.FaModePhys) ? m.FaAlphaPhys : m.FaAlphaFit;
+            TxtFaAlpha.Text = a.ToString("G7", CultureInfo.InvariantCulture);
         }
 
         private void ShowFaGainTxt()
@@ -1920,7 +1960,8 @@ namespace Sf6.Wpf
             t_MonitorBuf m;
             double z;
             double g;
-            double alpha;
+            double alphaP;
+            double alphaF;
             double fitA;
             double fitB;
             double fitC;
@@ -1935,27 +1976,31 @@ namespace Sf6.Wpf
             z = ParseDouble(TxtRZero.Text, 0);
             g = ParseDouble(TxtFaGain.Text, 0);
             mode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModePhys);
-            alpha = ParseDouble(TxtFaAlpha.Text, 0);
             fitA = ParseDouble(TxtFaFitA.Text, 0);
             fitB = ParseDouble(TxtFaFitB.Text, 0);
             fitC = ParseDouble(TxtFaFitC.Text, 0);
             pSpan = ParseDouble(TxtFaPhysSpan.Text, 0);
             pB = ParseDouble(TxtFaPhysB.Text, 0);
             pC = ParseDouble(TxtFaPhysC.Text, 0);
+            alphaP = m.FaAlphaPhys;
+            alphaF = m.FaAlphaFit;
             switch (mode == MonitorService.FaModePhys ? 1 : 0)
             {
                 case 1:
                     oldPhys = g;
                     oldFit = m.FaGainFit;
+                    alphaP = ParseDouble(TxtFaAlpha.Text, 0.001);
                     break;
                 default:
                     oldFit = g;
                     oldPhys = m.FaGainPhys;
+                    alphaF = ParseDouble(TxtFaAlpha.Text, 0.001);
                     break;
             }
             chg = ((Math.Abs(m.FaRZero - z) > 1.0e-12) || (Math.Abs(m.FaGainFit - oldFit) > 1.0e-12)
                 || (Math.Abs(m.FaGainPhys - oldPhys) > 1.0e-12)
-                || (mode != m.FaCmode) || (Math.Abs(m.FaAlpha - alpha) > 1.0e-18)
+                || (mode != m.FaCmode) || (Math.Abs(m.FaAlphaPhys - alphaP) > 1.0e-18)
+                || (Math.Abs(m.FaAlphaFit - alphaF) > 1.0e-18)
                 || (Math.Abs(m.FaFitA - fitA) > 1.0e-18) || (Math.Abs(m.FaFitB - fitB) > 1.0e-18)
                 || (Math.Abs(m.FaK0 - fitC) > 1.0e-18)
                 || (Math.Abs(m.FaPhysSpan - pSpan) > 1.0e-18)
@@ -1971,13 +2016,33 @@ namespace Sf6.Wpf
                         m.FaGainPhys = oldPhys;
                         m.FaGain = g;
                         m.FaCmode = mode;
-                        m.FaAlpha = alpha;
+                        m.FaAlphaPhys = alphaP;
+                        m.FaAlphaFit = alphaF;
+                        m.FaAlpha = (mode == MonitorService.FaModePhys) ? alphaP : alphaF;
                         m.FaFitA = fitA;
                         m.FaFitB = fitB;
                         m.FaK0 = fitC;
                         m.FaPhysSpan = pSpan;
                         m.FaPhysB = pB;
                         m.FaPhysC = pC;
+                    }
+                    TxtConcTrim.Text = alphaP.ToString("G7", CultureInfo.InvariantCulture);
+                    TxtFitAlpha.Text = alphaF.ToString("G7", CultureInfo.InvariantCulture);
+                    switch (oldPhys > 0 ? 1 : 0)
+                    {
+                        case 1:
+                            TxtRegSpan.Text = oldPhys.ToString("G7", CultureInfo.InvariantCulture);
+                            break;
+                        default:
+                            break;
+                    }
+                    switch (oldFit > 0 ? 1 : 0)
+                    {
+                        case 1:
+                            TxtFitGain.Text = oldFit.ToString("G7", CultureInfo.InvariantCulture);
+                            break;
+                        default:
+                            break;
                     }
                     RebuildFa();
                     UiDirty = true;
@@ -4567,7 +4632,9 @@ namespace Sf6.Wpf
                 new t_RegBox { Addr = ModbusRegisterMap.PolyBHAddr, Box = TxtPolyBH, Kind = 2 },
                 new t_RegBox { Addr = ModbusRegisterMap.PolyBLAddr, Box = TxtPolyBL, Kind = 2 },
                 new t_RegBox { Addr = ModbusRegisterMap.PolyCHAddr, Box = TxtPolyCH, Kind = 2 },
-                new t_RegBox { Addr = ModbusRegisterMap.PolyCLAddr, Box = TxtPolyCL, Kind = 2 }
+                new t_RegBox { Addr = ModbusRegisterMap.PolyCLAddr, Box = TxtPolyCL, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.FitAlphaAddr, Box = TxtFitAlphaRaw, Kind = 1 },
+                new t_RegBox { Addr = ModbusRegisterMap.FitGainAddr, Box = TxtFitGain, Kind = 0 }
             };
         }
 
@@ -4578,7 +4645,7 @@ namespace Sf6.Wpf
             t_RegW row;
             int i;
             int ok;
-            keys = new[] { "filt", "lockin", "adr", "pwm", "zero", "span", "cmodel", "ctrim", "ktyr", "ktya", "ktybh", "ktybl" };
+            keys = new[] { "filt", "lockin", "adr", "pwm", "zero", "span", "fitgain", "cmodel", "ctrim", "fitalpha", "ktyr", "ktya", "ktybh", "ktybl" };
             xs = new List<t_RegW>();
             for (i = 0; i < keys.Length; i++)
             {
@@ -4788,9 +4855,80 @@ namespace Sf6.Wpf
                 default:
                     break;
             }
+            t = (TxtFitAlphaRaw != null) ? (TxtFitAlphaRaw.Text ?? "") : "";
+            t = t.Trim();
+            switch (int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out raw) ? 1 : 0)
+            {
+                case 1:
+                    TxtFitAlpha.Text = (raw / ModbusRegisterMap.ConcTrimScale).ToString("G7", CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
+            PushConcRegs();
         }
 
-        private int FillTrim(out t_RegW row)
+        private void PushConcRegs()
+        {
+            t_MonitorBuf m;
+            double aP;
+            double aF;
+            double gP;
+            double gF;
+            int mode;
+            m = Hub.State.Monitor;
+            aP = m.FaAlphaPhys;
+            aF = m.FaAlphaFit;
+            gP = m.FaGainPhys;
+            gF = m.FaGainFit;
+            switch (double.TryParse((TxtConcTrim.Text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out aP) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    aP = m.FaAlphaPhys;
+                    break;
+            }
+            switch (double.TryParse((TxtFitAlpha.Text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out aF) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    aF = m.FaAlphaFit;
+                    break;
+            }
+            switch (double.TryParse((TxtRegSpan.Text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out gP) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    gP = m.FaGainPhys;
+                    break;
+            }
+            switch (double.TryParse((TxtFitGain.Text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out gF) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    gF = m.FaGainFit;
+                    break;
+            }
+            mode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModePhys);
+            lock (Hub.State.DataLock)
+            {
+                m.FaAlphaPhys = aP;
+                m.FaAlphaFit = aF;
+                m.FaGainPhys = gP;
+                m.FaGainFit = gF;
+                m.FaAlpha = (mode == MonitorService.FaModePhys) ? aP : aF;
+                m.FaGain = (mode == MonitorService.FaModePhys) ? gP : gF;
+            }
+            TxtFaAlpha.Text = m.FaAlpha.ToString("G7", CultureInfo.InvariantCulture);
+            TxtFaGain.Text = (m.FaGain > 0) ? m.FaGain.ToString("G7", CultureInfo.InvariantCulture) : "";
+            RebuildFa();
+        }
+
+        private int FillTrim(TextBox box, ushort addr, string name, out t_RegW row)
         {
             double a;
             int n;
@@ -4798,7 +4936,7 @@ namespace Sf6.Wpf
             row = new t_RegW();
             ok = 0;
             a = 0;
-            switch ((TxtConcTrim != null) && double.TryParse((TxtConcTrim.Text ?? "").Trim(),
+            switch ((box != null) && double.TryParse((box.Text ?? "").Trim(),
                 NumberStyles.Float, CultureInfo.InvariantCulture, out a) ? 1 : 0)
             {
                 case 1:
@@ -4807,9 +4945,9 @@ namespace Sf6.Wpf
                     n = (n < -32768) ? -32768 : n;
                     row = new t_RegW
                     {
-                        Addr = ModbusRegisterMap.ConcTrimAddr,
+                        Addr = addr,
                         Val = (ushort)(short)n,
-                        Name = "修正x"
+                        Name = name
                     };
                     ok = 1;
                     break;
@@ -4949,7 +5087,14 @@ namespace Sf6.Wpf
                     ok = 1;
                     break;
                 case "ctrim":
-                    ok = FillTrim(out row);
+                    ok = FillTrim(TxtConcTrim, ModbusRegisterMap.ConcTrimAddr, "物理α", out row);
+                    break;
+                case "fitalpha":
+                    ok = FillTrim(TxtFitAlpha, ModbusRegisterMap.FitAlphaAddr, "拟合α", out row);
+                    break;
+                case "fitgain":
+                    ok = FillOne(TxtFitGain, ModbusRegisterMap.FitGainAddr,
+                        ToU16(ParseInt(TxtFitGain.Text, 10000)), "拟合增益", out row);
                     break;
                 default:
                     break;
@@ -5712,7 +5857,9 @@ namespace Sf6.Wpf
             cfg.FaCalGas = ParseDouble(TxtFaCalGas.Text, 50);
             cfg.FaFitAvgSec = ParseDouble(TxtFaFitSec.Text, 10);
             cfg.FaCmode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModePhys);
-            cfg.FaAlpha = ParseDouble(TxtFaAlpha.Text, 0);
+            cfg.FaAlpha = ParseDouble(TxtFaAlpha.Text, 0.001);
+            cfg.FaAlphaPhys = Hub.State.Monitor.FaAlphaPhys;
+            cfg.FaAlphaFit = Hub.State.Monitor.FaAlphaFit;
             cfg.FaFitA = ParseDouble(TxtFaFitA.Text, 0);
             cfg.FaFitB = ParseDouble(TxtFaFitB.Text, 0);
             cfg.FaPhysSpan = ParseDouble(TxtFaPhysSpan.Text, 0);

@@ -285,6 +285,7 @@ namespace ModbusASCIIClient.Services
         public static double FaDens(t_MonitorBuf mon, double t)
         {
             double d;
+            double a;
             double r;
             r = double.NaN;
             switch (mon == null ? 1 : 0)
@@ -293,7 +294,8 @@ namespace ModbusASCIIClient.Services
                     break;
                 default:
                     d = double.IsNaN(t) ? 0.0 : (t - ModbusRegisterMap.PtcT0);
-                    r = 1.0 + (mon.FaAlpha * d);
+                    a = (mon.FaCmode == FaModePhys) ? mon.FaAlphaPhys : mon.FaAlphaFit;
+                    r = 1.0 + (a * d);
                     switch (r < 1.0e-6 ? 1 : 0)
                     {
                         case 1:
