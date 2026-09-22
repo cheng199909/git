@@ -118,6 +118,7 @@ namespace Sf6.Wpf
         private double FaSampSec;
         private double FaSampGas;
         private double FaSampSum;
+        private double FaSampTsum;
         private int FaSampN;
         private bool EnMed = true;
         private bool EnKal;
@@ -1806,6 +1807,8 @@ namespace Sf6.Wpf
                             pt = new t_FaFitPt();
                             pt.Gas = cfg.FaFitGas[i];
                             pt.FaP = cfg.FaFitFaP[i];
+                            pt.Temp = ((cfg.FaFitT != null) && (i < cfg.FaFitT.Length) && (cfg.FaFitT[i] > 0.0))
+                                ? cfg.FaFitT[i] : ModbusRegisterMap.PtcT0;
                             mon.FaFitPts.Add(pt);
                             break;
                     }
@@ -2342,6 +2345,7 @@ namespace Sf6.Wpf
             double fa;
             double faP;
             double cp;
+            double den;
             double k0;
             double span;
             t_MonitorBuf m;
@@ -2364,6 +2368,7 @@ namespace Sf6.Wpf
                     break;
                 default:
                     faP = MonitorService.FaPrime(m, fa, m.PendingTemp);
+                    den = MonitorService.FaDens(m, m.PendingTemp);
                     k0 = m.FaK0;
                     span = MonitorService.FaGainOf(m);
                     switch (((m.FaCmode != MonitorService.FaModePhys)
@@ -2372,13 +2377,22 @@ namespace Sf6.Wpf
                         && (k0 <= 1.0e-12)) ? 1 : 0)
                     {
                         case 1:
-                            k0 = gas / faP;
-                            span = ModbusRegisterMap.FaSpanScale;
-                            TxtFaFitC.Text = k0.ToString("G7", CultureInfo.InvariantCulture);
+                            switch ((double.IsNaN(faP) || (Math.Abs(faP) < 1.0e-12)) ? 1 : 0)
+                            {
+                                case 1:
+                                    Tip("密度系数使 (1+αΔT) 无效，请检查 α");
+                                    return;
+                                default:
+                                    k0 = gas / faP;
+                                    span = ModbusRegisterMap.FaSpanScale;
+                                    TxtFaFitC.Text = k0.ToString("G7", CultureInfo.InvariantCulture);
+                                    break;
+                            }
                             break;
                         default:
-                            cp = MonitorService.FaCprime(m, faP);
-                            switch (double.IsNaN(cp) || (Math.Abs(cp) < 1.0e-9) ? 1 : 0)
+                            cp = MonitorService.FaCprime(m, fa);
+                            switch ((double.IsNaN(cp) || double.IsNaN(den)
+                                || (Math.Abs(cp * den) < 1.0e-9)) ? 1 : 0)
                             {
                                 case 1:
                                     Tip((m.FaCmode == MonitorService.FaModePhys)
@@ -2386,7 +2400,7 @@ namespace Sf6.Wpf
                                         : "拟合模型 C′ 为 0，请先填 a/b/c 或先采点拟合");
                                     return;
                                 default:
-                                    span = ModbusRegisterMap.FaSpanScale * gas / cp;
+                                    span = ModbusRegisterMap.FaSpanScale * gas / (cp * den);
                                     break;
                             }
                             break;
@@ -2429,8 +2443,8 @@ namespace Sf6.Wpf
                 case 1:
                     break;
                 default:
-                    faP = MonitorService.FaPrime(m, fa, m.PendingTemp);
-                    ok = (double.IsNaN(faP) || (Math.Abs(faP) < 1.0e-9)) ? 0 : 1;
+                    faP = fa;
+                    ok = 1;
                     break;
             }
             return ok;
@@ -2466,6 +2480,7 @@ namespace Sf6.Wpf
                             FaSampSec = sec;
                             FaSampGas = gas;
                             FaSampSum = 0.0;
+                            FaSampTsum = 0.0;
                             FaSampN = 0;
                             BtnFaFitAdd.Content = "停止";
                             LblFaFitPts.Text = "采点中 0/" + sec.ToString("G4", CultureInfo.InvariantCulture)
@@ -2484,6 +2499,7 @@ namespace Sf6.Wpf
             FaSampOn = 0;
             FaSampN = 0;
             FaSampSum = 0.0;
+            FaSampTsum = 0.0;
             BtnFaFitAdd.Content = "采点";
         }
 
@@ -2494,6 +2510,7 @@ namespace Sf6.Wpf
             double faP;
             double sec;
             double mean;
+            double tMean;
             int i;
             int hit;
             switch (FaSampOn)
@@ -2507,6 +2524,7 @@ namespace Sf6.Wpf
                     {
                         case 1:
                             FaSampSum += faP;
+                            FaSampTsum += double.IsNaN(m.PendingTemp) ? ModbusRegisterMap.PtcT0 : m.PendingTemp;
                             FaSampN += 1;
                             break;
                         default:
@@ -2517,7 +2535,7 @@ namespace Sf6.Wpf
                         + "/" + FaSampSec.ToString("G4", CultureInfo.InvariantCulture)
                         + " s  n=" + FaSampN.ToString(CultureInfo.InvariantCulture)
                         + ((FaSampN > 0)
-                            ? ("  FA′=" + (FaSampSum / FaSampN).ToString("G6", CultureInfo.InvariantCulture))
+                            ? ("  FA=" + (FaSampSum / FaSampN).ToString("G6", CultureInfo.InvariantCulture))
                             : "");
                     switch (sec >= FaSampSec ? 1 : 0)
                     {
@@ -2531,6 +2549,7 @@ namespace Sf6.Wpf
                                     break;
                                 default:
                                     mean = FaSampSum / FaSampN;
+                                    tMean = FaSampTsum / FaSampN;
                                     hit = -1;
                                     lock (Hub.State.DataLock)
                                     {
@@ -2549,19 +2568,21 @@ namespace Sf6.Wpf
                                         {
                                             case 1:
                                                 m.FaFitPts[hit].FaP = mean;
+                                                m.FaFitPts[hit].Temp = tMean;
                                                 m.FaFitPts[hit].N = FaSampN;
                                                 break;
                                             default:
                                                 pt = new t_FaFitPt();
                                                 pt.Gas = FaSampGas;
                                                 pt.FaP = mean;
+                                                pt.Temp = tMean;
                                                 pt.N = FaSampN;
                                                 m.FaFitPts.Add(pt);
                                                 break;
                                         }
                                     }
                                     Log("拟合采点 " + FaSampGas.ToString("G7", CultureInfo.InvariantCulture)
-                                        + " ppm  FA′=" + mean.ToString("G7", CultureInfo.InvariantCulture)
+                                        + " ppm  FA=" + mean.ToString("G7", CultureInfo.InvariantCulture)
                                         + "  n=" + FaSampN.ToString(CultureInfo.InvariantCulture)
                                         + "  " + FaSampSec.ToString("G4", CultureInfo.InvariantCulture) + " s");
                                     Hub.Hub_RecOp("FA", "采点均值 " + FaSampGas.ToString("G7", CultureInfo.InvariantCulture) + " ppm", CurTab());
@@ -2597,6 +2618,7 @@ namespace Sf6.Wpf
             t_FaFitAns ans;
             double[] x;
             double[] y;
+            double den;
             int n;
             int i;
             switch (FaSampOn)
@@ -2617,7 +2639,8 @@ namespace Sf6.Wpf
                 for (i = 0; i < n; i++)
                 {
                     x[i] = m.FaFitPts[i].FaP;
-                    y[i] = m.FaFitPts[i].Gas;
+                    den = MonitorService.FaDens(m, m.FaFitPts[i].Temp);
+                    y[i] = double.IsNaN(den) ? double.NaN : (m.FaFitPts[i].Gas / den);
                 }
             }
             ans = MonitorService.FitFaPoly(x, y, n);
@@ -2665,7 +2688,7 @@ namespace Sf6.Wpf
                 for (i = 0; i < n; i++)
                 {
                     s += (i == 0) ? "" : "；";
-                    s += m.FaFitPts[i].Gas.ToString("G4", CultureInfo.InvariantCulture) + " ppm  FA′="
+                    s += m.FaFitPts[i].Gas.ToString("G4", CultureInfo.InvariantCulture) + " ppm  FA="
                         + m.FaFitPts[i].FaP.ToString("G6", CultureInfo.InvariantCulture);
                     switch (m.FaFitPts[i].N > 0 ? 1 : 0)
                     {
@@ -2680,7 +2703,7 @@ namespace Sf6.Wpf
             switch (s.Length == 0 ? 1 : 0)
             {
                 case 1:
-                    s = "通不同浓度标气后点采点，按平均秒取 FA′ 均值。1 档只定 c，3 档才有 a、b。";
+                    s = "通不同浓度标气后点采点，按平均秒取 FA 均值。1 档只定 c，3 档才有 a、b。密度在 C′ 之后乘。";
                     break;
                 default:
                     break;
@@ -2704,10 +2727,12 @@ namespace Sf6.Wpf
                 n = m.FaFitPts.Count;
                 cfg.FaFitGas = new double[n];
                 cfg.FaFitFaP = new double[n];
+                cfg.FaFitT = new double[n];
                 for (i = 0; i < n; i++)
                 {
                     cfg.FaFitGas[i] = m.FaFitPts[i].Gas;
                     cfg.FaFitFaP[i] = m.FaFitPts[i].FaP;
+                    cfg.FaFitT[i] = m.FaFitPts[i].Temp;
                 }
             }
         }

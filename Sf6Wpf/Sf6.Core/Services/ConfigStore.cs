@@ -410,6 +410,7 @@ namespace ModbusASCIIClient.Services
         public double FaPhysC;
         public double[] FaFitGas;
         public double[] FaFitFaP;
+        public double[] FaFitT;
         public double FaFitAvgSec = 10;
         public bool ChEn;
         public bool ChToFa = true;

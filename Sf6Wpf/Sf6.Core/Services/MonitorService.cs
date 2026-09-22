@@ -281,20 +281,51 @@ namespace ModbusASCIIClient.Services
         public const int FaModeFit = 0;
         public const int FaModePhys = 1;
 
-        /* FA′=FA×(1+αΔT)。拟合 C′=a FA′³+b FA′²+c FA′；物理 C′=[ln(1−FA′/SPAN)/(−b)]^(1/c)。C=C′×(尺子/10000)。 */
-        public static double FaPrime(t_MonitorBuf mon, double fa, double t)
+        /* 模型吃 FA。C′ 拟合或物理。密度在浓度之后：C=C′×(1+αΔT)×(尺子/10000)。 */
+        public static double FaDens(t_MonitorBuf mon, double t)
         {
             double d;
             double r;
-            r = fa;
-            switch ((mon == null) || double.IsNaN(fa) ? 1 : 0)
+            r = double.NaN;
+            switch (mon == null ? 1 : 0)
             {
                 case 1:
-                    r = double.NaN;
                     break;
                 default:
                     d = double.IsNaN(t) ? 0.0 : (t - ModbusRegisterMap.PtcT0);
-                    r = fa * (1.0 + (mon.FaAlpha * d));
+                    r = 1.0 + (mon.FaAlpha * d);
+                    switch (r < 1.0e-6 ? 1 : 0)
+                    {
+                        case 1:
+                            r = double.NaN;
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
+            return r;
+        }
+
+        public static double FaPrime(t_MonitorBuf mon, double fa, double t)
+        {
+            double r;
+            double den;
+            r = double.NaN;
+            switch ((mon == null) || double.IsNaN(fa) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    den = FaDens(mon, t);
+                    switch (double.IsNaN(den) ? 1 : 0)
+                    {
+                        case 1:
+                            break;
+                        default:
+                            r = fa * den;
+                            break;
+                    }
                     break;
             }
             return r;
@@ -382,6 +413,7 @@ namespace ModbusASCIIClient.Services
             double c;
             double cp;
             double g;
+            double den;
             c = double.NaN;
             g = FaGainOf(mon);
             switch ((mon == null) || double.IsNaN(fa) || (g <= 1.0e-12) ? 1 : 0)
@@ -389,13 +421,14 @@ namespace ModbusASCIIClient.Services
                 case 1:
                     break;
                 default:
-                    cp = FaCprime(mon, FaPrime(mon, fa, t));
-                    switch (double.IsNaN(cp) ? 1 : 0)
+                    cp = FaCprime(mon, fa);
+                    den = FaDens(mon, t);
+                    switch ((double.IsNaN(cp) || double.IsNaN(den)) ? 1 : 0)
                     {
                         case 1:
                             break;
                         default:
-                            c = cp * (g / ModbusRegisterMap.FaSpanScale);
+                            c = cp * den * (g / ModbusRegisterMap.FaSpanScale);
                             break;
                     }
                     break;
@@ -403,7 +436,7 @@ namespace ModbusASCIIClient.Services
             return c;
         }
 
-        /* C′=a FA′³+b FA′²+c FA′，过原点。1 点定 c，2 点定 b/c，≥3 点定 a/b/c。 */
+        /* C′=a FA³+b FA²+c FA，过原点。1 点定 c，2 点定 b/c，≥3 点定 a/b/c。y 为去掉密度后的浓度。 */
         public static t_FaFitAns FitFaPoly(double[] x, double[] y, int n)
         {
             t_FaFitAns a;

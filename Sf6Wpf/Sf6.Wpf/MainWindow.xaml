@@ -546,7 +546,7 @@
                                             <DockPanel><Label Content="ZERO_TC 0069" Width="96"/><TextBox x:Name="TxtRegR69" IsReadOnly="True"/></DockPanel>
                                             <TextBlock Text="0069 为温度补偿后的 ZERO×10000（只读，固件隐式刷新）。0047 读同样是 ZERO×10000；写 1 触发零点校准，写其他值（&gt;100）直接设零点。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,4"/>
-                                            <TextBlock Text="FA′=FA×(1+αΔT)。拟合/物理各一把尺子。多档气采点后拟合 a/b/c；满度只改当前尺子。不写探头 0054。"
+                                            <TextBlock Text="模型用 FA 得 C′。C=C′×(1+αΔT)×(尺子/10000)。拟合/物理各一把尺子。采点拟合 a/b/c。满度只改当前尺子。不写探头 0054。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,4"/>
                                             <DockPanel>
                                                 <Label Content="R_ZERO" Width="96"/>
@@ -568,7 +568,7 @@
                                                 </ComboBox>
                                             </DockPanel>
                                             <DockPanel>
-                                                <Label Content="α(T−25)" Width="96"/>
+                                                <Label Content="α(C′后)" Width="96"/>
                                                 <TextBox x:Name="TxtFaAlpha" Text="0"/>
                                             </DockPanel>
                                             <StackPanel x:Name="PnlFaFit">
@@ -594,7 +594,7 @@
                                                     <Button Content="清除采点" Style="{StaticResource NeutralBtn}" Click="BtnFaFitClr_Click"/>
                                                 </WrapPanel>
                                                 <TextBlock x:Name="LblFaFitPts" TextWrapping="Wrap" Foreground="{StaticResource Muted}"
-                                                           Text="通不同浓度标气后点采点，按平均秒取 FA′ 均值。1 档只定 c，3 档才有 a、b。"/>
+                                                           Text="通不同浓度标气后点采点，按平均秒取 FA 均值。1 档只定 c，3 档才有 a、b。密度在 C′ 之后乘。"/>
                                             </StackPanel>
                                             <StackPanel x:Name="PnlFaPhys" Visibility="Collapsed">
                                                 <DockPanel>

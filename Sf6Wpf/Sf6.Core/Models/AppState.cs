@@ -9,6 +9,7 @@ namespace ModbusASCIIClient.Models
     {
         public double Gas;
         public double FaP;
+        public double Temp = 25.0;
         public int N;
     }
 
