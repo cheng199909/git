@@ -5152,6 +5152,7 @@ namespace Sf6.Wpf
         private void BtnSetChart_Click(object sender, RoutedEventArgs e) { OpenSet(1); }
         private void BtnSetReg_Click(object sender, RoutedEventArgs e) { OpenSet(2); }
         private void BtnSetFlt_Click(object sender, RoutedEventArgs e) { OpenSet(3); }
+        private void BtnSetConc_Click(object sender, RoutedEventArgs e) { OpenSet(4); }
 
         private void BtnSetClose_Click(object sender, RoutedEventArgs e)
         {
@@ -5174,6 +5175,8 @@ namespace Sf6.Wpf
                     PanChart.Visibility = (p == 1) ? Visibility.Visible : Visibility.Collapsed;
                     PanReg.Visibility = (p == 2) ? Visibility.Visible : Visibility.Collapsed;
                     PanFlt.Visibility = (p == 3) ? Visibility.Visible : Visibility.Collapsed;
+                    PanConc.Visibility = (p == 4) ? Visibility.Visible : Visibility.Collapsed;
+                    BoxSet.Width = (p == 4) ? 420 : 360;
                     LblSetTitle.Text = SetTitle(p);
                     switch (p)
                     {
@@ -5204,6 +5207,9 @@ namespace Sf6.Wpf
                     break;
                 case 3:
                     s = "滤波设置";
+                    break;
+                case 4:
+                    s = "浓度";
                     break;
                 default:
                     break;

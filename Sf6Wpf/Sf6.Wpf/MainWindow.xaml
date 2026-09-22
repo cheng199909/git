@@ -223,6 +223,7 @@
                             <Button Content="图表设置" Style="{StaticResource NeutralBtn}" Click="BtnSetChart_Click"/>
                             <Button Content="滤波设置" Style="{StaticResource NeutralBtn}" Click="BtnSetFlt_Click"/>
                             <Button Content="寄存器" Style="{StaticResource NeutralBtn}" Click="BtnSetReg_Click"/>
+                            <Button Content="浓度" Style="{StaticResource NeutralBtn}" Click="BtnSetConc_Click"/>
                             <Button Content="重置缩放" Style="{StaticResource NeutralBtn}" Click="BtnZoomReset_Click"/>
                             <CheckBox x:Name="ChkBeep" Content="告警蜂鸣" VerticalAlignment="Center" Margin="8,0"/>
                             <TextBlock x:Name="LblDual" Text="" Foreground="#E67E22" VerticalAlignment="Center" Margin="8,0"/>
@@ -546,96 +547,6 @@
                                             <DockPanel><Label Content="ZERO_TC 0069" Width="96"/><TextBox x:Name="TxtRegR69" IsReadOnly="True"/></DockPanel>
                                             <TextBlock Text="0069 为温度补偿后的 ZERO×10000（只读，固件隐式刷新）。0047 读同样是 ZERO×10000；写 1 触发零点校准，写其他值（&gt;100）直接设零点。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,4"/>
-                                            <TextBlock Text="模型用 FA 得 C′。C=C′×(1+αΔT)×(尺子/10000)。拟合/物理各一把尺子。采点拟合 a/b/c。满度只改当前尺子。不写探头 0054。"
-                                                       TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,4"/>
-                                            <DockPanel>
-                                                <Label Content="R_ZERO" Width="96"/>
-                                                <TextBox x:Name="TxtRZero"/>
-                                            </DockPanel>
-                                            <DockPanel>
-                                                <Label x:Name="LblFaGain" Content="拟合尺子" Width="96"/>
-                                                <TextBox x:Name="TxtFaGain"/>
-                                            </DockPanel>
-                                            <DockPanel>
-                                                <Label Content="标气ppm" Width="96"/>
-                                                <TextBox x:Name="TxtFaCalGas" Text="50"/>
-                                            </DockPanel>
-                                            <DockPanel>
-                                                <Label Content="浓度模型" Width="96"/>
-                                                <ComboBox x:Name="CmbFaCmode" SelectionChanged="CmbFaCmode_Changed">
-                                                    <ComboBoxItem Content="拟合" IsSelected="True"/>
-                                                    <ComboBoxItem Content="物理"/>
-                                                </ComboBox>
-                                            </DockPanel>
-                                            <DockPanel>
-                                                <Label Content="α(C′后)" Width="96"/>
-                                                <TextBox x:Name="TxtFaAlpha" Text="0"/>
-                                            </DockPanel>
-                                            <StackPanel x:Name="PnlFaFit">
-                                                <DockPanel>
-                                                    <Label Content="拟合 a" Width="96"/>
-                                                    <TextBox x:Name="TxtFaFitA" Text="0"/>
-                                                </DockPanel>
-                                                <DockPanel>
-                                                    <Label Content="拟合 b" Width="96"/>
-                                                    <TextBox x:Name="TxtFaFitB" Text="0"/>
-                                                </DockPanel>
-                                                <DockPanel>
-                                                    <Label Content="拟合 c" Width="96"/>
-                                                    <TextBox x:Name="TxtFaFitC"/>
-                                                </DockPanel>
-                                                <DockPanel>
-                                                    <Label Content="平均秒" Width="96"/>
-                                                    <TextBox x:Name="TxtFaFitSec" Text="10"/>
-                                                </DockPanel>
-                                                <WrapPanel Margin="0,4,0,4">
-                                                    <Button x:Name="BtnFaFitAdd" Content="采点" Style="{StaticResource NeutralBtn}" Click="BtnFaFitAdd_Click"/>
-                                                    <Button Content="拟合a/b/c" Style="{StaticResource OkBtn}" Click="BtnFaFitGo_Click"/>
-                                                    <Button Content="清除采点" Style="{StaticResource NeutralBtn}" Click="BtnFaFitClr_Click"/>
-                                                </WrapPanel>
-                                                <TextBlock x:Name="LblFaFitPts" TextWrapping="Wrap" Foreground="{StaticResource Muted}"
-                                                           Text="通不同浓度标气后点采点，按平均秒取 FA 均值。1 档只定 c，3 档才有 a、b。密度在 C′ 之后乘。"/>
-                                            </StackPanel>
-                                            <StackPanel x:Name="PnlFaPhys" Visibility="Collapsed">
-                                                <DockPanel>
-                                                    <Label Content="饱和SPAN" Width="96"/>
-                                                    <TextBox x:Name="TxtFaPhysSpan"/>
-                                                </DockPanel>
-                                                <DockPanel>
-                                                    <Label Content="物理 b" Width="96"/>
-                                                    <TextBox x:Name="TxtFaPhysB"/>
-                                                </DockPanel>
-                                                <DockPanel>
-                                                    <Label Content="物理 c" Width="96"/>
-                                                    <TextBox x:Name="TxtFaPhysC"/>
-                                                </DockPanel>
-                                            </StackPanel>
-                                            <WrapPanel Margin="0,4,0,8">
-                                                <Button Content="抓零点比值" Style="{StaticResource OkBtn}" Click="BtnFaZero_Click"/>
-                                                <Button Content="满度(10000)" Style="{StaticResource NeutralBtn}" Click="BtnFaGain_Click"/>
-                                            </WrapPanel>
-                                            <TextBlock Text="通道温补：一阶/二阶为加减；比例为 g(T)=1+αΔT+βΔT²，A25=A(T)/g(T)，T0 固定 25℃。选比例后拟合并应用到 FA/C，零气 FA 贴 0，50 ppm 的 FA 应接近水平。"
-                                                       TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,4"/>
-                                            <CheckBox x:Name="ChkChCorr" Content="启用通道温补" Margin="4,0,4,4"/>
-                                            <CheckBox x:Name="ChkChToFa" Content="应用到 FA/C 显示" Margin="4,0,4,4" IsChecked="True"/>
-                                            <DockPanel>
-                                                <Label Content="阶次" Width="96"/>
-                                                <ComboBox x:Name="CmbChMode" SelectionChanged="CmbChMode_Changed">
-                                                    <ComboBoxItem Content="一阶"/>
-                                                    <ComboBoxItem Content="二阶"/>
-                                                    <ComboBoxItem Content="比例" IsSelected="True"/>
-                                                </ComboBox>
-                                            </DockPanel>
-                                            <DockPanel>
-                                                <Label Content="T0 ℃" Width="96"/>
-                                                <TextBox x:Name="TxtChT0"/>
-                                            </DockPanel>
-                                            <WrapPanel Margin="0,4,0,4">
-                                                <Button Content="自动拟合" Style="{StaticResource OkBtn}" Click="BtnChFit_Click"/>
-                                                <Button Content="拟合填入00E4–00EF" Style="{StaticResource NeutralBtn}" Click="BtnChFitToOpt_Click"/>
-                                                <Button Content="从00E4–00EF载入" Style="{StaticResource NeutralBtn}" Click="BtnOptToCh_Click"/>
-                                            </WrapPanel>
-                                            <TextBlock x:Name="LblChFit" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
                                             <DockPanel>
                                                 <Label Content="从站 00C0" Width="96"/>
                                                 <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
@@ -747,6 +658,108 @@
                                             </WrapPanel>
                                             <TextBlock Text="可写项右侧「写入」只写该项；「写入可写项」一次写全部。零点 0047 写入 1 会触发探头零点校准（与通信页相同）；写入其他值则直接设置 ZERO×10000。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,0"/>
+                                        </StackPanel>
+                                        <StackPanel x:Name="PanConc" Visibility="Collapsed">
+                                            <TextBlock Text="C = C′ × (1+αΔT) × (尺子/10000)。C′ 由 FA 拟合或物理得到。不写探头。"
+                                                       TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,8"/>
+                                            <TextBlock Text="1  通道比例" FontWeight="Bold" Margin="0,0,0,4"/>
+                                            <TextBlock Text="g(T)=1+αΔT+βΔT²，A25=A(T)/g(T)，T0 固定 25℃。用氮气升温拟合。"
+                                                       TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
+                                            <CheckBox x:Name="ChkChCorr" Content="启用通道温补" Margin="4,0,4,4"/>
+                                            <CheckBox x:Name="ChkChToFa" Content="应用到 FA/C" Margin="4,0,4,4" IsChecked="True"/>
+                                            <DockPanel>
+                                                <Label Content="阶次" Width="96"/>
+                                                <ComboBox x:Name="CmbChMode" SelectionChanged="CmbChMode_Changed">
+                                                    <ComboBoxItem Content="一阶"/>
+                                                    <ComboBoxItem Content="二阶"/>
+                                                    <ComboBoxItem Content="比例" IsSelected="True"/>
+                                                </ComboBox>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="T0 ℃" Width="96"/>
+                                                <TextBox x:Name="TxtChT0"/>
+                                            </DockPanel>
+                                            <WrapPanel Margin="0,4,0,4">
+                                                <Button Content="自动拟合" Style="{StaticResource OkBtn}" Click="BtnChFit_Click"/>
+                                                <Button Content="填入00E4–00EF" Style="{StaticResource NeutralBtn}" Click="BtnChFitToOpt_Click"/>
+                                                <Button Content="从00E4–00EF载入" Style="{StaticResource NeutralBtn}" Click="BtnOptToCh_Click"/>
+                                            </WrapPanel>
+                                            <TextBlock x:Name="LblChFit" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,8"/>
+                                            <TextBlock Text="2  零点" FontWeight="Bold" Margin="0,4,0,4"/>
+                                            <TextBlock Text="通氮气。存的是 R25。不改通道系数，不改尺子。"
+                                                       TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
+                                            <DockPanel>
+                                                <Label Content="R0" Width="96"/>
+                                                <TextBox x:Name="TxtRZero"/>
+                                            </DockPanel>
+                                            <WrapPanel Margin="0,4,0,8">
+                                                <Button Content="抓零点" Style="{StaticResource OkBtn}" Click="BtnFaZero_Click"/>
+                                            </WrapPanel>
+                                            <TextBlock Text="3  模型（输入是 FA）" FontWeight="Bold" Margin="0,4,0,4"/>
+                                            <DockPanel>
+                                                <Label Content="浓度模型" Width="96"/>
+                                                <ComboBox x:Name="CmbFaCmode" SelectionChanged="CmbFaCmode_Changed">
+                                                    <ComboBoxItem Content="拟合" IsSelected="True"/>
+                                                    <ComboBoxItem Content="物理"/>
+                                                </ComboBox>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="α(C′后)" Width="96"/>
+                                                <TextBox x:Name="TxtFaAlpha" Text="0"/>
+                                            </DockPanel>
+                                            <StackPanel x:Name="PnlFaFit">
+                                                <DockPanel>
+                                                    <Label Content="拟合 a" Width="96"/>
+                                                    <TextBox x:Name="TxtFaFitA" Text="0"/>
+                                                </DockPanel>
+                                                <DockPanel>
+                                                    <Label Content="拟合 b" Width="96"/>
+                                                    <TextBox x:Name="TxtFaFitB" Text="0"/>
+                                                </DockPanel>
+                                                <DockPanel>
+                                                    <Label Content="拟合 c" Width="96"/>
+                                                    <TextBox x:Name="TxtFaFitC"/>
+                                                </DockPanel>
+                                                <DockPanel>
+                                                    <Label Content="平均秒" Width="96"/>
+                                                    <TextBox x:Name="TxtFaFitSec" Text="10"/>
+                                                </DockPanel>
+                                                <WrapPanel Margin="0,4,0,4">
+                                                    <Button x:Name="BtnFaFitAdd" Content="采点" Style="{StaticResource NeutralBtn}" Click="BtnFaFitAdd_Click"/>
+                                                    <Button Content="拟合a/b/c" Style="{StaticResource OkBtn}" Click="BtnFaFitGo_Click"/>
+                                                    <Button Content="清除采点" Style="{StaticResource NeutralBtn}" Click="BtnFaFitClr_Click"/>
+                                                </WrapPanel>
+                                                <TextBlock x:Name="LblFaFitPts" TextWrapping="Wrap" Foreground="{StaticResource Muted}"
+                                                           Text="多档标气采 FA 均值。1 档只定 c，3 档才有 a、b。"/>
+                                            </StackPanel>
+                                            <StackPanel x:Name="PnlFaPhys" Visibility="Collapsed">
+                                                <DockPanel>
+                                                    <Label Content="饱和SPAN" Width="96"/>
+                                                    <TextBox x:Name="TxtFaPhysSpan"/>
+                                                </DockPanel>
+                                                <DockPanel>
+                                                    <Label Content="物理 b" Width="96"/>
+                                                    <TextBox x:Name="TxtFaPhysB"/>
+                                                </DockPanel>
+                                                <DockPanel>
+                                                    <Label Content="物理 c" Width="96"/>
+                                                    <TextBox x:Name="TxtFaPhysC"/>
+                                                </DockPanel>
+                                            </StackPanel>
+                                            <TextBlock Text="4  尺子" FontWeight="Bold" Margin="0,8,0,4"/>
+                                            <TextBlock Text="10000 = 增益 1。只改当前模型这一把。"
+                                                       TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
+                                            <DockPanel>
+                                                <Label Content="标气ppm" Width="96"/>
+                                                <TextBox x:Name="TxtFaCalGas" Text="50"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label x:Name="LblFaGain" Content="拟合尺子" Width="96"/>
+                                                <TextBox x:Name="TxtFaGain"/>
+                                            </DockPanel>
+                                            <WrapPanel Margin="0,4,0,0">
+                                                <Button Content="满度" Style="{StaticResource NeutralBtn}" Click="BtnFaGain_Click"/>
+                                            </WrapPanel>
                                         </StackPanel>
                                         <StackPanel x:Name="PanFlt" Visibility="Collapsed">
                                             <TextBlock Text="勾选后，数据趋势与滤波分析都会画该曲线。718标准含快速跟随。"
