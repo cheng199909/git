@@ -354,20 +354,20 @@ namespace ModbusASCIIClient.Services
                                     break;
                                 default:
                                     u = faP / mon.FaPhysSpan;
-                                    u = (u < 0.0) ? 0.0 : u;
                                     switch (u >= 0.999999 ? 1 : 0)
                                     {
                                         case 1:
                                             break;
                                         default:
                                             z = Math.Log(1.0 - u) / (-mon.FaPhysB);
-                                            switch (z <= 0.0 ? 1 : 0)
+                                            switch (Math.Abs(z) < 1.0e-18 ? 1 : 0)
                                             {
                                                 case 1:
-                                                    r = (Math.Abs(z) < 1.0e-18) ? 0.0 : double.NaN;
+                                                    r = 0.0;
                                                     break;
                                                 default:
-                                                    r = Math.Pow(z, 1.0 / mon.FaPhysC);
+                                                    r = Math.Pow(Math.Abs(z), 1.0 / mon.FaPhysC);
+                                                    r = (z < 0.0) ? -r : r;
                                                     break;
                                             }
                                             break;
