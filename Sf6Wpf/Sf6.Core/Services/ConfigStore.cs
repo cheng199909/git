@@ -402,7 +402,7 @@ namespace ModbusASCIIClient.Services
         public double FaGainPhys;
         public double FaCalGas = 50;
         public int FaCmode;
-        public double FaAlpha;
+        public double FaAlpha = 0.001;
         public double FaFitA;
         public double FaFitB;
         public double FaPhysSpan;

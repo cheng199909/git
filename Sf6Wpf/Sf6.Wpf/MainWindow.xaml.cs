@@ -1758,6 +1758,14 @@ namespace Sf6.Wpf
             TxtFaCalGas.Text = ((cfg.FaCalGas > 0) ? cfg.FaCalGas : 50).ToString("G7", CultureInfo.InvariantCulture);
             TxtFaFitSec.Text = ((cfg.FaFitAvgSec > 0) ? cfg.FaFitAvgSec : 10).ToString("G7", CultureInfo.InvariantCulture);
             CmbFaCmode.SelectedIndex = mode;
+            switch (Math.Abs(cfg.FaAlpha) < 1.0e-18 ? 1 : 0)
+            {
+                case 1:
+                    cfg.FaAlpha = 0.001;
+                    break;
+                default:
+                    break;
+            }
             TxtFaAlpha.Text = cfg.FaAlpha.ToString("G7", CultureInfo.InvariantCulture);
             TxtFaFitA.Text = cfg.FaFitA.ToString("G7", CultureInfo.InvariantCulture);
             TxtFaFitB.Text = cfg.FaFitB.ToString("G7", CultureInfo.InvariantCulture);
@@ -1816,6 +1824,61 @@ namespace Sf6.Wpf
             }
             ShowFaFitPts();
             FillChTxt(cfg);
+        }
+
+        private void BtnFaAlphaRd_Click(object sender, RoutedEventArgs e)
+        {
+            short raw;
+            double a;
+            switch (Hub.Proto.IsConnected ? 1 : 0)
+            {
+                case 0:
+                    Tip("请先连接探头");
+                    break;
+                default:
+                    try
+                    {
+                        raw = Hub.Proto.ReadRawAt(ModbusRegisterMap.ConcTrimAddr);
+                        a = raw / ModbusRegisterMap.ConcTrimScale;
+                        TxtFaAlpha.Text = a.ToString("G7", CultureInfo.InvariantCulture);
+                        SyncFaParm();
+                        Tip("006B α=" + TxtFaAlpha.Text);
+                    }
+                    catch (Exception ex)
+                    {
+                        Tip("读 006B 失败: " + ex.Message);
+                    }
+                    break;
+            }
+        }
+
+        private void BtnFaAlphaWr_Click(object sender, RoutedEventArgs e)
+        {
+            double a;
+            int n;
+            switch (Hub.Proto.IsConnected ? 1 : 0)
+            {
+                case 0:
+                    Tip("请先连接探头");
+                    break;
+                default:
+                    a = ParseDouble(TxtFaAlpha.Text, 0.001);
+                    n = (int)Math.Round(a * ModbusRegisterMap.ConcTrimScale);
+                    n = (n > 32767) ? 32767 : n;
+                    n = (n < -32768) ? -32768 : n;
+                    try
+                    {
+                        Hub.Proto.WriteSingleRegister(ModbusRegisterMap.ConcTrimAddr, (ushort)(short)n);
+                        SyncFaParm();
+                        Tip("已写 006B = " + n.ToString(CultureInfo.InvariantCulture)
+                            + "（α=" + a.ToString("G7", CultureInfo.InvariantCulture) + "）");
+                    }
+                    catch (Exception ex)
+                    {
+                        Tip("写 006B 失败: " + ex.Message);
+                    }
+                    break;
+            }
         }
 
         private void CmbFaCmode_Changed(object sender, SelectionChangedEventArgs e)

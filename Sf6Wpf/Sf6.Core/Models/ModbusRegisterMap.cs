@@ -20,6 +20,9 @@ namespace ModbusASCIIClient.Models
         public const ushort RefAmpAddr = 0x0067;
         public const ushort ActAmpAddr = 0x0068;
         public const ushort ZeroTcAddr = 0x0069;
+        public const ushort ConcModelAddr = 0x006A;
+        public const ushort ConcTrimAddr = 0x006B;
+        public const double ConcTrimScale = 100000.0;
         public const ushort VerAddr = 0x0084;
         public const ushort Ver2Addr = 0x0085;
         public const ushort SnYmAddr = 0x0086;

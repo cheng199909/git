@@ -705,8 +705,12 @@
                                             </DockPanel>
                                             <DockPanel>
                                                 <Label Content="α(C′后)" Width="96"/>
-                                                <TextBox x:Name="TxtFaAlpha" Text="0"/>
+                                                <Button DockPanel.Dock="Right" Content="写入006B" Style="{StaticResource NeutralBtn}" Click="BtnFaAlphaWr_Click"/>
+                                                <Button DockPanel.Dock="Right" Content="读取" Style="{StaticResource NeutralBtn}" Click="BtnFaAlphaRd_Click"/>
+                                                <TextBox x:Name="TxtFaAlpha" Text="0.001"/>
                                             </DockPanel>
+                                            <TextBlock Text="α 就是密度。物理值约 0.0036，先默认 0.001。固件 006B = α×100000，默认 100。上位机乘 (1+αΔT)。"
+                                                       TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,4"/>
                                             <StackPanel x:Name="PnlFaFit">
                                                 <DockPanel>
                                                     <Label Content="拟合 a" Width="96"/>
