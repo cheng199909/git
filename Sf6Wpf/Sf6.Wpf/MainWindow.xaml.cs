@@ -1826,61 +1826,6 @@ namespace Sf6.Wpf
             FillChTxt(cfg);
         }
 
-        private void BtnFaAlphaRd_Click(object sender, RoutedEventArgs e)
-        {
-            short raw;
-            double a;
-            switch (Hub.Proto.IsConnected ? 1 : 0)
-            {
-                case 0:
-                    Tip("请先连接探头");
-                    break;
-                default:
-                    try
-                    {
-                        raw = Hub.Proto.ReadRawAt(ModbusRegisterMap.ConcTrimAddr);
-                        a = raw / ModbusRegisterMap.ConcTrimScale;
-                        TxtFaAlpha.Text = a.ToString("G7", CultureInfo.InvariantCulture);
-                        SyncFaParm();
-                        Tip("006B α=" + TxtFaAlpha.Text);
-                    }
-                    catch (Exception ex)
-                    {
-                        Tip("读 006B 失败: " + ex.Message);
-                    }
-                    break;
-            }
-        }
-
-        private void BtnFaAlphaWr_Click(object sender, RoutedEventArgs e)
-        {
-            double a;
-            int n;
-            switch (Hub.Proto.IsConnected ? 1 : 0)
-            {
-                case 0:
-                    Tip("请先连接探头");
-                    break;
-                default:
-                    a = ParseDouble(TxtFaAlpha.Text, 0.001);
-                    n = (int)Math.Round(a * ModbusRegisterMap.ConcTrimScale);
-                    n = (n > 32767) ? 32767 : n;
-                    n = (n < -32768) ? -32768 : n;
-                    try
-                    {
-                        Hub.Proto.WriteSingleRegister(ModbusRegisterMap.ConcTrimAddr, (ushort)(short)n);
-                        SyncFaParm();
-                        Tip("已写 006B = " + n.ToString(CultureInfo.InvariantCulture)
-                            + "（α=" + a.ToString("G7", CultureInfo.InvariantCulture) + "）");
-                    }
-                    catch (Exception ex)
-                    {
-                        Tip("写 006B 失败: " + ex.Message);
-                    }
-                    break;
-            }
-        }
-
         private void CmbFaCmode_Changed(object sender, SelectionChangedEventArgs e)
         {
             switch (((PnlFaFit == null) || (PnlFaPhys == null) || (LblFaGain == null)
@@ -4407,6 +4352,21 @@ namespace Sf6.Wpf
                                 ModbusRegisterMap.ActTcBHAddr, ModbusRegisterMap.ActTcBLAddr, "ACT B");
                             await FinishOptWrite(ok, "ACT B");
                             break;
+                        case "polya":
+                            ok = PutOptI32(TxtPolyA, ModbusRegisterMap.ConcTrimScale,
+                                ModbusRegisterMap.PolyAHAddr, ModbusRegisterMap.PolyALAddr, "拟合a");
+                            await FinishPolyWrite(ok, "拟合a");
+                            break;
+                        case "polyb":
+                            ok = PutOptI32(TxtPolyB, ModbusRegisterMap.ConcTrimScale,
+                                ModbusRegisterMap.PolyBHAddr, ModbusRegisterMap.PolyBLAddr, "拟合b");
+                            await FinishPolyWrite(ok, "拟合b");
+                            break;
+                        case "polyc":
+                            ok = PutOptI32(TxtPolyC, ModbusRegisterMap.ConcTrimScale,
+                                ModbusRegisterMap.PolyCHAddr, ModbusRegisterMap.PolyCLAddr, "拟合c");
+                            await FinishPolyWrite(ok, "拟合c");
+                            break;
                         default:
                             ok = TryRegWriteOne(key, out row);
                             switch (ok)
@@ -4553,6 +4513,7 @@ namespace Sf6.Wpf
             TxtRegVer.Text = s.Ver;
             FillKtyB32FromHl();
             FillOptFromHl();
+            FillPolyFromHl();
             FillZeroTc();
             CmbRegFilt.SelectedIndex = s.Filt;
             TxtPtc2.Text = string.IsNullOrWhiteSpace(TxtRegPtc.Text) ? "—" : TxtRegPtc.Text;
@@ -4598,7 +4559,15 @@ namespace Sf6.Wpf
                 new t_RegBox { Addr = ModbusRegisterMap.ActTcAHAddr, Box = TxtOptActAH, Kind = 2 },
                 new t_RegBox { Addr = ModbusRegisterMap.ActTcALAddr, Box = TxtOptActAL, Kind = 2 },
                 new t_RegBox { Addr = ModbusRegisterMap.ActTcBHAddr, Box = TxtOptActBH, Kind = 2 },
-                new t_RegBox { Addr = ModbusRegisterMap.ActTcBLAddr, Box = TxtOptActBL, Kind = 2 }
+                new t_RegBox { Addr = ModbusRegisterMap.ActTcBLAddr, Box = TxtOptActBL, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.ConcModelAddr, Box = TxtConcModelRaw, Kind = 0 },
+                new t_RegBox { Addr = ModbusRegisterMap.ConcTrimAddr, Box = TxtConcTrimRaw, Kind = 1 },
+                new t_RegBox { Addr = ModbusRegisterMap.PolyAHAddr, Box = TxtPolyAH, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.PolyALAddr, Box = TxtPolyAL, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.PolyBHAddr, Box = TxtPolyBH, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.PolyBLAddr, Box = TxtPolyBL, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.PolyCHAddr, Box = TxtPolyCH, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.PolyCLAddr, Box = TxtPolyCL, Kind = 2 }
             };
         }
 
@@ -4609,7 +4578,7 @@ namespace Sf6.Wpf
             t_RegW row;
             int i;
             int ok;
-            keys = new[] { "filt", "lockin", "adr", "pwm", "zero", "span", "ktyr", "ktya", "ktybh", "ktybl" };
+            keys = new[] { "filt", "lockin", "adr", "pwm", "zero", "span", "cmodel", "ctrim", "ktyr", "ktya", "ktybh", "ktybl" };
             xs = new List<t_RegW>();
             for (i = 0; i < keys.Length; i++)
             {
@@ -4635,6 +4604,12 @@ namespace Sf6.Wpf
                 ModbusRegisterMap.ActTcAHAddr, ModbusRegisterMap.ActTcALAddr, "ACT A");
             AddOptPair(xs, TxtOptActB, ModbusRegisterMap.OptBScale,
                 ModbusRegisterMap.ActTcBHAddr, ModbusRegisterMap.ActTcBLAddr, "ACT B");
+            AddOptPair(xs, TxtPolyA, ModbusRegisterMap.ConcTrimScale,
+                ModbusRegisterMap.PolyAHAddr, ModbusRegisterMap.PolyALAddr, "拟合a");
+            AddOptPair(xs, TxtPolyB, ModbusRegisterMap.ConcTrimScale,
+                ModbusRegisterMap.PolyBHAddr, ModbusRegisterMap.PolyBLAddr, "拟合b");
+            AddOptPair(xs, TxtPolyC, ModbusRegisterMap.ConcTrimScale,
+                ModbusRegisterMap.PolyCHAddr, ModbusRegisterMap.PolyCLAddr, "拟合c");
             return xs.ToArray();
         }
 
@@ -4786,6 +4761,78 @@ namespace Sf6.Wpf
             FillOptOne(TxtOptActBH, TxtOptActBL, TxtOptActB, ModbusRegisterMap.OptBScale);
         }
 
+        private void FillPolyFromHl()
+        {
+            int raw;
+            string t;
+            FillOptOne(TxtPolyAH, TxtPolyAL, TxtPolyA, ModbusRegisterMap.ConcTrimScale);
+            FillOptOne(TxtPolyBH, TxtPolyBL, TxtPolyB, ModbusRegisterMap.ConcTrimScale);
+            FillOptOne(TxtPolyCH, TxtPolyCL, TxtPolyC, ModbusRegisterMap.ConcTrimScale);
+            t = (TxtConcModelRaw != null) ? (TxtConcModelRaw.Text ?? "") : "";
+            t = t.Trim();
+            switch (int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out raw) ? 1 : 0)
+            {
+                case 1:
+                    CmbConcModel.SelectedIndex = (raw == 1) ? 1 : 0;
+                    break;
+                default:
+                    break;
+            }
+            t = (TxtConcTrimRaw != null) ? (TxtConcTrimRaw.Text ?? "") : "";
+            t = t.Trim();
+            switch (int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out raw) ? 1 : 0)
+            {
+                case 1:
+                    TxtConcTrim.Text = (raw / ModbusRegisterMap.ConcTrimScale).ToString("G7", CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private int FillTrim(out t_RegW row)
+        {
+            double a;
+            int n;
+            int ok;
+            row = new t_RegW();
+            ok = 0;
+            a = 0;
+            switch ((TxtConcTrim != null) && double.TryParse((TxtConcTrim.Text ?? "").Trim(),
+                NumberStyles.Float, CultureInfo.InvariantCulture, out a) ? 1 : 0)
+            {
+                case 1:
+                    n = (int)Math.Round(a * ModbusRegisterMap.ConcTrimScale);
+                    n = (n > 32767) ? 32767 : n;
+                    n = (n < -32768) ? -32768 : n;
+                    row = new t_RegW
+                    {
+                        Addr = ModbusRegisterMap.ConcTrimAddr,
+                        Val = (ushort)(short)n,
+                        Name = "修正x"
+                    };
+                    ok = 1;
+                    break;
+                default:
+                    break;
+            }
+            return ok;
+        }
+
+        private async Task FinishPolyWrite(int ok, string name)
+        {
+            switch (ok)
+            {
+                case 1:
+                    Hub.Hub_RecOp("写寄存器", name, CurTab());
+                    await ReadRegsAsync();
+                    break;
+                default:
+                    Tip(name + " 请填十进制。寄存器为该数×100000，再拆成高低 16 位");
+                    break;
+            }
+        }
+
         private static void FillOptOne(TextBox hiBox, TextBox loBox, TextBox dst, double scale)
         {
             int hi;
@@ -4894,6 +4941,15 @@ namespace Sf6.Wpf
                 case "ktybl":
                     ok = FillOne(TxtKtyBl, ModbusRegisterMap.KtyBlAddr,
                         ToU16(ParseWord16(TxtKtyBl.Text, 0)), "PTC β低", out row);
+                    break;
+                case "cmodel":
+                    mode = (CmbConcModel != null) ? CmbConcModel.SelectedIndex : 0;
+                    mode = (mode == 1) ? 1 : 0;
+                    row = new t_RegW { Addr = ModbusRegisterMap.ConcModelAddr, Val = (ushort)mode, Name = "浓度公式" };
+                    ok = 1;
+                    break;
+                case "ctrim":
+                    ok = FillTrim(out row);
                     break;
                 default:
                     break;

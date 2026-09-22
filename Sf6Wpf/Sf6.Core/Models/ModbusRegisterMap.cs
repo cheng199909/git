@@ -22,6 +22,12 @@ namespace ModbusASCIIClient.Models
         public const ushort ZeroTcAddr = 0x0069;
         public const ushort ConcModelAddr = 0x006A;
         public const ushort ConcTrimAddr = 0x006B;
+        public const ushort PolyAHAddr = 0x006C;
+        public const ushort PolyALAddr = 0x006D;
+        public const ushort PolyBHAddr = 0x006E;
+        public const ushort PolyBLAddr = 0x006F;
+        public const ushort PolyCHAddr = 0x0070;
+        public const ushort PolyCLAddr = 0x0071;
         public const double ConcTrimScale = 100000.0;
         public const ushort VerAddr = 0x0084;
         public const ushort Ver2Addr = 0x0085;
