@@ -94,9 +94,9 @@
                 </GroupBox>
                 <GroupBox Header="电阻-温度拟合" Margin="0,0,0,0">
                     <StackPanel>
-                        <TextBlock Text="图上画出每一拍。拟合按 0.3℃ 分段平均，满 4 段且跨度&gt;1℃ 自动出 R25/α/β。"
+                        <TextBlock Text="图上画出每一拍。拟合按 0.3℃ 分段平均，满 4 段且跨度&gt;1℃ 自动拟合一次；清空后才再自动。要更新请点「立即拟合」。"
                                    TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,4"/>
-                        <CheckBox x:Name="ChkAutoFit" Content="自动拟合（推荐）" IsChecked="True"
+                        <CheckBox x:Name="ChkAutoFit" Content="自动拟合一次（推荐）" IsChecked="True"
                                   VerticalAlignment="Center" Checked="ChkAuto_Changed" Unchecked="ChkAuto_Changed"/>
                         <WrapPanel>
                             <Button Content="立即拟合" Style="{StaticResource OkBtn}" Click="BtnFit_Click"/>
@@ -106,8 +106,8 @@
                             <Button Content="填入建议参数" Style="{StaticResource NeutralBtn}" Click="BtnFillR25_Click"/>
                         </WrapPanel>
                         <TextBlock x:Name="LblFit" TextWrapping="Wrap" Margin="4,6,4,0"
-                                   Foreground="{StaticResource Text}" Text="先连 TEC 并开始单机监控。改目标温扫过去就会出点，点够即拟合。"/>
-                        <TextBlock Text="拟合历史（自动/立即拟合后保存 R25/α/β；可选填入或删除）"
+                                   Foreground="{StaticResource Text}" Text="先连 TEC 并开始单机监控。改目标温扫过去就会出点，点够自动拟合一次。"/>
+                        <TextBlock Text="拟合历史（拟合后保存 R25/α/β；可选填入或删除。自动拟合不会反复追加）"
                                    TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,8,4,4"/>
                         <ComboBox x:Name="CmbTecFitHist"/>
                         <WrapPanel Margin="0,6,0,0">

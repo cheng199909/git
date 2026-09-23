@@ -31,6 +31,8 @@ namespace Sf6.Wpf.Views
         private int LastRtN;
         private int LastFitBins = -1;
         private double LastFitRmse = double.NaN;
+        /* 自动拟合只跑一次，清空温段后才再允许。 */
+        private int AutoFitDone;
         private bool Ready;
 
         private sealed class t_RtBin
@@ -136,6 +138,9 @@ namespace Sf6.Wpf.Views
             FitB = double.NaN;
             FitC = double.NaN;
             FitR25 = double.NaN;
+            LastFitBins = -1;
+            LastFitRmse = double.NaN;
+            AutoFitDone = 0;
             switch (Live != null ? 1 : 0)
             {
                 case 1:
@@ -332,6 +337,8 @@ namespace Sf6.Wpf.Views
             FitC = double.NaN;
             FitR25 = double.NaN;
             LastFitBins = -1;
+            LastFitRmse = double.NaN;
+            AutoFitDone = 0;
             LblFit.Text = "温段已清空，改目标温扫过去就会重新自动拟合。";
             PaintMarkLbl();
             Tec_Live();
@@ -596,15 +603,15 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
-            n = CollectReady(out r, out t);
-            switch ((n < 4) || (SpanOf(t, n) <= 1.0) ? 1 : 0)
+            switch (AutoFitDone)
             {
                 case 1:
                     return;
                 default:
                     break;
             }
-            switch ((n == LastFitBins) && !double.IsNaN(LastFitRmse) ? 1 : 0)
+            n = CollectReady(out r, out t);
+            switch ((n < 4) || (SpanOf(t, n) <= 1.0) ? 1 : 0)
             {
                 case 1:
                     return;
@@ -630,12 +637,15 @@ namespace Sf6.Wpf.Views
             FitR25 = ans.K1;
             LastFitBins = n;
             LastFitRmse = ans.Rmse;
-            LblFit.Text = ((auto == 1) ? "自动 " : "") + ans.Msg;
+            AutoFitDone = 1;
+            LblFit.Text = ((auto == 1) ? "自动(仅一次) " : "") + ans.Msg
+                + "\n再扫温度不会自动重拟合，点「清空拟合」后才再自动。";
             FillPtcBoxes();
             PushTecFitHist((auto == 1) ? "自动拟合" : "立即拟合");
             switch (auto)
             {
                 case 1:
+                    AppLog("PTC 自动拟合一次 " + ans.Msg);
                     break;
                 default:
                     AppLog("PTC 拟合 " + ans.Msg);
@@ -941,6 +951,7 @@ namespace Sf6.Wpf.Views
             LastRtN = 0;
             LastFitBins = -1;
             LastFitRmse = double.NaN;
+            AutoFitDone = 0;
         }
 
         private void PaintMarkLbl()
