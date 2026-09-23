@@ -223,7 +223,7 @@
                             <Button Content="图表设置" Style="{StaticResource NeutralBtn}" Click="BtnSetChart_Click"/>
                             <Button Content="滤波设置" Style="{StaticResource NeutralBtn}" Click="BtnSetFlt_Click"/>
                             <Button Content="寄存器" Style="{StaticResource NeutralBtn}" Click="BtnSetReg_Click"/>
-                            <Button Content="浓度" Style="{StaticResource NeutralBtn}" Click="BtnSetConc_Click"/>
+                            <Button Content="浓度算法" Style="{StaticResource NeutralBtn}" Click="BtnSetConc_Click"/>
                             <Button Content="重置缩放" Style="{StaticResource NeutralBtn}" Click="BtnZoomReset_Click"/>
                             <CheckBox x:Name="ChkBeep" Content="告警蜂鸣" VerticalAlignment="Center" Margin="8,0"/>
                             <TextBlock x:Name="LblDual" Text="" Foreground="#E67E22" VerticalAlignment="Center" Margin="8,0"/>
@@ -788,6 +788,14 @@
                                                 </WrapPanel>
                                                 <TextBlock x:Name="LblFaFitPts" TextWrapping="Wrap" Foreground="{StaticResource Muted}"
                                                            Text="多档标气采 FA 均值。1 档只定 c，3 档才有 a、b。"/>
+                                                <TextBlock Text="拟合历史（自动拟合后保存温度与 a/b/c、映射点；可选填入或删除）"
+                                                           TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,8,0,4"/>
+                                                <ComboBox x:Name="CmbFaFitHist"/>
+                                                <WrapPanel Margin="0,6,0,0">
+                                                    <Button Content="保存当前" Style="{StaticResource NeutralBtn}" Click="BtnFaFitHistSave_Click"/>
+                                                    <Button Content="填入" Style="{StaticResource OkBtn}" Click="BtnFaFitHistLoad_Click"/>
+                                                    <Button Content="删除" Style="{StaticResource DangerBtn}" Click="BtnFaFitHistDel_Click"/>
+                                                </WrapPanel>
                                             </StackPanel>
                                             <StackPanel x:Name="PnlFaPhys" Visibility="Collapsed">
                                                 <DockPanel>
@@ -814,6 +822,8 @@
                                                 <Label x:Name="LblFaGain" Content="拟合尺子" Width="96"/>
                                                 <TextBox x:Name="TxtFaGain"/>
                                             </DockPanel>
+                                            <TextBlock Text="满度取扫描窗内 FA 中值（窗长≈平均秒，与采点一致）。"
+                                                       TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,4,0,0"/>
                                             <WrapPanel Margin="0,4,0,0">
                                                 <Button Content="满度" Style="{StaticResource NeutralBtn}" Click="BtnFaGain_Click"/>
                                             </WrapPanel>

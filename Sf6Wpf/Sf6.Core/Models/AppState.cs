@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace ModbusASCIIClient.Models
 {
@@ -11,6 +12,35 @@ namespace ModbusASCIIClient.Models
         public double FaP;
         public double Temp = 25.0;
         public int N;
+    }
+
+    /* 浓度拟合快照：温度 + a/b/c + 映射采点，供历史回填/删除。 */
+    public sealed class t_FaFitSnap
+    {
+        public string At = "";
+        public string Why = "";
+        public double Temp = 25.0;
+        public double A;
+        public double B;
+        public double C;
+        public double Gain;
+        public double Alpha = 0.001;
+        public double[] Gas;
+        public double[] FaP;
+        public double[] T;
+        public int[] N;
+
+        public string Line()
+        {
+            int n;
+            n = (Gas != null) ? Gas.Length : 0;
+            return At + "  " + Why
+                + "  T=" + Temp.ToString("F1", CultureInfo.InvariantCulture)
+                + "  a=" + A.ToString("G4", CultureInfo.InvariantCulture)
+                + "  b=" + B.ToString("G4", CultureInfo.InvariantCulture)
+                + "  c=" + C.ToString("G4", CultureInfo.InvariantCulture)
+                + "  点=" + n.ToString(CultureInfo.InvariantCulture);
+        }
     }
 
     public class t_MonitorBuf

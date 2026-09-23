@@ -2421,27 +2421,28 @@ namespace Sf6.Wpf
             double den;
             double k0;
             double span;
+            double temp;
+            int nMed;
             t_MonitorBuf m;
             string tag;
-            fa = Hub.State.Monitor.PendingFa;
-            switch ((Hub.State.Monitor.ChEn && Hub.State.Monitor.ChToFa) ? 1 : 0)
+            switch (TakeFaMed(out fa, out temp, out nMed))
             {
-                case 1:
-                    fa = Hub.State.Monitor.PendingFaStar;
-                    break;
+                case 0:
+                    Tip("扫描窗内没有有效 FA，请先监控并通入标气");
+                    return;
                 default:
                     break;
             }
             gas = ParseDouble(TxtFaCalGas.Text, 50);
             m = Hub.State.Monitor;
-            switch ((double.IsNaN(fa) || (Math.Abs(fa) < 1.0e-9) || (gas <= 0)) ? 1 : 0)
+            switch ((Math.Abs(fa) < 1.0e-9) || (gas <= 0) ? 1 : 0)
             {
                 case 1:
                     Tip("先抓零点并通入标气，待 FA 不为 0 后再做满度");
                     break;
                 default:
-                    faP = MonitorService.FaPrime(m, fa, m.PendingTemp);
-                    den = MonitorService.FaDens(m, m.PendingTemp);
+                    faP = MonitorService.FaPrime(m, fa, temp);
+                    den = MonitorService.FaDens(m, temp);
                     k0 = m.FaK0;
                     span = MonitorService.FaGainOf(m);
                     switch (((m.FaCmode != MonitorService.FaModePhys)
@@ -2487,10 +2488,87 @@ namespace Sf6.Wpf
                     PaintFaBox(Hub.State.Monitor);
                     tag = (m.FaCmode == MonitorService.FaModePhys) ? "物理尺子" : "拟合尺子";
                     Log(tag + "=" + TxtFaGain.Text
-                        + " （10000=增益1，标气 " + gas.ToString("G7", CultureInfo.InvariantCulture) + " ppm）");
+                        + " （10000=增益1，标气 " + gas.ToString("G7", CultureInfo.InvariantCulture)
+                        + " ppm，FA中值 n=" + nMed.ToString(CultureInfo.InvariantCulture)
+                        + " FA=" + fa.ToString("G6", CultureInfo.InvariantCulture)
+                        + " T=" + temp.ToString("F2", CultureInfo.InvariantCulture) + "）");
                     Hub.Hub_RecOp("FA", tag + " " + TxtFaGain.Text, CurTab());
                     UiDirty = true;
                     break;
+            }
+        }
+
+        /* 满度用扫描窗内 FA/温度中值。窗长≈平均秒 / 采样间隔。 */
+        private int TakeFaMed(out double faMed, out double tMed, out int nUsed)
+        {
+            t_MonitorBuf m;
+            RingBuffer<double> faBuf;
+            RingBuffer<double> tBuf;
+            double[] faA;
+            double[] tA;
+            int win;
+            int ms;
+            double sec;
+            int n;
+            int i;
+            int k;
+            double v;
+            faMed = double.NaN;
+            tMed = double.NaN;
+            nUsed = 0;
+            m = Hub.State.Monitor;
+            ms = ParseInt(TxtInterval.Text, 500);
+            ms = (ms < 50) ? 50 : ms;
+            sec = ParseDouble(TxtFaFitSec.Text, 10);
+            sec = (sec < 1.0) ? 1.0 : sec;
+            win = (int)Math.Round(sec * 1000.0 / (double)ms);
+            win = (win < 5) ? 5 : win;
+            win = (win > 400) ? 400 : win;
+            lock (Hub.State.DataLock)
+            {
+                faBuf = ((m.ChEn && m.ChToFa) ? m.FaStar : m.Fa);
+                tBuf = m.Temperature;
+                switch (((faBuf == null) || (faBuf.Count < 1)) ? 1 : 0)
+                {
+                    case 1:
+                        return 0;
+                    default:
+                        break;
+                }
+                n = (faBuf.Count < win) ? faBuf.Count : win;
+                faA = new double[n];
+                tA = new double[n];
+                k = 0;
+                for (i = faBuf.Count - n; i < faBuf.Count; i++)
+                {
+                    v = faBuf[i];
+                    switch (double.IsNaN(v) ? 1 : 0)
+                    {
+                        case 1:
+                            break;
+                        default:
+                            faA[k] = v;
+                            tA[k] = ((tBuf != null) && (i < tBuf.Count) && !double.IsNaN(tBuf[i]))
+                                ? tBuf[i]
+                                : (double.IsNaN(m.PendingTemp) ? m.LastTemperature : m.PendingTemp);
+                            k++;
+                            break;
+                    }
+                }
+            }
+            switch (k < 1 ? 1 : 0)
+            {
+                case 1:
+                    return 0;
+                default:
+                    Array.Resize(ref faA, k);
+                    Array.Resize(ref tA, k);
+                    Array.Sort(faA);
+                    Array.Sort(tA);
+                    faMed = faA[k / 2];
+                    tMed = tA[k / 2];
+                    nUsed = k;
+                    return 1;
             }
         }
 
@@ -2731,6 +2809,7 @@ namespace Sf6.Wpf
                     }
                     PutFaGain(ModbusRegisterMap.FaSpanScale);
                     LblFaFitPts.Text = FaFitPtsLine() + "\n" + ans.Msg;
+                    PushFaFitHist("自动拟合");
                     Log("FA 拟合 " + ans.Msg
                         + " a=" + ans.A.ToString("G7", CultureInfo.InvariantCulture)
                         + " b=" + ans.B.ToString("G7", CultureInfo.InvariantCulture)
@@ -2808,6 +2887,284 @@ namespace Sf6.Wpf
                     cfg.FaFitT[i] = m.FaFitPts[i].Temp;
                 }
             }
+        }
+
+        private void BtnFaFitHistSave_Click(object sender, RoutedEventArgs e)
+        {
+            SyncFaParm();
+            PushFaFitHist("手动保存");
+            LblFaFitPts.Text = FaFitPtsLine() + "\n"
+                + (((Hub.Cfg.FaFitHist != null) && (Hub.Cfg.FaFitHist.Count > 0))
+                    ? ("已保存 " + Hub.Cfg.FaFitHist[0].Line()) : "已保存");
+        }
+
+        private void BtnFaFitHistLoad_Click(object sender, RoutedEventArgs e)
+        {
+            ComboBoxItem it;
+            t_FaFitSnap s;
+            it = CmbFaFitHist.SelectedItem as ComboBoxItem;
+            s = (it != null) ? (it.Tag as t_FaFitSnap) : null;
+            switch (s == null ? 1 : 0)
+            {
+                case 1:
+                    Tip("请先在拟合历史里选一项");
+                    break;
+                default:
+                    ApplyFaFitSnap(s);
+                    break;
+            }
+        }
+
+        private void BtnFaFitHistDel_Click(object sender, RoutedEventArgs e)
+        {
+            ComboBoxItem it;
+            t_FaFitSnap s;
+            int i;
+            it = CmbFaFitHist.SelectedItem as ComboBoxItem;
+            s = (it != null) ? (it.Tag as t_FaFitSnap) : null;
+            EnsureFaFitHist();
+            switch (s == null ? 1 : 0)
+            {
+                case 1:
+                    Tip("请先在拟合历史里选一项");
+                    break;
+                default:
+                    i = Hub.Cfg.FaFitHist.IndexOf(s);
+                    switch (i < 0 ? 1 : 0)
+                    {
+                        case 1:
+                            Tip("该项已不在历史中");
+                            break;
+                        default:
+                            Hub.Cfg.FaFitHist.RemoveAt(i);
+                            FillFaFitHist();
+                            LblFaFitPts.Text = FaFitPtsLine() + "\n已删除历史项";
+                            Log("已删除拟合历史 " + s.Line());
+                            Hub.Hub_RecOp("FA", "删除拟合历史", CurTab());
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        private void EnsureFaFitHist()
+        {
+            switch (Hub.Cfg.FaFitHist == null ? 1 : 0)
+            {
+                case 1:
+                    Hub.Cfg.FaFitHist = new List<t_FaFitSnap>();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private t_FaFitSnap TakeFaFitSnap(string why)
+        {
+            t_MonitorBuf m;
+            t_FaFitSnap s;
+            int n;
+            int i;
+            double tSum;
+            m = Hub.State.Monitor;
+            s = new t_FaFitSnap();
+            s.At = DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+            s.Why = why ?? "";
+            SyncFaParm();
+            s.A = ParseDouble(TxtFaFitA.Text, 0);
+            s.B = ParseDouble(TxtFaFitB.Text, 0);
+            s.C = ParseDouble(TxtFaFitC.Text, 0);
+            s.Gain = ParseDouble(TxtFaGain.Text, MonitorService.FaGainOf(m));
+            s.Alpha = ParseDouble(TxtFaAlpha.Text, m.FaAlphaFit);
+            lock (Hub.State.DataLock)
+            {
+                n = m.FaFitPts.Count;
+                s.Gas = new double[n];
+                s.FaP = new double[n];
+                s.T = new double[n];
+                s.N = new int[n];
+                tSum = 0.0;
+                for (i = 0; i < n; i++)
+                {
+                    s.Gas[i] = m.FaFitPts[i].Gas;
+                    s.FaP[i] = m.FaFitPts[i].FaP;
+                    s.T[i] = m.FaFitPts[i].Temp;
+                    s.N[i] = m.FaFitPts[i].N;
+                    tSum += m.FaFitPts[i].Temp;
+                }
+                s.Temp = (n > 0)
+                    ? (tSum / (double)n)
+                    : (double.IsNaN(m.PendingTemp) ? m.LastTemperature : m.PendingTemp);
+            }
+            return s;
+        }
+
+        private static int SameFaFitSnap(t_FaFitSnap a, t_FaFitSnap b)
+        {
+            int n;
+            int i;
+            int ok;
+            ok = 0;
+            switch (((a == null) || (b == null)) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    n = (a.Gas != null) ? a.Gas.Length : 0;
+                    switch ((((b.Gas != null) ? b.Gas.Length : 0) != n) ? 1 : 0)
+                    {
+                        case 1:
+                            break;
+                        default:
+                            ok = ((Math.Abs(a.A - b.A) < 1.0e-12)
+                                && (Math.Abs(a.B - b.B) < 1.0e-12)
+                                && (Math.Abs(a.C - b.C) < 1.0e-12)
+                                && (Math.Abs(a.Temp - b.Temp) < 1.0e-6)) ? 1 : 0;
+                            for (i = 0; (ok == 1) && (i < n); i++)
+                            {
+                                ok = ((Math.Abs(a.Gas[i] - b.Gas[i]) < 1.0e-9)
+                                    && (Math.Abs(a.FaP[i] - b.FaP[i]) < 1.0e-12)) ? 1 : 0;
+                            }
+                            break;
+                    }
+                    break;
+            }
+            return ok;
+        }
+
+        private void PushFaFitHist(string why)
+        {
+            t_FaFitSnap s;
+            EnsureFaFitHist();
+            s = TakeFaFitSnap(why);
+            switch ((Hub.Cfg.FaFitHist.Count > 0) && (SameFaFitSnap(Hub.Cfg.FaFitHist[0], s) == 1) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    Hub.Cfg.FaFitHist.Insert(0, s);
+                    switch (Hub.Cfg.FaFitHist.Count > 20 ? 1 : 0)
+                    {
+                        case 1:
+                            Hub.Cfg.FaFitHist.RemoveAt(Hub.Cfg.FaFitHist.Count - 1);
+                            break;
+                        default:
+                            break;
+                    }
+                    FillFaFitHist();
+                    break;
+            }
+        }
+
+        private void FillFaFitHist()
+        {
+            int i;
+            ComboBoxItem it;
+            EnsureFaFitHist();
+            switch (CmbFaFitHist == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            CmbFaFitHist.Items.Clear();
+            for (i = 0; i < Hub.Cfg.FaFitHist.Count; i++)
+            {
+                it = new ComboBoxItem();
+                it.Content = Hub.Cfg.FaFitHist[i].Line();
+                it.Tag = Hub.Cfg.FaFitHist[i];
+                CmbFaFitHist.Items.Add(it);
+            }
+            switch (CmbFaFitHist.Items.Count > 0 ? 1 : 0)
+            {
+                case 1:
+                    CmbFaFitHist.SelectedIndex = 0;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void ApplyFaFitSnap(t_FaFitSnap s)
+        {
+            t_MonitorBuf m;
+            t_FaFitPt pt;
+            int n;
+            int i;
+            switch (s == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            FaUiFill = 1;
+            TxtFaFitA.Text = s.A.ToString("G7", CultureInfo.InvariantCulture);
+            TxtFaFitB.Text = s.B.ToString("G7", CultureInfo.InvariantCulture);
+            TxtFaFitC.Text = s.C.ToString("G7", CultureInfo.InvariantCulture);
+            switch (s.Gain > 0 ? 1 : 0)
+            {
+                case 1:
+                    TxtFaGain.Text = s.Gain.ToString("G7", CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
+            switch (Math.Abs(s.Alpha) > 1.0e-18 ? 1 : 0)
+            {
+                case 1:
+                    TxtFaAlpha.Text = s.Alpha.ToString("G7", CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
+            FaUiFill = 0;
+            m = Hub.State.Monitor;
+            lock (Hub.State.DataLock)
+            {
+                m.FaFitA = s.A;
+                m.FaFitB = s.B;
+                m.FaK0 = s.C;
+                m.FaAlphaFit = (Math.Abs(s.Alpha) > 1.0e-18) ? s.Alpha : m.FaAlphaFit;
+                switch ((m.FaCmode != MonitorService.FaModePhys) ? 1 : 0)
+                {
+                    case 1:
+                        m.FaAlpha = m.FaAlphaFit;
+                        switch (s.Gain > 0 ? 1 : 0)
+                        {
+                            case 1:
+                                m.FaGainFit = s.Gain;
+                                m.FaGain = s.Gain;
+                                break;
+                            default:
+                                break;
+                        }
+                        break;
+                    default:
+                        break;
+                }
+                m.FaFitPts.Clear();
+                n = (s.Gas != null) ? s.Gas.Length : 0;
+                n = ((s.FaP != null) && (s.FaP.Length < n)) ? s.FaP.Length : n;
+                for (i = 0; i < n; i++)
+                {
+                    pt = new t_FaFitPt();
+                    pt.Gas = s.Gas[i];
+                    pt.FaP = s.FaP[i];
+                    pt.Temp = ((s.T != null) && (i < s.T.Length) && (s.T[i] > 0.0))
+                        ? s.T[i] : s.Temp;
+                    pt.N = ((s.N != null) && (i < s.N.Length)) ? s.N[i] : 0;
+                    m.FaFitPts.Add(pt);
+                }
+            }
+            ShowFaFitPts();
+            LblFaFitPts.Text = FaFitPtsLine() + "\n已填入 " + s.Line();
+            RebuildFa();
+            PaintFaBox(m);
+            Log("已填入拟合历史 " + s.Line());
+            Hub.Hub_RecOp("FA", "填入拟合历史", CurTab());
+            UiDirty = true;
         }
 
         private void BtnChFit_Click(object sender, RoutedEventArgs e)
@@ -5473,7 +5830,7 @@ namespace Sf6.Wpf
                     s = "滤波设置";
                     break;
                 case 4:
-                    s = "浓度";
+                    s = "浓度算法";
                     break;
                 default:
                     break;
@@ -6287,6 +6644,7 @@ namespace Sf6.Wpf
             CorrLl.TauPSec = Corr.LlTauP;
             TxtRefT.IsReadOnly = (Hub.Cfg.CorrSrc != TempCorr.SrcHand);
             FillCorrHist();
+            FillFaFitHist();
             LoadRecCols(Hub.Cfg);
             LoadChartUi(Hub.Cfg);
             Hub.Filter.Flt_Init(TakeFltPar());
