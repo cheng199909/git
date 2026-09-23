@@ -739,7 +739,15 @@
                                                 <Button Content="填入00E4–00EF" Style="{StaticResource NeutralBtn}" Click="BtnChFitToOpt_Click"/>
                                                 <Button Content="从00E4–00EF载入" Style="{StaticResource NeutralBtn}" Click="BtnOptToCh_Click"/>
                                             </WrapPanel>
-                                            <TextBlock x:Name="LblChFit" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,8"/>
+                                            <TextBlock x:Name="LblChFit" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
+                                            <TextBlock Text="通道拟合历史（自动拟合后保存 T0 与参考/测量参数；可选填入或删除）"
+                                                       TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,4,0,4"/>
+                                            <ComboBox x:Name="CmbChFitHist"/>
+                                            <WrapPanel Margin="0,6,0,8">
+                                                <Button Content="保存当前" Style="{StaticResource NeutralBtn}" Click="BtnChFitHistSave_Click"/>
+                                                <Button Content="填入" Style="{StaticResource OkBtn}" Click="BtnChFitHistLoad_Click"/>
+                                                <Button Content="删除" Style="{StaticResource DangerBtn}" Click="BtnChFitHistDel_Click"/>
+                                            </WrapPanel>
                                             <TextBlock Text="2  零点" FontWeight="Bold" Margin="0,4,0,4"/>
                                             <TextBlock Text="通氮气。存的是 R25。不改通道系数，不改尺子。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>

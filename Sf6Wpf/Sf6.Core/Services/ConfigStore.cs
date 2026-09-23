@@ -415,6 +415,7 @@ namespace ModbusASCIIClient.Services
         public double[] FaFitT;
         public double FaFitAvgSec = 10;
         public List<t_FaFitSnap> FaFitHist = new List<t_FaFitSnap>();
+        public List<t_ChFitSnap> ChFitHist = new List<t_ChFitSnap>();
         public bool ChEn;
         public bool ChToFa = true;
         public int ChMode = TempCorr.ModeRat;

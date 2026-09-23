@@ -43,6 +43,33 @@ namespace ModbusASCIIClient.Models
         }
     }
 
+    /* 通道温补自动拟合快照：T0 + 参考/测量系数。 */
+    public sealed class t_ChFitSnap
+    {
+        public string At = "";
+        public string Why = "";
+        public int Mode = 2;
+        public double T0 = 25.0;
+        public double Y0;
+        public double Yk1;
+        public double Yk2;
+        public double X0;
+        public double Xk1;
+        public double Xk2;
+        public bool En = true;
+        public bool ToFa = true;
+
+        public string Line()
+        {
+            string m;
+            m = (Mode == 1) ? "二阶" : ((Mode == 2) ? "比例" : "一阶");
+            return At + "  " + Why + "  " + m
+                + "  T0=" + T0.ToString("F1", CultureInfo.InvariantCulture)
+                + "  Y0=" + Y0.ToString("G5", CultureInfo.InvariantCulture)
+                + "  X0=" + X0.ToString("G5", CultureInfo.InvariantCulture);
+        }
+    }
+
     public class t_MonitorBuf
     {
         public RingBuffer<double> Concentration;

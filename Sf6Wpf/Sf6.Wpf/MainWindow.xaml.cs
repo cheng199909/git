@@ -3167,6 +3167,214 @@ namespace Sf6.Wpf
             UiDirty = true;
         }
 
+        private void BtnChFitHistSave_Click(object sender, RoutedEventArgs e)
+        {
+            SyncChParm();
+            PushChFitHist("手动保存");
+            LblChFit.Text = ChFitLine(Hub.State.Monitor) + "\n"
+                + (((Hub.Cfg.ChFitHist != null) && (Hub.Cfg.ChFitHist.Count > 0))
+                    ? ("已保存 " + Hub.Cfg.ChFitHist[0].Line()) : "已保存");
+        }
+
+        private void BtnChFitHistLoad_Click(object sender, RoutedEventArgs e)
+        {
+            ComboBoxItem it;
+            t_ChFitSnap s;
+            it = CmbChFitHist.SelectedItem as ComboBoxItem;
+            s = (it != null) ? (it.Tag as t_ChFitSnap) : null;
+            switch (s == null ? 1 : 0)
+            {
+                case 1:
+                    Tip("请先在通道拟合历史里选一项");
+                    break;
+                default:
+                    ApplyChFitSnap(s);
+                    break;
+            }
+        }
+
+        private void BtnChFitHistDel_Click(object sender, RoutedEventArgs e)
+        {
+            ComboBoxItem it;
+            t_ChFitSnap s;
+            int i;
+            it = CmbChFitHist.SelectedItem as ComboBoxItem;
+            s = (it != null) ? (it.Tag as t_ChFitSnap) : null;
+            EnsureChFitHist();
+            switch (s == null ? 1 : 0)
+            {
+                case 1:
+                    Tip("请先在通道拟合历史里选一项");
+                    break;
+                default:
+                    i = Hub.Cfg.ChFitHist.IndexOf(s);
+                    switch (i < 0 ? 1 : 0)
+                    {
+                        case 1:
+                            Tip("该项已不在历史中");
+                            break;
+                        default:
+                            Hub.Cfg.ChFitHist.RemoveAt(i);
+                            FillChFitHist();
+                            LblChFit.Text = ChFitLine(Hub.State.Monitor) + "\n已删除历史项";
+                            Log("已删除通道拟合历史 " + s.Line());
+                            Hub.Hub_RecOp("通道温补", "删除拟合历史", CurTab());
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        private void EnsureChFitHist()
+        {
+            switch (Hub.Cfg.ChFitHist == null ? 1 : 0)
+            {
+                case 1:
+                    Hub.Cfg.ChFitHist = new List<t_ChFitSnap>();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private t_ChFitSnap TakeChFitSnap(string why)
+        {
+            t_MonitorBuf m;
+            t_ChFitSnap s;
+            m = Hub.State.Monitor;
+            s = new t_ChFitSnap();
+            s.At = DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+            s.Why = why ?? "";
+            lock (Hub.State.DataLock)
+            {
+                s.Mode = m.ChMode;
+                s.T0 = m.ChT0;
+                s.Y0 = m.Pa0Y0;
+                s.Yk1 = m.Pa0K1;
+                s.Yk2 = m.Pa0K2;
+                s.X0 = m.Pa1X0;
+                s.Xk1 = m.Pa1K1;
+                s.Xk2 = m.Pa1K2;
+                s.En = m.ChEn;
+                s.ToFa = m.ChToFa;
+            }
+            return s;
+        }
+
+        private static int SameChFitSnap(t_ChFitSnap a, t_ChFitSnap b)
+        {
+            int ok;
+            ok = 0;
+            switch (((a == null) || (b == null)) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    ok = ((a.Mode == b.Mode)
+                        && (Math.Abs(a.T0 - b.T0) < 1.0e-6)
+                        && (Math.Abs(a.Y0 - b.Y0) < 1.0e-9)
+                        && (Math.Abs(a.Yk1 - b.Yk1) < 1.0e-12)
+                        && (Math.Abs(a.Yk2 - b.Yk2) < 1.0e-12)
+                        && (Math.Abs(a.X0 - b.X0) < 1.0e-9)
+                        && (Math.Abs(a.Xk1 - b.Xk1) < 1.0e-12)
+                        && (Math.Abs(a.Xk2 - b.Xk2) < 1.0e-12)) ? 1 : 0;
+                    break;
+            }
+            return ok;
+        }
+
+        private void PushChFitHist(string why)
+        {
+            t_ChFitSnap s;
+            EnsureChFitHist();
+            s = TakeChFitSnap(why);
+            switch ((Hub.Cfg.ChFitHist.Count > 0) && (SameChFitSnap(Hub.Cfg.ChFitHist[0], s) == 1) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    Hub.Cfg.ChFitHist.Insert(0, s);
+                    switch (Hub.Cfg.ChFitHist.Count > 20 ? 1 : 0)
+                    {
+                        case 1:
+                            Hub.Cfg.ChFitHist.RemoveAt(Hub.Cfg.ChFitHist.Count - 1);
+                            break;
+                        default:
+                            break;
+                    }
+                    FillChFitHist();
+                    break;
+            }
+        }
+
+        private void FillChFitHist()
+        {
+            int i;
+            ComboBoxItem it;
+            EnsureChFitHist();
+            switch (CmbChFitHist == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            CmbChFitHist.Items.Clear();
+            for (i = 0; i < Hub.Cfg.ChFitHist.Count; i++)
+            {
+                it = new ComboBoxItem();
+                it.Content = Hub.Cfg.ChFitHist[i].Line();
+                it.Tag = Hub.Cfg.ChFitHist[i];
+                CmbChFitHist.Items.Add(it);
+            }
+            switch (CmbChFitHist.Items.Count > 0 ? 1 : 0)
+            {
+                case 1:
+                    CmbChFitHist.SelectedIndex = 0;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void ApplyChFitSnap(t_ChFitSnap s)
+        {
+            t_MonitorBuf m;
+            int mode;
+            switch (s == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            mode = ChModeIdx(s.Mode);
+            CmbChMode.SelectedIndex = mode;
+            TxtChT0.Text = s.T0.ToString("F2", CultureInfo.InvariantCulture);
+            ChkChCorr.IsChecked = s.En;
+            ChkChToFa.IsChecked = s.ToFa;
+            ApplyChModeUi();
+            m = Hub.State.Monitor;
+            lock (Hub.State.DataLock)
+            {
+                m.ChMode = mode;
+                m.ChT0 = s.T0;
+                m.Pa0Y0 = s.Y0;
+                m.Pa0K1 = s.Yk1;
+                m.Pa0K2 = s.Yk2;
+                m.Pa1X0 = s.X0;
+                m.Pa1K1 = s.Xk1;
+                m.Pa1K2 = s.Xk2;
+                m.ChEn = s.En;
+                m.ChToFa = s.ToFa;
+                m.ChNeedRebuild = true;
+            }
+            LblChFit.Text = ChFitLine(m) + "\n已填入 " + s.Line();
+            Log("已填入通道拟合历史 " + s.Line());
+            Hub.Hub_RecOp("通道温补", "填入拟合历史", CurTab());
+            UiDirty = true;
+        }
+
         private void BtnChFit_Click(object sender, RoutedEventArgs e)
         {
             t_MonitorBuf m;
@@ -3250,6 +3458,7 @@ namespace Sf6.Wpf
                     ChkChToFa.IsChecked = true;
                     msg = ChFitLine(m) + "\n" + ChFitRmse(yAns, "参考") + "  " + ChFitRmse(xAns, "测量");
                     LblChFit.Text = msg;
+                    PushChFitHist("自动拟合");
                     Log("通道温补拟合 " + msg);
                     Hub.Hub_RecOp("通道温补", msg, CurTab());
                     UiDirty = true;
@@ -6645,6 +6854,7 @@ namespace Sf6.Wpf
             TxtRefT.IsReadOnly = (Hub.Cfg.CorrSrc != TempCorr.SrcHand);
             FillCorrHist();
             FillFaFitHist();
+            FillChFitHist();
             LoadRecCols(Hub.Cfg);
             LoadChartUi(Hub.Cfg);
             Hub.Filter.Flt_Init(TakeFltPar());
