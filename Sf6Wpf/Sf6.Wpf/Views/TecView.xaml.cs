@@ -82,6 +82,7 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
+            FillTecFitHist();
         }
 
         public void Tec_Save(t_AppConfig cfg)
@@ -96,6 +97,8 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
+            EnsureTecFitHist();
+            /* TecFitHist 已在 Hub.Cfg，保存配置时一并写出。 */
         }
 
         public void Tec_Live()
@@ -629,6 +632,7 @@ namespace Sf6.Wpf.Views
             LastFitRmse = ans.Rmse;
             LblFit.Text = ((auto == 1) ? "自动 " : "") + ans.Msg;
             FillPtcBoxes();
+            PushTecFitHist((auto == 1) ? "自动拟合" : "立即拟合");
             switch (auto)
             {
                 case 1:
@@ -637,6 +641,228 @@ namespace Sf6.Wpf.Views
                     AppLog("PTC 拟合 " + ans.Msg);
                     break;
             }
+        }
+
+        private void BtnTecFitHistSave_Click(object sender, RoutedEventArgs e)
+        {
+            switch (double.IsNaN(FitR25) || double.IsNaN(FitB) || double.IsNaN(FitC) ? 1 : 0)
+            {
+                case 1:
+                    Tip("请先拟合再保存");
+                    break;
+                default:
+                    PushTecFitHist("手动保存");
+                    LblFit.Text = (((Hub.Cfg.TecFitHist != null) && (Hub.Cfg.TecFitHist.Count > 0))
+                        ? ("已保存 " + Hub.Cfg.TecFitHist[0].Line()) : "已保存");
+                    break;
+            }
+        }
+
+        private void BtnTecFitHistLoad_Click(object sender, RoutedEventArgs e)
+        {
+            ComboBoxItem it;
+            t_TecFitSnap s;
+            it = CmbTecFitHist.SelectedItem as ComboBoxItem;
+            s = (it != null) ? (it.Tag as t_TecFitSnap) : null;
+            switch (s == null ? 1 : 0)
+            {
+                case 1:
+                    Tip("请先在 TEC 拟合历史里选一项");
+                    break;
+                default:
+                    ApplyTecFitSnap(s);
+                    break;
+            }
+        }
+
+        private void BtnTecFitHistDel_Click(object sender, RoutedEventArgs e)
+        {
+            ComboBoxItem it;
+            t_TecFitSnap s;
+            int i;
+            it = CmbTecFitHist.SelectedItem as ComboBoxItem;
+            s = (it != null) ? (it.Tag as t_TecFitSnap) : null;
+            EnsureTecFitHist();
+            switch (s == null ? 1 : 0)
+            {
+                case 1:
+                    Tip("请先在 TEC 拟合历史里选一项");
+                    break;
+                default:
+                    i = Hub.Cfg.TecFitHist.IndexOf(s);
+                    switch (i < 0 ? 1 : 0)
+                    {
+                        case 1:
+                            Tip("该项已不在历史中");
+                            break;
+                        default:
+                            Hub.Cfg.TecFitHist.RemoveAt(i);
+                            FillTecFitHist();
+                            LblFit.Text = "已删除历史项";
+                            AppLog("已删除 TEC 拟合历史 " + s.Line());
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        private void EnsureTecFitHist()
+        {
+            switch ((Hub == null) || (Hub.Cfg == null) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            switch (Hub.Cfg.TecFitHist == null ? 1 : 0)
+            {
+                case 1:
+                    Hub.Cfg.TecFitHist = new List<t_TecFitSnap>();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private t_TecFitSnap TakeTecFitSnap(string why)
+        {
+            t_TecFitSnap s;
+            double[] r;
+            double[] t;
+            int n;
+            int i;
+            double tMin;
+            double tMax;
+            s = new t_TecFitSnap();
+            s.At = DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+            s.Why = why ?? "";
+            s.R25 = FitR25;
+            s.Alpha = FitB;
+            s.Beta = FitC;
+            s.Rmse = LastFitRmse;
+            s.N = LastFitBins;
+            n = CollectReady(out r, out t);
+            tMin = 0.0;
+            tMax = 0.0;
+            switch (n > 0 ? 1 : 0)
+            {
+                case 1:
+                    tMin = t[0];
+                    tMax = t[0];
+                    for (i = 1; i < n; i++)
+                    {
+                        tMin = (t[i] < tMin) ? t[i] : tMin;
+                        tMax = (t[i] > tMax) ? t[i] : tMax;
+                    }
+                    s.N = (s.N > 0) ? s.N : n;
+                    break;
+                default:
+                    break;
+            }
+            s.TMin = tMin;
+            s.TMax = tMax;
+            return s;
+        }
+
+        private static int SameTecFitSnap(t_TecFitSnap a, t_TecFitSnap b)
+        {
+            int ok;
+            ok = 0;
+            switch (((a == null) || (b == null)) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    ok = ((Math.Abs(a.R25 - b.R25) < 1.0e-6)
+                        && (Math.Abs(a.Alpha - b.Alpha) < 1.0e-12)
+                        && (Math.Abs(a.Beta - b.Beta) < 1.0e-12)
+                        && (a.N == b.N)) ? 1 : 0;
+                    break;
+            }
+            return ok;
+        }
+
+        private void PushTecFitHist(string why)
+        {
+            t_TecFitSnap s;
+            switch (double.IsNaN(FitR25) || double.IsNaN(FitB) || double.IsNaN(FitC) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            EnsureTecFitHist();
+            s = TakeTecFitSnap(why);
+            switch ((Hub.Cfg.TecFitHist.Count > 0) && (SameTecFitSnap(Hub.Cfg.TecFitHist[0], s) == 1) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    Hub.Cfg.TecFitHist.Insert(0, s);
+                    switch (Hub.Cfg.TecFitHist.Count > 20 ? 1 : 0)
+                    {
+                        case 1:
+                            Hub.Cfg.TecFitHist.RemoveAt(Hub.Cfg.TecFitHist.Count - 1);
+                            break;
+                        default:
+                            break;
+                    }
+                    FillTecFitHist();
+                    break;
+            }
+        }
+
+        private void FillTecFitHist()
+        {
+            int i;
+            ComboBoxItem it;
+            EnsureTecFitHist();
+            switch (CmbTecFitHist == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            CmbTecFitHist.Items.Clear();
+            for (i = 0; i < Hub.Cfg.TecFitHist.Count; i++)
+            {
+                it = new ComboBoxItem();
+                it.Content = Hub.Cfg.TecFitHist[i].Line();
+                it.Tag = Hub.Cfg.TecFitHist[i];
+                CmbTecFitHist.Items.Add(it);
+            }
+            switch (CmbTecFitHist.Items.Count > 0 ? 1 : 0)
+            {
+                case 1:
+                    CmbTecFitHist.SelectedIndex = 0;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void ApplyTecFitSnap(t_TecFitSnap s)
+        {
+            switch (s == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            FitA = s.R25;
+            FitB = s.Alpha;
+            FitC = s.Beta;
+            FitR25 = s.R25;
+            LastFitBins = s.N;
+            LastFitRmse = s.Rmse;
+            FillPtcBoxes();
+            LblFit.Text = "已填入 " + s.Line();
+            AppLog("已填入 TEC 拟合历史 " + s.Line());
+            DrawChart(Hub.State.Monitor);
         }
 
         private void FillPtcBoxes()

@@ -70,6 +70,33 @@ namespace ModbusASCIIClient.Models
         }
     }
 
+    /* TEC 页 PTC 电阻-温度拟合快照。 */
+    public sealed class t_TecFitSnap
+    {
+        public string At = "";
+        public string Why = "";
+        public double R25;
+        public double Alpha;
+        public double Beta;
+        public double Rmse;
+        public int N;
+        public double TMin;
+        public double TMax;
+
+        public string Line()
+        {
+            return At + "  " + Why
+                + "  R25=" + R25.ToString("F1", CultureInfo.InvariantCulture)
+                + "  α=" + Alpha.ToString("G5", CultureInfo.InvariantCulture)
+                + "  β=" + Beta.ToString("G5", CultureInfo.InvariantCulture)
+                + "  段=" + N.ToString(CultureInfo.InvariantCulture)
+                + ((TMax > TMin)
+                    ? ("  " + TMin.ToString("F1", CultureInfo.InvariantCulture)
+                        + "~" + TMax.ToString("F1", CultureInfo.InvariantCulture) + "℃")
+                    : "");
+        }
+    }
+
     public class t_MonitorBuf
     {
         public RingBuffer<double> Concentration;
