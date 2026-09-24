@@ -717,8 +717,9 @@
                                         <StackPanel x:Name="PanConc" Visibility="Collapsed">
                                             <TextBlock Text="C = C′ × (1+αΔT) × (尺子/10000)。C′ 由 FA 拟合或物理得到。不写探头。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,8"/>
-                                            <TextBlock Text="1  通道比例" FontWeight="Bold" Margin="0,0,0,4"/>
-                                            <TextBlock Text="g(T)=1+αΔT+βΔT²，A25=A(T)/g(T)，T0 固定 25℃。用氮气升温拟合。"
+                                            <TextBlock Text="1  通道比例"
+                                                       FontWeight="Bold" Margin="0,0,0,4"/>
+                                            <TextBlock Text="g(T)=1+αΔT+βΔT²，A_ref=A(T)/g(T)，ΔT=T−T0。T0 默认 25℃，可改（如 35）做上位机联调；改 T0 后需重拟合通道并重抓 R0，密度也跟此 T0。写探头 00E4 仍按固件 25℃ 约定。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
                                             <CheckBox x:Name="ChkChCorr" Content="启用通道温补" Margin="4,0,4,4"/>
                                             <CheckBox x:Name="ChkChToFa" Content="应用到 FA/C" Margin="4,0,4,4" IsChecked="True"/>
@@ -731,8 +732,8 @@
                                                 </ComboBox>
                                             </DockPanel>
                                             <DockPanel>
-                                                <Label Content="T0 ℃" Width="96"/>
-                                                <TextBox x:Name="TxtChT0"/>
+                                                <Label Content="归一T0℃" Width="96"/>
+                                                <TextBox x:Name="TxtChT0" Text="25"/>
                                             </DockPanel>
                                             <WrapPanel Margin="0,4,0,4">
                                                 <Button Content="自动拟合" Style="{StaticResource OkBtn}" Click="BtnChFit_Click"/>

@@ -281,7 +281,22 @@ namespace ModbusASCIIClient.Services
         public const int FaModeFit = 0;
         public const int FaModePhys = 1;
 
-        /* 模型吃 FA。C′ 拟合或物理。密度在浓度之后：C=C′×(1+αΔT)×(尺子/10000)。 */
+        /* 模型吃 FA。C′ 拟合或物理。密度在浓度之后：C=C′×(1+αΔT)×(尺子/10000)。ΔT=T−T0，T0 与通道归一温度一致。 */
+        public static double FaT0(t_MonitorBuf mon)
+        {
+            double t0;
+            t0 = ModbusRegisterMap.PtcT0;
+            switch ((mon != null) && (mon.ChT0 > 1.0) ? 1 : 0)
+            {
+                case 1:
+                    t0 = mon.ChT0;
+                    break;
+                default:
+                    break;
+            }
+            return t0;
+        }
+
         public static double FaDens(t_MonitorBuf mon, double t)
         {
             double d;
@@ -293,7 +308,7 @@ namespace ModbusASCIIClient.Services
                 case 1:
                     break;
                 default:
-                    d = double.IsNaN(t) ? 0.0 : (t - ModbusRegisterMap.PtcT0);
+                    d = double.IsNaN(t) ? 0.0 : (t - FaT0(mon));
                     a = (mon.FaCmode == FaModePhys) ? mon.FaAlphaPhys : mon.FaAlphaFit;
                     r = 1.0 + (a * d);
                     switch (r < 1.0e-6 ? 1 : 0)

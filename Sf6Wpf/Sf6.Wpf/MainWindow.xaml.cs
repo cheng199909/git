@@ -2103,12 +2103,21 @@ namespace Sf6.Wpf
         private void ApplyChModeUi()
         {
             int mode;
+            double t0;
             mode = ChModeIdx(CmbChMode.SelectedIndex);
-            TxtChT0.IsEnabled = (mode != TempCorr.ModeRat);
-            switch (mode == TempCorr.ModeRat ? 1 : 0)
+            TxtChT0.IsEnabled = true;
+            t0 = ParseDouble(TxtChT0.Text, 0);
+            switch ((t0 <= 0) ? 1 : 0)
             {
                 case 1:
                     TxtChT0.Text = ModbusRegisterMap.PtcT0.ToString("F2", CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
+            switch (mode == TempCorr.ModeRat ? 1 : 0)
+            {
+                case 1:
                     ChkChToFa.IsChecked = true;
                     break;
                 default:
@@ -2199,14 +2208,7 @@ namespace Sf6.Wpf
             toFa = ChkChToFa.IsChecked == true;
             mode = ChModeIdx(CmbChMode.SelectedIndex);
             t0 = ParseDouble(TxtChT0.Text, m.ChT0);
-            switch (mode == TempCorr.ModeRat ? 1 : 0)
-            {
-                case 1:
-                    t0 = ModbusRegisterMap.PtcT0;
-                    break;
-                default:
-                    break;
-            }
+            t0 = (t0 <= 0) ? ModbusRegisterMap.PtcT0 : t0;
             chg = ((en != m.ChEn) || (toFa != m.ChToFa) || (mode != m.ChMode)
                 || (Math.Abs(m.ChT0 - t0) > 1.0e-12)) ? 1 : 0;
             switch (chg)
@@ -3401,7 +3403,7 @@ namespace Sf6.Wpf
             switch (mode == TempCorr.ModeRat ? 1 : 0)
             {
                 case 1:
-                    t0 = ModbusRegisterMap.PtcT0;
+                    t0 = (t0 <= 0) ? ModbusRegisterMap.PtcT0 : t0;
                     break;
                 default:
                     switch ((t0 <= 0) && (ny > 0) ? 1 : 0)
@@ -3483,12 +3485,13 @@ namespace Sf6.Wpf
                     TxtOptActAmp.Text = m.Pa1X0.ToString("G9", CultureInfo.InvariantCulture);
                     TxtOptActA.Text = m.Pa1K1.ToString("G9", CultureInfo.InvariantCulture);
                     TxtOptActB.Text = m.Pa1K2.ToString("G9", CultureInfo.InvariantCulture);
-                    msg = "已填入 Y25/m/n 与 X25/a/b，需点写入才会下发探头";
+                    msg = "已填入 Yref/m/n 与 Xref/a/b，需点写入才会下发探头";
                     switch (Math.Abs(m.ChT0 - ModbusRegisterMap.PtcT0) > 0.5 ? 1 : 0)
                     {
                         case 1:
-                            msg = msg + "。T0=" + m.ChT0.ToString("F2", CultureInfo.InvariantCulture)
-                                + "℃，方案B 应为 25℃";
+                            msg = msg + "。注意：上位机归一 T0="
+                                + m.ChT0.ToString("F2", CultureInfo.InvariantCulture)
+                                + "℃，探头 00E4 方案 B 仍按 25℃ 约定，系数语义可能不一致";
                             break;
                         default:
                             break;
