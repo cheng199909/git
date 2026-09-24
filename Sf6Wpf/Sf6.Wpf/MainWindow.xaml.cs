@@ -2357,62 +2357,185 @@ namespace Sf6.Wpf
 
         private void BtnFaZero_Click(object sender, RoutedEventArgs e)
         {
-            short x;
-            short y;
             double ratio;
-            double fa;
-            double c;
-            double yHat;
-            double xHat;
-            double yStar;
-            double xStar;
-            t_MonitorBuf m;
+            double xMed;
+            double yMed;
+            double tMed;
+            int nMed;
             string how;
-            y = 0;
-            x = 0;
-            how = "R";
-            switch (TryTakeAmp(out x, out y) ? 1 : 0)
+            switch (TakeRZeroMed(out ratio, out tMed, out xMed, out yMed, out nMed, out how))
             {
                 case 0:
-                    Tip("无法读取 0067/0068，请先连接并确认探头已上报幅值");
+                    Tip("扫描窗内没有有效比值，请先开始监控并通氮气稳定后再抓");
                     break;
                 default:
-                    m = Hub.State.Monitor;
-                    SyncChParm();
-                    MonitorService.FaEval(x, y, 1.0, null, double.NaN, out ratio, out fa, out c);
-                    switch ((m.ChEn && !double.IsNaN(m.PendingTemp)) ? 1 : 0)
+                    switch ((ratio <= 1.0e-12) || double.IsNaN(ratio) ? 1 : 0)
                     {
                         case 1:
-                            TempCorr.AmpEval(m.ChMode, (double)y, m.PendingTemp, m.ChT0,
-                                m.Pa0Y0, m.Pa0K1, m.Pa0K2, out yHat, out yStar);
-                            TempCorr.AmpEval(m.ChMode, (double)x, m.PendingTemp, m.ChT0,
-                                m.Pa1X0, m.Pa1K1, m.Pa1K2, out xHat, out xStar);
-                            MonitorService.FaEvalD(xStar, yStar, 1.0, null, double.NaN, out ratio, out fa, out c);
-                            how = (m.ChMode == TempCorr.ModeRat) ? "R25" : "R*";
-                            break;
-                        default:
-                            break;
-                    }
-                    switch (double.IsNaN(ratio) ? 1 : 0)
-                    {
-                        case 1:
-                            Tip("参考通道 0067 为 0，不能做比值");
+                            Tip("参考通道比值无效，不能做零点");
                             break;
                         default:
                             TxtRZero.Text = ratio.ToString("G7", CultureInfo.InvariantCulture);
                             Hub.State.Monitor.FaRZero = ratio;
                             RebuildFa();
                             PaintFaBox(Hub.State.Monitor);
-                            PushFaZeroHist("抓零点", how, ratio, (double)x, (double)y);
+                            PushFaZeroHist("抓零点", how, ratio, xMed, yMed, tMed);
                             Log("已抓零点比值 R_ZERO=" + TxtRZero.Text
-                                + " (" + how + " X=" + x.ToString(CultureInfo.InvariantCulture)
-                                + " Y=" + y.ToString(CultureInfo.InvariantCulture) + ")");
+                                + " (" + how + " 中值 n=" + nMed.ToString(CultureInfo.InvariantCulture)
+                                + " T=" + tMed.ToString("F2", CultureInfo.InvariantCulture)
+                                + " X=" + xMed.ToString("G6", CultureInfo.InvariantCulture)
+                                + " Y=" + yMed.ToString("G6", CultureInfo.InvariantCulture) + ")");
                             Hub.Hub_RecOp("FA", "抓零点比值 " + TxtRZero.Text, CurTab());
                             UiDirty = true;
                             break;
                     }
                     break;
             }
+        }
+
+        /* 零点用扫描窗内比值/温度/幅值中值。窗长≈平均秒 / 采样间隔（与满度一致）。 */
+        private int TakeRZeroMed(out double rMed, out double tMed, out double xMed, out double yMed,
+            out int nUsed, out string how)
+        {
+            t_MonitorBuf m;
+            RingBuffer<double> rBuf;
+            RingBuffer<double> tBuf;
+            RingBuffer<double> xBuf;
+            RingBuffer<double> yBuf;
+            double[] rA;
+            double[] tA;
+            double[] xA;
+            double[] yA;
+            int win;
+            int ms;
+            double sec;
+            int n;
+            int i;
+            int k;
+            double v;
+            rMed = double.NaN;
+            tMed = double.NaN;
+            xMed = double.NaN;
+            yMed = double.NaN;
+            nUsed = 0;
+            how = "R";
+            m = Hub.State.Monitor;
+            ms = ParseInt(TxtInterval.Text, 500);
+            ms = (ms < 50) ? 50 : ms;
+            sec = ParseDouble(TxtFaFitSec.Text, 10);
+            sec = (sec < 1.0) ? 1.0 : sec;
+            win = (int)Math.Round(sec * 1000.0 / (double)ms);
+            win = (win < 5) ? 5 : win;
+            win = (win > 400) ? 400 : win;
+            lock (Hub.State.DataLock)
+            {
+                switch (m.ChEn ? 1 : 0)
+                {
+                    case 1:
+                        rBuf = m.RatioStar;
+                        xBuf = m.Pa1Star;
+                        yBuf = m.Pa0Star;
+                        how = (m.ChMode == TempCorr.ModeRat) ? "R25" : "R*";
+                        break;
+                    default:
+                        rBuf = m.Ratio;
+                        xBuf = m.Pa1;
+                        yBuf = m.Pa0;
+                        how = "R";
+                        break;
+                }
+                tBuf = m.Temperature;
+                switch (((rBuf == null) || (rBuf.Count < 1)) ? 1 : 0)
+                {
+                    case 1:
+                        return 0;
+                    default:
+                        break;
+                }
+                n = (rBuf.Count < win) ? rBuf.Count : win;
+                rA = new double[n];
+                tA = new double[n];
+                xA = new double[n];
+                yA = new double[n];
+                k = 0;
+                for (i = rBuf.Count - n; i < rBuf.Count; i++)
+                {
+                    v = rBuf[i];
+                    switch ((double.IsNaN(v) || (v <= 1.0e-12)) ? 1 : 0)
+                    {
+                        case 1:
+                            break;
+                        default:
+                            rA[k] = v;
+                            tA[k] = ((tBuf != null) && (i < tBuf.Count) && !double.IsNaN(tBuf[i]))
+                                ? tBuf[i]
+                                : (double.IsNaN(m.PendingTemp) ? m.LastTemperature : m.PendingTemp);
+                            xA[k] = ((xBuf != null) && (i < xBuf.Count) && !double.IsNaN(xBuf[i]))
+                                ? xBuf[i] : double.NaN;
+                            yA[k] = ((yBuf != null) && (i < yBuf.Count) && !double.IsNaN(yBuf[i]))
+                                ? yBuf[i] : double.NaN;
+                            k++;
+                            break;
+                    }
+                }
+            }
+            switch (k < 1 ? 1 : 0)
+            {
+                case 1:
+                    return 0;
+                default:
+                    Array.Resize(ref rA, k);
+                    Array.Resize(ref tA, k);
+                    Array.Sort(rA);
+                    Array.Sort(tA);
+                    rMed = rA[k / 2];
+                    tMed = tA[k / 2];
+                    xMed = MedOf(xA, k);
+                    yMed = MedOf(yA, k);
+                    nUsed = k;
+                    return 1;
+            }
+        }
+
+        private static double MedOf(double[] a, int n)
+        {
+            double[] b;
+            int i;
+            int k;
+            double med;
+            med = double.NaN;
+            switch ((a == null) || (n < 1) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    b = new double[n];
+                    k = 0;
+                    for (i = 0; i < n; i++)
+                    {
+                        switch (double.IsNaN(a[i]) ? 1 : 0)
+                        {
+                            case 1:
+                                break;
+                            default:
+                                b[k] = a[i];
+                                k++;
+                                break;
+                        }
+                    }
+                    switch (k < 1 ? 1 : 0)
+                    {
+                        case 1:
+                            break;
+                        default:
+                            Array.Resize(ref b, k);
+                            Array.Sort(b);
+                            med = b[k / 2];
+                            break;
+                    }
+                    break;
+            }
+            return med;
         }
 
         private void BtnFaZeroHistSave_Click(object sender, RoutedEventArgs e)
@@ -2425,7 +2548,7 @@ namespace Sf6.Wpf
                     Tip("请先抓零点或填入 R0");
                     break;
                 default:
-                    PushFaZeroHist("手动保存", "R0", r0, double.NaN, double.NaN);
+                    PushFaZeroHist("手动保存", "R0", r0, double.NaN, double.NaN, double.NaN);
                     Tip(((Hub.Cfg.FaZeroHist != null) && (Hub.Cfg.FaZeroHist.Count > 0))
                         ? ("已保存 " + Hub.Cfg.FaZeroHist[0].Line()) : "已保存");
                     break;
@@ -2495,6 +2618,11 @@ namespace Sf6.Wpf
 
         private void PushFaZeroHist(string why, string how, double r0, double x, double y)
         {
+            PushFaZeroHist(why, how, r0, x, y, double.NaN);
+        }
+
+        private void PushFaZeroHist(string why, string how, double r0, double x, double y, double temp)
+        {
             t_FaZeroSnap s;
             t_MonitorBuf m;
             EnsureFaZeroHist();
@@ -2506,7 +2634,8 @@ namespace Sf6.Wpf
             s.How = string.IsNullOrEmpty(how) ? "R0" : how;
             s.X = x;
             s.Y = y;
-            s.Temp = double.IsNaN(m.PendingTemp) ? m.LastTemperature : m.PendingTemp;
+            s.Temp = !double.IsNaN(temp) ? temp
+                : (double.IsNaN(m.PendingTemp) ? m.LastTemperature : m.PendingTemp);
             s.ChT0 = (m.ChT0 > 1.0) ? m.ChT0 : ModbusRegisterMap.PtcT0;
             switch ((Hub.Cfg.FaZeroHist.Count > 0) && (SameFaZeroSnap(Hub.Cfg.FaZeroHist[0], s) == 1) ? 1 : 0)
             {

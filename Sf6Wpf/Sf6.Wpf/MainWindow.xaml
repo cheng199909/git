@@ -751,7 +751,7 @@
                                                 <Button Content="删除" Style="{StaticResource DangerBtn}" Click="BtnChFitHistDel_Click"/>
                                             </WrapPanel>
                                             <TextBlock Text="2  零点" FontWeight="Bold" Margin="0,4,0,4"/>
-                                            <TextBlock Text="通氮气。存的是归到 T0 后的比值（比例模式下即 R_ref）。不改通道系数，不改尺子。多温度各抓一次可对比历史里的 R0 是否接近。"
+                                            <TextBlock Text="通氮气。取扫描窗内比值中值（窗长≈平均秒，与满度/采点一致）。存的是归到 T0 后的比值（比例模式下即 R_ref）。不改通道系数，不改尺子。多温度各抓一次可对比历史里的 R0 是否接近。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
                                             <DockPanel>
                                                 <Label Content="R0" Width="96"/>
