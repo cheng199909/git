@@ -446,6 +446,14 @@ namespace ModbusASCIIClient.Services
                             break;
                         default:
                             c = cp * den * (g / ModbusRegisterMap.FaSpanScale);
+                            switch (mon.FaDOn ? 1 : 0)
+                            {
+                                case 1:
+                                    c = c + mon.FaD;
+                                    break;
+                                default:
+                                    break;
+                            }
                             break;
                     }
                     break;

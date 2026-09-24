@@ -215,7 +215,7 @@
                                      ToolTip="FA = 1 − (X/Y) / ZERO。X=0068 测量 PA1，Y=0067 参考 PA0。"/>
                             <Label Content="C"/>
                             <TextBox x:Name="TxtFaC" Width="80" IsReadOnly="True" Text="—"
-                                     ToolTip="C = C′×(尺子/10000)。C′ 为拟合三次或物理反函数。不是探头 000A。"/>
+                                     ToolTip="C = C′×(尺子/10000)[+d]。C′ 为拟合三次或物理反函数。不是探头 000A。"/>
                             <CheckBox x:Name="ChkTempCorr" Content="温度修正" VerticalAlignment="Center" Margin="8,0"/>
                             <Label Content="滤波值"/>
                             <TextBox x:Name="TxtFlt2" Width="80" IsReadOnly="True" Text="—"/>
@@ -716,7 +716,7 @@
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,0"/>
                                         </StackPanel>
                                         <StackPanel x:Name="PanConc" Visibility="Collapsed">
-                                            <TextBlock Text="C = C′ × (1+αΔT) × (尺子/10000)。C′ 由 FA 拟合或物理得到。不写探头。"
+                                            <TextBlock Text="C = C′ × (1+αΔT) × (尺子/10000)[+ d]。勾选启用 d 时，通氮气可抓零偏代替改 R0。C′ 由 FA 拟合或物理得到。不写探头。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,8"/>
                                             <TextBlock Text="1  通道比例"
                                                        FontWeight="Bold" Margin="0,0,0,4"/>
@@ -844,6 +844,18 @@
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,4,0,0"/>
                                             <WrapPanel Margin="0,4,0,0">
                                                 <Button Content="满度" Style="{StaticResource NeutralBtn}" Click="BtnFaGain_Click"/>
+                                            </WrapPanel>
+                                            <TextBlock Text="5  零偏 d" FontWeight="Bold" Margin="0,8,0,4"/>
+                                            <TextBlock Text="勾选后 C 末尾加 d（ppm）。通氮气稳定后点「抓零偏」：对未加 d 的 C 取窗中值，令 d=−C，可当零点校准（不改 R0）。满度仍用 FA，不受 d 影响。"
+                                                       TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
+                                            <CheckBox x:Name="ChkFaDOn" Content="启用零偏 d" Margin="0,0,0,4"
+                                                      Checked="ChkFaDOn_Changed" Unchecked="ChkFaDOn_Changed"/>
+                                            <DockPanel>
+                                                <Label Content="d (ppm)" Width="96"/>
+                                                <TextBox x:Name="TxtFaD" Text="0"/>
+                                            </DockPanel>
+                                            <WrapPanel Margin="0,4,0,0">
+                                                <Button Content="抓零偏" Style="{StaticResource OkBtn}" Click="BtnFaD_Click"/>
                                             </WrapPanel>
                                         </StackPanel>
                                         <StackPanel x:Name="PanFlt" Visibility="Collapsed">

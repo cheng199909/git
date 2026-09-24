@@ -410,6 +410,8 @@ namespace ModbusASCIIClient.Services
         public double FaPhysSpan;
         public double FaPhysB;
         public double FaPhysC;
+        public bool FaDOn;
+        public double FaD;
         public double[] FaFitGas;
         public double[] FaFitFaP;
         public double[] FaFitT;

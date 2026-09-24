@@ -1790,6 +1790,8 @@ namespace Sf6.Wpf
             TxtFaPhysC.Text = (cfg.FaPhysC > 0)
                 ? cfg.FaPhysC.ToString("G7", CultureInfo.InvariantCulture) : "";
             TxtFaGain.Text = (span > 0) ? span.ToString("G7", CultureInfo.InvariantCulture) : "";
+            ChkFaDOn.IsChecked = cfg.FaDOn;
+            TxtFaD.Text = cfg.FaD.ToString("G7", CultureInfo.InvariantCulture);
             ApplyFaCmodeUi();
             FaUiFill = 0;
             mon = Hub.State.Monitor;
@@ -1809,6 +1811,8 @@ namespace Sf6.Wpf
                 mon.FaPhysSpan = cfg.FaPhysSpan;
                 mon.FaPhysB = cfg.FaPhysB;
                 mon.FaPhysC = cfg.FaPhysC;
+                mon.FaDOn = cfg.FaDOn;
+                mon.FaD = cfg.FaD;
                 mon.FaFitPts.Clear();
                 n = 0;
                 switch (((cfg.FaFitGas != null) && (cfg.FaFitFaP != null)) ? 1 : 0)
@@ -1968,9 +1972,11 @@ namespace Sf6.Wpf
             double pSpan;
             double pB;
             double pC;
+            double d;
             double oldFit;
             double oldPhys;
             int mode;
+            int dOn;
             int chg;
             m = Hub.State.Monitor;
             z = ParseDouble(TxtRZero.Text, 0);
@@ -1982,6 +1988,8 @@ namespace Sf6.Wpf
             pSpan = ParseDouble(TxtFaPhysSpan.Text, 0);
             pB = ParseDouble(TxtFaPhysB.Text, 0);
             pC = ParseDouble(TxtFaPhysC.Text, 0);
+            d = ParseDouble(TxtFaD.Text, 0);
+            dOn = (ChkFaDOn.IsChecked == true) ? 1 : 0;
             alphaP = m.FaAlphaPhys;
             alphaF = m.FaAlphaFit;
             switch (mode == MonitorService.FaModePhys ? 1 : 0)
@@ -2005,7 +2013,9 @@ namespace Sf6.Wpf
                 || (Math.Abs(m.FaK0 - fitC) > 1.0e-18)
                 || (Math.Abs(m.FaPhysSpan - pSpan) > 1.0e-18)
                 || (Math.Abs(m.FaPhysB - pB) > 1.0e-18)
-                || (Math.Abs(m.FaPhysC - pC) > 1.0e-18)) ? 1 : 0;
+                || (Math.Abs(m.FaPhysC - pC) > 1.0e-18)
+                || ((m.FaDOn ? 1 : 0) != dOn)
+                || (Math.Abs(m.FaD - d) > 1.0e-18)) ? 1 : 0;
             switch (chg)
             {
                 case 1:
@@ -2025,6 +2035,8 @@ namespace Sf6.Wpf
                         m.FaPhysSpan = pSpan;
                         m.FaPhysB = pB;
                         m.FaPhysC = pC;
+                        m.FaDOn = (dOn != 0);
+                        m.FaD = d;
                     }
                     TxtConcTrim.Text = alphaP.ToString("G7", CultureInfo.InvariantCulture);
                     TxtFitAlpha.Text = alphaF.ToString("G7", CultureInfo.InvariantCulture);
@@ -2806,6 +2818,71 @@ namespace Sf6.Wpf
                         + " FA=" + fa.ToString("G6", CultureInfo.InvariantCulture)
                         + " T=" + temp.ToString("F2", CultureInfo.InvariantCulture) + "）");
                     Hub.Hub_RecOp("FA", tag + " " + TxtFaGain.Text, CurTab());
+                    UiDirty = true;
+                    break;
+            }
+        }
+
+        private void ChkFaDOn_Changed(object sender, RoutedEventArgs e)
+        {
+            switch ((Ready && (FaUiFill == 0)) ? 1 : 0)
+            {
+                case 1:
+                    SyncFaParm();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void BtnFaD_Click(object sender, RoutedEventArgs e)
+        {
+            double fa;
+            double temp;
+            double cRaw;
+            double d;
+            int nMed;
+            int wasOn;
+            t_MonitorBuf m;
+            switch (TakeFaMed(out fa, out temp, out nMed))
+            {
+                case 0:
+                    Tip("扫描窗内没有有效 FA，请先监控并通氮气后再抓零偏");
+                    return;
+                default:
+                    break;
+            }
+            m = Hub.State.Monitor;
+            SyncFaParm();
+            lock (Hub.State.DataLock)
+            {
+                wasOn = m.FaDOn ? 1 : 0;
+                m.FaDOn = false;
+                cRaw = MonitorService.FaConc(m, fa, temp);
+                m.FaDOn = (wasOn != 0);
+            }
+            switch (double.IsNaN(cRaw) ? 1 : 0)
+            {
+                case 1:
+                    Tip("无法由 FA 算出 C，请先填好模型与尺子");
+                    break;
+                default:
+                    d = -cRaw;
+                    TxtFaD.Text = d.ToString("G7", CultureInfo.InvariantCulture);
+                    ChkFaDOn.IsChecked = true;
+                    lock (Hub.State.DataLock)
+                    {
+                        m.FaD = d;
+                        m.FaDOn = true;
+                    }
+                    RebuildFa();
+                    PaintFaBox(m);
+                    Log("已抓零偏 d=" + TxtFaD.Text
+                        + " （未加d的C中值 n=" + nMed.ToString(CultureInfo.InvariantCulture)
+                        + " C=" + cRaw.ToString("G6", CultureInfo.InvariantCulture)
+                        + " T=" + temp.ToString("F2", CultureInfo.InvariantCulture) + "）");
+                    Hub.Hub_RecOp("FA", "抓零偏 d=" + TxtFaD.Text, CurTab());
+                    Tip("已启用零偏 d=" + TxtFaD.Text + " ppm");
                     UiDirty = true;
                     break;
             }
@@ -6745,6 +6822,8 @@ namespace Sf6.Wpf
             cfg.FaPhysSpan = ParseDouble(TxtFaPhysSpan.Text, 0);
             cfg.FaPhysB = ParseDouble(TxtFaPhysB.Text, 0);
             cfg.FaPhysC = ParseDouble(TxtFaPhysC.Text, 0);
+            cfg.FaDOn = ChkFaDOn.IsChecked == true;
+            cfg.FaD = ParseDouble(TxtFaD.Text, 0);
             SaveFaFitPts(cfg);
             cfg.ChEn = ChkChCorr.IsChecked == true;
             cfg.ChToFa = ChkChToFa.IsChecked == true;

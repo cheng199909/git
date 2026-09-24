@@ -166,6 +166,8 @@ namespace ModbusASCIIClient.Models
         public double FaPhysSpan;
         public double FaPhysB;
         public double FaPhysC;
+        public bool FaDOn;
+        public double FaD;
         public List<t_FaFitPt> FaFitPts = new List<t_FaFitPt>();
         public bool ChEn;
         public bool ChToFa = true;
