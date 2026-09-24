@@ -750,14 +750,22 @@
                                                 <Button Content="删除" Style="{StaticResource DangerBtn}" Click="BtnChFitHistDel_Click"/>
                                             </WrapPanel>
                                             <TextBlock Text="2  零点" FontWeight="Bold" Margin="0,4,0,4"/>
-                                            <TextBlock Text="通氮气。存的是 R25。不改通道系数，不改尺子。"
+                                            <TextBlock Text="通氮气。存的是归到 T0 后的比值（比例模式下即 R_ref）。不改通道系数，不改尺子。多温度各抓一次可对比历史里的 R0 是否接近。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
                                             <DockPanel>
                                                 <Label Content="R0" Width="96"/>
                                                 <TextBox x:Name="TxtRZero"/>
                                             </DockPanel>
-                                            <WrapPanel Margin="0,4,0,8">
+                                            <WrapPanel Margin="0,4,0,4">
                                                 <Button Content="抓零点" Style="{StaticResource OkBtn}" Click="BtnFaZero_Click"/>
+                                            </WrapPanel>
+                                            <TextBlock Text="零点历史（抓零后保存 T、T0、R0；可选填入或删除）"
+                                                       TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,4,0,4"/>
+                                            <ComboBox x:Name="CmbFaZeroHist"/>
+                                            <WrapPanel Margin="0,6,0,8">
+                                                <Button Content="保存当前" Style="{StaticResource NeutralBtn}" Click="BtnFaZeroHistSave_Click"/>
+                                                <Button Content="填入" Style="{StaticResource OkBtn}" Click="BtnFaZeroHistLoad_Click"/>
+                                                <Button Content="删除" Style="{StaticResource DangerBtn}" Click="BtnFaZeroHistDel_Click"/>
                                             </WrapPanel>
                                             <TextBlock Text="3  模型（输入是 FA）" FontWeight="Bold" Margin="0,4,0,4"/>
                                             <DockPanel>

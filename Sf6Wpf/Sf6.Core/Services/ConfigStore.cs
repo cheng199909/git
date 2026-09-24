@@ -416,6 +416,7 @@ namespace ModbusASCIIClient.Services
         public double FaFitAvgSec = 10;
         public List<t_FaFitSnap> FaFitHist = new List<t_FaFitSnap>();
         public List<t_ChFitSnap> ChFitHist = new List<t_ChFitSnap>();
+        public List<t_FaZeroSnap> FaZeroHist = new List<t_FaZeroSnap>();
         public List<t_TecFitSnap> TecFitHist = new List<t_TecFitSnap>();
         public bool ChEn;
         public bool ChToFa = true;

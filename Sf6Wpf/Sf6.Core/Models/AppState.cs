@@ -70,6 +70,27 @@ namespace ModbusASCIIClient.Models
         }
     }
 
+    /* 抓零点 R0 快照，供多温度验证与快速回填。 */
+    public sealed class t_FaZeroSnap
+    {
+        public string At = "";
+        public string Why = "";
+        public double R0;
+        public double Temp = 25.0;
+        public double ChT0 = 25.0;
+        public string How = "R25";
+        public double X;
+        public double Y;
+
+        public string Line()
+        {
+            return At + "  " + Why
+                + "  T=" + Temp.ToString("F1", CultureInfo.InvariantCulture)
+                + "  T0=" + ChT0.ToString("F1", CultureInfo.InvariantCulture)
+                + "  " + How + "=" + R0.ToString("G6", CultureInfo.InvariantCulture);
+        }
+    }
+
     /* TEC 页 PTC 电阻-温度拟合快照。 */
     public sealed class t_TecFitSnap
     {

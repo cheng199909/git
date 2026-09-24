@@ -2403,6 +2403,7 @@ namespace Sf6.Wpf
                             Hub.State.Monitor.FaRZero = ratio;
                             RebuildFa();
                             PaintFaBox(Hub.State.Monitor);
+                            PushFaZeroHist("抓零点", how, ratio, (double)x, (double)y);
                             Log("已抓零点比值 R_ZERO=" + TxtRZero.Text
                                 + " (" + how + " X=" + x.ToString(CultureInfo.InvariantCulture)
                                 + " Y=" + y.ToString(CultureInfo.InvariantCulture) + ")");
@@ -2412,6 +2413,187 @@ namespace Sf6.Wpf
                     }
                     break;
             }
+        }
+
+        private void BtnFaZeroHistSave_Click(object sender, RoutedEventArgs e)
+        {
+            double r0;
+            r0 = ParseDouble(TxtRZero.Text, 0);
+            switch (r0 <= 1.0e-12 ? 1 : 0)
+            {
+                case 1:
+                    Tip("请先抓零点或填入 R0");
+                    break;
+                default:
+                    PushFaZeroHist("手动保存", "R0", r0, double.NaN, double.NaN);
+                    Tip(((Hub.Cfg.FaZeroHist != null) && (Hub.Cfg.FaZeroHist.Count > 0))
+                        ? ("已保存 " + Hub.Cfg.FaZeroHist[0].Line()) : "已保存");
+                    break;
+            }
+        }
+
+        private void BtnFaZeroHistLoad_Click(object sender, RoutedEventArgs e)
+        {
+            ComboBoxItem it;
+            t_FaZeroSnap s;
+            it = CmbFaZeroHist.SelectedItem as ComboBoxItem;
+            s = (it != null) ? (it.Tag as t_FaZeroSnap) : null;
+            switch (s == null ? 1 : 0)
+            {
+                case 1:
+                    Tip("请先在零点历史里选一项");
+                    break;
+                default:
+                    ApplyFaZeroSnap(s);
+                    break;
+            }
+        }
+
+        private void BtnFaZeroHistDel_Click(object sender, RoutedEventArgs e)
+        {
+            ComboBoxItem it;
+            t_FaZeroSnap s;
+            int i;
+            it = CmbFaZeroHist.SelectedItem as ComboBoxItem;
+            s = (it != null) ? (it.Tag as t_FaZeroSnap) : null;
+            EnsureFaZeroHist();
+            switch (s == null ? 1 : 0)
+            {
+                case 1:
+                    Tip("请先在零点历史里选一项");
+                    break;
+                default:
+                    i = Hub.Cfg.FaZeroHist.IndexOf(s);
+                    switch (i < 0 ? 1 : 0)
+                    {
+                        case 1:
+                            Tip("该项已不在历史中");
+                            break;
+                        default:
+                            Hub.Cfg.FaZeroHist.RemoveAt(i);
+                            FillFaZeroHist();
+                            Tip("已删除零点历史项");
+                            Log("已删除零点历史 " + s.Line());
+                            Hub.Hub_RecOp("FA", "删除零点历史", CurTab());
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        private void EnsureFaZeroHist()
+        {
+            switch (Hub.Cfg.FaZeroHist == null ? 1 : 0)
+            {
+                case 1:
+                    Hub.Cfg.FaZeroHist = new List<t_FaZeroSnap>();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void PushFaZeroHist(string why, string how, double r0, double x, double y)
+        {
+            t_FaZeroSnap s;
+            t_MonitorBuf m;
+            EnsureFaZeroHist();
+            m = Hub.State.Monitor;
+            s = new t_FaZeroSnap();
+            s.At = DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+            s.Why = why ?? "";
+            s.R0 = r0;
+            s.How = string.IsNullOrEmpty(how) ? "R0" : how;
+            s.X = x;
+            s.Y = y;
+            s.Temp = double.IsNaN(m.PendingTemp) ? m.LastTemperature : m.PendingTemp;
+            s.ChT0 = (m.ChT0 > 1.0) ? m.ChT0 : ModbusRegisterMap.PtcT0;
+            switch ((Hub.Cfg.FaZeroHist.Count > 0) && (SameFaZeroSnap(Hub.Cfg.FaZeroHist[0], s) == 1) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    Hub.Cfg.FaZeroHist.Insert(0, s);
+                    switch (Hub.Cfg.FaZeroHist.Count > 30 ? 1 : 0)
+                    {
+                        case 1:
+                            Hub.Cfg.FaZeroHist.RemoveAt(Hub.Cfg.FaZeroHist.Count - 1);
+                            break;
+                        default:
+                            break;
+                    }
+                    FillFaZeroHist();
+                    break;
+            }
+        }
+
+        private static int SameFaZeroSnap(t_FaZeroSnap a, t_FaZeroSnap b)
+        {
+            int ok;
+            ok = 0;
+            switch (((a == null) || (b == null)) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    ok = ((Math.Abs(a.R0 - b.R0) < 1.0e-12)
+                        && (Math.Abs(a.Temp - b.Temp) < 0.05)
+                        && (Math.Abs(a.ChT0 - b.ChT0) < 1.0e-6)) ? 1 : 0;
+                    break;
+            }
+            return ok;
+        }
+
+        private void FillFaZeroHist()
+        {
+            int i;
+            ComboBoxItem it;
+            EnsureFaZeroHist();
+            switch (CmbFaZeroHist == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            CmbFaZeroHist.Items.Clear();
+            for (i = 0; i < Hub.Cfg.FaZeroHist.Count; i++)
+            {
+                it = new ComboBoxItem();
+                it.Content = Hub.Cfg.FaZeroHist[i].Line();
+                it.Tag = Hub.Cfg.FaZeroHist[i];
+                CmbFaZeroHist.Items.Add(it);
+            }
+            switch (CmbFaZeroHist.Items.Count > 0 ? 1 : 0)
+            {
+                case 1:
+                    CmbFaZeroHist.SelectedIndex = 0;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void ApplyFaZeroSnap(t_FaZeroSnap s)
+        {
+            switch ((s == null) || (s.R0 <= 1.0e-12) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            TxtRZero.Text = s.R0.ToString("G7", CultureInfo.InvariantCulture);
+            lock (Hub.State.DataLock)
+            {
+                Hub.State.Monitor.FaRZero = s.R0;
+            }
+            RebuildFa();
+            PaintFaBox(Hub.State.Monitor);
+            Tip("已填入零点 " + s.Line());
+            Log("已填入零点历史 " + s.Line());
+            Hub.Hub_RecOp("FA", "填入零点历史", CurTab());
+            UiDirty = true;
         }
 
         private void BtnFaGain_Click(object sender, RoutedEventArgs e)
@@ -6858,6 +7040,7 @@ namespace Sf6.Wpf
             FillCorrHist();
             FillFaFitHist();
             FillChFitHist();
+            FillFaZeroHist();
             LoadRecCols(Hub.Cfg);
             LoadChartUi(Hub.Cfg);
             Hub.Filter.Flt_Init(TakeFltPar());
