@@ -1737,6 +1737,9 @@ namespace Sf6.Wpf.Views
                 case 5000:
                     v = 5000;
                     break;
+                case 10000:
+                    v = 10000;
+                    break;
                 default:
                     v = 800;
                     break;
@@ -1761,6 +1764,9 @@ namespace Sf6.Wpf.Views
                     break;
                 case 5000:
                     idx = 3;
+                    break;
+                case 10000:
+                    idx = 4;
                     break;
                 default:
                     idx = 1;

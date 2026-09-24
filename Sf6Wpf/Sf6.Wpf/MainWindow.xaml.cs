@@ -6512,7 +6512,7 @@ namespace Sf6.Wpf
             CheckBox[] show;
             cap = cfg.ChartCap;
             cap = (cap < 400) ? 400 : cap;
-            cap = (cap > 5000) ? 5000 : cap;
+            cap = (cap > 10000) ? 10000 : cap;
             CmbChartN.SelectedIndex = CapIdx(cap);
             FillChartVis(cfg);
             FillFaTxt(cfg);
@@ -6741,6 +6741,9 @@ namespace Sf6.Wpf
                     break;
                 case 5000:
                     i = 4;
+                    break;
+                case 10000:
+                    i = 5;
                     break;
                 default:
                     i = 0;

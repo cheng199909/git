@@ -324,6 +324,7 @@
                                                     <ComboBoxItem Content="2000"/>
                                                     <ComboBoxItem Content="3000"/>
                                                     <ComboBoxItem Content="5000"/>
+                                                    <ComboBoxItem Content="10000"/>
                                                 </ComboBox>
                                             </DockPanel>
                                             <TextBlock Text="勾选后上图。参考Δ/测量Δ为原始通道变化；参考补偿Δ/测量补偿Δ为通道温补后的变化，共用 Δ count 轴。" Margin="4,10,4,6"

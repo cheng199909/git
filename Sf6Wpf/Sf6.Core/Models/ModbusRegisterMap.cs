@@ -74,7 +74,7 @@ namespace ModbusASCIIClient.Models
         public const double OptAScale = 1000000000.0;
         public const double OptBScale = 10000000000.0;
         public const double CustomRegScale = 0.01;
-        public const int DefaultMaxPoints = 5000;
+        public const int DefaultMaxPoints = 10000;
         public const int UiRefreshMs = 250;
         public const int FlagMs = 2000;
         public const int MaxRetry = 2;

@@ -19,7 +19,8 @@ namespace Sf6.Wpf
     }
 
     // ==================== 区域：ScottPlot 增量曲线 ====================
-    /* 左轴 ppm，右轴 ℃/% ，axis=2 为幅值增量 Δ count。Cap 可改；分系列线型与颜色。 */
+    /* 左轴 ppm，右轴 ℃/% ，axis=2 为幅值增量 Δ count。
+     * Cap 为数据窗口（最大 10000）；绘图最多 MaxDraw 点，超出均匀抽稀，避免卡顿。 */
     public sealed class ChartLive
     {
         #region 类型
@@ -36,6 +37,7 @@ namespace Sf6.Wpf
 
         #region 字段
 
+        private const int MaxDraw = 2500;
         private readonly WpfPlot View;
         private readonly Dictionary<string, t_Line> Map = new Dictionary<string, t_Line>();
         private readonly Dictionary<string, t_Skin> Skin = new Dictionary<string, t_Skin>();
@@ -96,7 +98,7 @@ namespace Sf6.Wpf
             int v;
             v = n;
             v = (v < 400) ? 400 : v;
-            v = (v > 5000) ? 5000 : v;
+            v = (v > 10000) ? 10000 : v;
             switch (v == Cap ? 1 : 0)
             {
                 case 1:
@@ -144,6 +146,9 @@ namespace Sf6.Wpf
             int start;
             int y0;
             int i;
+            int dn;
+            int draw;
+            int src;
             t_Line line;
             switch ((ts == null) || (ys == null) ? 1 : 0)
             {
@@ -155,17 +160,32 @@ namespace Sf6.Wpf
                     n = (n > Cap) ? Cap : n;
                     start = ts.Count - n;
                     y0 = ys.Count - n;
-                    if (!Map.TryGetValue(id, out line) || (line.Axis != axis) || (line.Xs.Length != Cap))
+                    dn = DrawLen();
+                    if (!Map.TryGetValue(id, out line) || (line.Axis != axis) || (line.Xs.Length != dn))
                     {
                         line = Make(id, legend, axis);
                     }
-                    for (i = 0; i < n; i++)
+                    draw = (n <= dn) ? n : dn;
+                    switch (n <= dn ? 1 : 0)
                     {
-                        line.Xs[i] = ts[start + i].ToOADate();
-                        line.Ys[i] = ys[y0 + i];
+                        case 1:
+                            for (i = 0; i < draw; i++)
+                            {
+                                line.Xs[i] = ts[start + i].ToOADate();
+                                line.Ys[i] = ys[y0 + i];
+                            }
+                            break;
+                        default:
+                            for (i = 0; i < draw; i++)
+                            {
+                                src = (i * (n - 1)) / (draw - 1);
+                                line.Xs[i] = ts[start + src].ToOADate();
+                                line.Ys[i] = ys[y0 + src];
+                            }
+                            break;
                     }
                     line.Plot.LegendText = legend;
-                    line.Plot.MaxRenderIndex = (n > 0) ? (n - 1) : 0;
+                    line.Plot.MaxRenderIndex = (draw > 0) ? (draw - 1) : 0;
                     line.Plot.IsVisible = true;
                     PaintSkin(id, line.Plot);
                     break;
@@ -182,22 +202,40 @@ namespace Sf6.Wpf
             int i;
             int take;
             int start;
+            int dn;
+            int draw;
+            int src;
             t_Line line;
             take = n;
             if (take > Cap) { take = Cap; }
             if (take < 0) { take = 0; }
             start = n - take;
-            if (!Map.TryGetValue(id, out line) || (line.Axis != axis) || (line.Xs.Length != Cap))
+            dn = DrawLen();
+            if (!Map.TryGetValue(id, out line) || (line.Axis != axis) || (line.Xs.Length != dn))
             {
                 line = Make(id, legend, axis);
             }
-            for (i = 0; i < take; i++)
+            draw = (take <= dn) ? take : dn;
+            switch (take <= dn ? 1 : 0)
             {
-                line.Xs[i] = ts[start + i].ToOADate();
-                line.Ys[i] = ys[start + i];
+                case 1:
+                    for (i = 0; i < draw; i++)
+                    {
+                        line.Xs[i] = ts[start + i].ToOADate();
+                        line.Ys[i] = ys[start + i];
+                    }
+                    break;
+                default:
+                    for (i = 0; i < draw; i++)
+                    {
+                        src = (i * (take - 1)) / (draw - 1);
+                        line.Xs[i] = ts[start + src].ToOADate();
+                        line.Ys[i] = ys[start + src];
+                    }
+                    break;
             }
             line.Plot.LegendText = legend;
-            line.Plot.MaxRenderIndex = (take > 0) ? (take - 1) : 0;
+            line.Plot.MaxRenderIndex = (draw > 0) ? (draw - 1) : 0;
             line.Plot.IsVisible = true;
             PaintSkin(id, line.Plot);
         }
@@ -207,6 +245,9 @@ namespace Sf6.Wpf
             int i;
             int take;
             int start;
+            int dn;
+            int draw;
+            int src;
             t_Line line;
             take = n;
             take = (take > Cap) ? Cap : take;
@@ -218,7 +259,8 @@ namespace Sf6.Wpf
                     Ch_Show(id, false);
                     break;
                 default:
-                    switch (Map.TryGetValue(id, out line) && (line != null) && (line.Xs.Length == Cap) ? 1 : 0)
+                    dn = DrawLen();
+                    switch (Map.TryGetValue(id, out line) && (line != null) && (line.Xs.Length == dn) ? 1 : 0)
                     {
                         case 1:
                             break;
@@ -227,13 +269,27 @@ namespace Sf6.Wpf
                             break;
                     }
                     ApplyAxis();
-                    for (i = 0; i < take; i++)
+                    draw = (take <= dn) ? take : dn;
+                    switch (take <= dn ? 1 : 0)
                     {
-                        line.Xs[i] = xs[start + i];
-                        line.Ys[i] = ys[start + i];
+                        case 1:
+                            for (i = 0; i < draw; i++)
+                            {
+                                line.Xs[i] = xs[start + i];
+                                line.Ys[i] = ys[start + i];
+                            }
+                            break;
+                        default:
+                            for (i = 0; i < draw; i++)
+                            {
+                                src = (i * (take - 1)) / (draw - 1);
+                                line.Xs[i] = xs[start + src];
+                                line.Ys[i] = ys[start + src];
+                            }
+                            break;
                     }
                     line.Plot.LegendText = legend;
-                    line.Plot.MaxRenderIndex = take - 1;
+                    line.Plot.MaxRenderIndex = draw - 1;
                     line.Plot.IsVisible = true;
                     PaintSkin(id, line.Plot);
                     break;
@@ -293,7 +349,7 @@ namespace Sf6.Wpf
                 case 0:
                     break;
                 default:
-                    NextDraw = now.AddMilliseconds(300);
+                    NextDraw = now.AddMilliseconds((Cap > MaxDraw) ? 400 : 300);
                     try
                     {
                         ShowAmpAx();
@@ -353,6 +409,11 @@ namespace Sf6.Wpf
         #endregion
 
         #region 内部
+
+        private int DrawLen()
+        {
+            return (Cap <= MaxDraw) ? Cap : MaxDraw;
+        }
 
         private void FillDef()
         {
@@ -457,8 +518,8 @@ namespace Sf6.Wpf
             }
             line = new t_Line
             {
-                Xs = new double[Cap],
-                Ys = new double[Cap],
+                Xs = new double[DrawLen()],
+                Ys = new double[DrawLen()],
                 Axis = axis
             };
             line.Plot = View.Plot.Add.Scatter(line.Xs, line.Ys);

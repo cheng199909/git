@@ -357,7 +357,7 @@ namespace ModbusASCIIClient.Services
         public double IrLlTauZ = 5.0;
         public double IrLlTauP = 2.0;
         public bool IrLlCorrOn = true;
-        /* 718 图表缓冲点数：400/800/2000/5000 */
+        /* 718 图表缓冲点数：400/800/2000/5000/10000 */
         public int ChartCap = 800;
         /* 通道 Id -> #RRGGBB */
         public Dictionary<string, string> ChartHex = new Dictionary<string, string>();

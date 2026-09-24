@@ -49,6 +49,7 @@
                     <ComboBoxItem Content="800" IsSelected="True"/>
                     <ComboBoxItem Content="2000"/>
                     <ComboBoxItem Content="5000"/>
+                    <ComboBoxItem Content="10000"/>
                 </ComboBox>
                 <TextBlock x:Name="LblChartStat" VerticalAlignment="Center" Margin="12,0,0,0"
                            Foreground="{StaticResource Muted}"/>
