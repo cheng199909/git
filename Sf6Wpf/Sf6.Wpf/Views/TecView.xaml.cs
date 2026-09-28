@@ -53,7 +53,8 @@ namespace Sf6.Wpf.Views
         }
 
         private const double BinW = 0.3;
-        private const int BinNeed = 1;
+        /* 升温扫过的温段样本少，达到此拍数才参与拟合（约十余秒量级，视监控间隔而定）。 */
+        private const int BinNeed = 40;
         private const int ChartPts = 2000;
 
         #endregion
@@ -314,6 +315,9 @@ namespace Sf6.Wpf.Views
                     PaintMarkLbl();
                     TryAutoFit();
                     Tec_Live();
+                    Tip("已标记 T=" + t.ToString("F2", CultureInfo.InvariantCulture)
+                        + "℃  R=" + r.ToString("F1", CultureInfo.InvariantCulture)
+                        + "（共 " + MarkR.Count.ToString(CultureInfo.InvariantCulture) + " 点）");
                     break;
                 default:
                     Tip("当前没有成对的 00D0 与 TEC 温度");
@@ -361,14 +365,28 @@ namespace Sf6.Wpf.Views
         {
             double[] r;
             double[] t;
+            double[] w;
             int n;
+            string how;
             t_FitAns ans;
-            n = TakeFit(out r, out t);
-            ans = TempCorr.FitRt(r, t, n);
+            n = TakeFit(out r, out t, out w, out how);
+            switch (n < 4 ? 1 : 0)
+            {
+                case 1:
+                    LblFit.Text = "需至少 4 个达标温段或 4 个标记点（升温扫过不算）。当前 "
+                        + ReadyBinCount().ToString(CultureInfo.InvariantCulture) + " 达标 / "
+                        + MarkR.Count.ToString(CultureInfo.InvariantCulture) + " 标记。";
+                    Tip(LblFit.Text);
+                    return;
+                default:
+                    break;
+            }
+            ans = TempCorr.FitRt(r, t, w, n);
             switch (ans.Ok)
             {
                 case 1:
                     ApplyFit(ans, n, 0);
+                    LblFit.Text = how + " " + LblFit.Text;
                     Tec_Live();
                     break;
                 default:
@@ -594,7 +612,9 @@ namespace Sf6.Wpf.Views
         {
             double[] r;
             double[] t;
+            double[] w;
             int n;
+            string how;
             t_FitAns ans;
             switch ((ChkAutoFit != null) && (ChkAutoFit.IsChecked == true) ? 1 : 0)
             {
@@ -610,7 +630,7 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
-            n = CollectReady(out r, out t);
+            n = TakeFit(out r, out t, out w, out how);
             switch ((n < 4) || (SpanOf(t, n) <= 1.0) ? 1 : 0)
             {
                 case 1:
@@ -618,11 +638,12 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
-            ans = TempCorr.FitRt(r, t, n);
+            ans = TempCorr.FitRt(r, t, w, n);
             switch (ans.Ok)
             {
                 case 1:
                     ApplyFit(ans, n, 1);
+                    LblFit.Text = how + " " + LblFit.Text;
                     break;
                 default:
                     break;
@@ -902,13 +923,22 @@ namespace Sf6.Wpf.Views
 
         private int CollectReady(out double[] r, out double[] t)
         {
+            double[] w;
+            return CollectReady(out r, out t, out w);
+        }
+
+        private int CollectReady(out double[] r, out double[] t, out double[] w)
+        {
             List<double> rs;
             List<double> ts;
+            List<double> ws;
             int n;
             r = null;
             t = null;
+            w = null;
             rs = new List<double>();
             ts = new List<double>();
+            ws = new List<double>();
             foreach (t_RtBin b in Bins.Values)
             {
                 switch ((b != null) && (b.N >= BinNeed) ? 1 : 0)
@@ -916,6 +946,7 @@ namespace Sf6.Wpf.Views
                     case 1:
                         rs.Add(b.R);
                         ts.Add(b.T);
+                        ws.Add((double)b.N);
                         break;
                     default:
                         break;
@@ -927,9 +958,10 @@ namespace Sf6.Wpf.Views
                 case 1:
                     return 0;
                 default:
-                    SortByR(rs, ts);
+                    SortByRW(rs, ts, ws);
                     r = rs.ToArray();
                     t = ts.ToArray();
+                    w = ws.ToArray();
                     return n;
             }
         }
@@ -945,6 +977,17 @@ namespace Sf6.Wpf.Views
             return n;
         }
 
+        private int TotalBinCount()
+        {
+            int n;
+            n = 0;
+            foreach (t_RtBin b in Bins.Values)
+            {
+                n += ((b != null) && (b.N > 0)) ? 1 : 0;
+            }
+            return n;
+        }
+
         private void ClrBins()
         {
             Bins.Clear();
@@ -952,12 +995,20 @@ namespace Sf6.Wpf.Views
             LastFitBins = -1;
             LastFitRmse = double.NaN;
             AutoFitDone = 0;
+            PaintMarkLbl();
         }
 
         private void PaintMarkLbl()
         {
-            LblMark.Text = "拟合温段 " + ReadyBinCount().ToString(CultureInfo.InvariantCulture)
-                + "（每 " + BinW.ToString("0.0", CultureInfo.InvariantCulture) + "℃ 一段平均）";
+            int ready;
+            int total;
+            ready = ReadyBinCount();
+            total = TotalBinCount();
+            LblMark.Text = "达标温段 " + ready.ToString(CultureInfo.InvariantCulture)
+                + " / 总段 " + total.ToString(CultureInfo.InvariantCulture)
+                + "（≥" + BinNeed.ToString(CultureInfo.InvariantCulture) + " 拍才参与，按拍数加权）"
+                + "　　标记 " + MarkR.Count.ToString(CultureInfo.InvariantCulture)
+                + "（≥4 则只拟合标记）";
         }
 
         private void PaintChartLbl()
@@ -965,7 +1016,8 @@ namespace Sf6.Wpf.Views
             int ready;
             string s;
             ready = ReadyBinCount();
-            s = "TEC温度℃ → PTC电阻　　温段 " + ready.ToString(CultureInfo.InvariantCulture);
+            s = "TEC温度℃ → PTC电阻　　达标温段 " + ready.ToString(CultureInfo.InvariantCulture)
+                + "/" + TotalBinCount().ToString(CultureInfo.InvariantCulture);
             switch (double.IsNaN(FitR25) ? 1 : 0)
             {
                 case 0:
@@ -973,7 +1025,7 @@ namespace Sf6.Wpf.Views
                     s += (double.IsNaN(LastFitRmse) ? "" : ("　　RMSE " + LastFitRmse.ToString("F1", CultureInfo.InvariantCulture)));
                     break;
                 default:
-                    s += (ready < 4) ? "　　多扫几个温度就会自动拟合" : "　　温度跨度需大于 1℃";
+                    s += (ready < 4) ? "　　稳定停留达标后才会自动拟合" : "　　温度跨度需大于 1℃";
                     break;
             }
             LblChart.Text = s;
@@ -1056,24 +1108,28 @@ namespace Sf6.Wpf.Views
             return n;
         }
 
-        private int TakeFit(out double[] r, out double[] t)
+        private int TakeFit(out double[] r, out double[] t, out double[] w, out string how)
         {
             int n;
+            int i;
+            r = null;
+            t = null;
+            w = null;
+            how = "";
             switch (MarkR.Count >= 4 ? 1 : 0)
             {
                 case 1:
                     n = CopyList(MarkR, MarkT, out r, out t);
+                    w = new double[n];
+                    for (i = 0; i < n; i++)
+                    {
+                        w[i] = 1.0;
+                    }
+                    how = "标记点";
                     break;
                 default:
-                    n = CollectReady(out r, out t);
-                    switch (n >= 4 ? 1 : 0)
-                    {
-                        case 1:
-                            break;
-                        default:
-                            n = CopyPair(Hub.State.Monitor.PtcRaw, Hub.State.Monitor.TecTemp, out r, out t);
-                            break;
-                    }
+                    n = CollectReady(out r, out t, out w);
+                    how = "稳定温段(加权)";
                     break;
             }
             return n;
@@ -1320,23 +1376,50 @@ namespace Sf6.Wpf.Views
 
         private static void SortByR(List<double> r, List<double> t)
         {
+            List<double> w;
+            w = null;
+            SortByRW(r, t, w);
+        }
+
+        private static void SortByRW(List<double> r, List<double> t, List<double> w)
+        {
             int i;
             int j;
             double x;
             double y;
+            double z;
+            int hasW;
+            hasW = ((w != null) && (w.Count == r.Count)) ? 1 : 0;
             for (i = 1; i < r.Count; i++)
             {
                 x = r[i];
                 y = t[i];
+                z = (hasW == 1) ? w[i] : 0.0;
                 j = i;
                 while ((j > 0) && (r[j - 1] > x))
                 {
                     r[j] = r[j - 1];
                     t[j] = t[j - 1];
+                    switch (hasW)
+                    {
+                        case 1:
+                            w[j] = w[j - 1];
+                            break;
+                        default:
+                            break;
+                    }
                     j--;
                 }
                 r[j] = x;
                 t[j] = y;
+                switch (hasW)
+                {
+                    case 1:
+                        w[j] = z;
+                        break;
+                    default:
+                        break;
+                }
             }
         }
 

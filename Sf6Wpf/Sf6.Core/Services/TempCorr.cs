@@ -247,6 +247,12 @@ namespace ModbusASCIIClient.Services
         /* PTC：R = R25*(1+α·ΔT+β·ΔT²)，ΔT=T-25。K1=R25，K2=α，K3=β。 */
         public static t_FitAns FitRt(double[] r, double[] t, int n)
         {
+            return FitRt(r, t, null, n);
+        }
+
+        /* w 为各点权重（如温段停留拍数）；null 则等权。 */
+        public static t_FitAns FitRt(double[] r, double[] t, double[] w, int n)
+        {
             t_FitAns a;
             int m;
             int i;
@@ -254,6 +260,8 @@ namespace ModbusASCIIClient.Services
             double x;
             double u;
             double u2;
+            double wi;
+            double sw;
             double s00;
             double s10;
             double s20;
@@ -290,12 +298,23 @@ namespace ModbusASCIIClient.Services
                 default:
                     break;
             }
+            sw = 0;
             xm = 0;
             for (i = 0; i < m; i++)
             {
-                xm += (t[i] - ModbusRegisterMap.PtcT0);
+                wi = FitW(w, i);
+                sw += wi;
+                xm += wi * (t[i] - ModbusRegisterMap.PtcT0);
             }
-            xm /= m;
+            switch (sw < 1.0e-18 ? 1 : 0)
+            {
+                case 1:
+                    a.Msg = "PTC 拟合权重无效";
+                    return a;
+                default:
+                    break;
+            }
+            xm /= sw;
             s00 = 0;
             s10 = 0;
             s20 = 0;
@@ -306,16 +325,17 @@ namespace ModbusASCIIClient.Services
             y2 = 0;
             for (i = 0; i < m; i++)
             {
+                wi = FitW(w, i);
                 u = (t[i] - ModbusRegisterMap.PtcT0) - xm;
                 u2 = u * u;
-                s00 += 1.0;
-                s10 += u;
-                s20 += u2;
-                s30 += u2 * u;
-                s40 += u2 * u2;
-                y0 += r[i];
-                y1 += r[i] * u;
-                y2 += r[i] * u2;
+                s00 += wi;
+                s10 += wi * u;
+                s20 += wi * u2;
+                s30 += wi * u2 * u;
+                s40 += wi * u2 * u2;
+                y0 += wi * r[i];
+                y1 += wi * r[i] * u;
+                y2 += wi * r[i] * u2;
             }
             g = new double[3];
             s = new double[8];
@@ -352,16 +372,17 @@ namespace ModbusASCIIClient.Services
             se = 0;
             for (i = 0; i < m; i++)
             {
+                wi = FitW(w, i);
                 x = t[i] - ModbusRegisterMap.PtcT0;
                 pred = aa + (bb * x) + (cc * x * x);
                 d = r[i] - pred;
-                se += d * d;
+                se += wi * d * d;
             }
             a.Ok = 1;
             a.K1 = aa;
             a.K2 = bb / aa;
             a.K3 = cc / aa;
-            a.Rmse = Math.Sqrt(se / m);
+            a.Rmse = Math.Sqrt(se / sw);
             PtcPackBeta(a.K3, out bhi, out blo);
             a.Msg = "R=" + aa.ToString("F1", CultureInfo.InvariantCulture)
                 + "·(1+αΔT+βΔT²)  R25=" + aa.ToString("F1", CultureInfo.InvariantCulture)
@@ -375,6 +396,22 @@ namespace ModbusASCIIClient.Services
                 + "  RMSE=" + a.Rmse.ToString("F1", CultureInfo.InvariantCulture)
                 + "  n=" + m.ToString(CultureInfo.InvariantCulture);
             return a;
+        }
+
+        private static double FitW(double[] w, int i)
+        {
+            double v;
+            v = 1.0;
+            switch ((w != null) && (i >= 0) && (i < w.Length) ? 1 : 0)
+            {
+                case 1:
+                    v = w[i];
+                    v = (v < 1.0e-12) ? 1.0e-12 : v;
+                    break;
+                default:
+                    break;
+            }
+            return v;
         }
 
         public static double PtcR(double r25, double alpha, double beta, double t)
