@@ -182,7 +182,7 @@
                                 </DockPanel>
                                 <DockPanel LastChildFill="False">
                                     <Label Content="标气ppm" Width="70"/>
-                                    <TextBox x:Name="TxtCalGas" Text="1000" Width="120"/>
+                                    <TextBox x:Name="TxtCalGas" Text="50" Width="120"/>
                                 </DockPanel>
                                 <WrapPanel>
                                     <Button Content="读取满量程" Style="{StaticResource OkBtn}" Click="BtnReadFull_Click"/>

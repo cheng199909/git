@@ -585,7 +585,7 @@ namespace Sf6.Wpf
         private void BtnCalFull_Click(object sender, RoutedEventArgs e)
         {
             if (!Hub.Proto.IsConnected) { return; }
-            double ppm = ParseDouble(TxtCalGas.Text, 1000);
+            double ppm = ParseDouble(TxtCalGas.Text, 50);
             if (MessageBox.Show("确认满量程校准 标气=" + ppm + " ?", "校准", MessageBoxButton.YesNo) != MessageBoxResult.Yes) { return; }
             bool ok = Hub.Proto.CalibrateFullScale(ppm);
             MessageBox.Show(ok ? "成功" : "失败");
