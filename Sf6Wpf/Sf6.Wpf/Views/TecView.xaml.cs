@@ -55,7 +55,7 @@ namespace Sf6.Wpf.Views
         private const double BinW = 0.3;
         /* 升温扫过的温段样本少，达到此拍数才参与拟合（约十余秒量级，视监控间隔而定）。 */
         private const int BinNeed = 40;
-        private const int ChartPts = 2000;
+        private const int ChartPts = ModbusRegisterMap.DefaultMaxPoints;
 
         #endregion
 
@@ -182,7 +182,9 @@ namespace Sf6.Wpf.Views
                         Live = new ChartLive(PlotRt, 1);
                         Live.Ch_Cap(ChartPts);
                         Live.Ch_Xy("TEC温度 ℃", "PTC电阻");
-                        Live.Ch_Skin("rt", 2, "#1976D2", 6);
+                        Live.Ch_Skin("rt", 2, "#1976D2", 4);
+                        Live.Ch_Skin("bin", 2, "#43A047", 10);
+                        Live.Ch_Skin("mark", 2, "#E53935", 11);
                         Live.Ch_Skin("now", 2, "#FB8C00", 12);
                         Live.Ch_Skin("fit", 1, "#8E24AA");
                     }
@@ -517,6 +519,7 @@ namespace Sf6.Wpf.Views
         {
             double[] xs;
             double[] ys;
+            double[] w;
             int n;
             double nowR;
             double nowT;
@@ -535,6 +538,25 @@ namespace Sf6.Wpf.Views
                     break;
                 default:
                     Live.Ch_Show("rt", false);
+                    break;
+            }
+            n = CollectReady(out ys, out xs, out w);
+            switch (n >= 1 ? 1 : 0)
+            {
+                case 1:
+                    Live.Ch_PutXy("bin", "达标温段", xs, ys, n);
+                    break;
+                default:
+                    Live.Ch_Show("bin", false);
+                    break;
+            }
+            switch (MarkR.Count >= 1 ? 1 : 0)
+            {
+                case 1:
+                    Live.Ch_PutXy("mark", "标记", MarkT.ToArray(), MarkR.ToArray(), MarkR.Count);
+                    break;
+                default:
+                    Live.Ch_Show("mark", false);
                     break;
             }
             switch (CurPair(out nowR, out nowT) ? 1 : 0)
@@ -558,8 +580,8 @@ namespace Sf6.Wpf.Views
                     Live.Ch_Show("fit", false);
                     break;
             }
-            PaintChartLbl();
             Live.Ch_Refresh();
+            PaintChartLbl();
         }
 
         private void IngestRt(t_MonitorBuf m)

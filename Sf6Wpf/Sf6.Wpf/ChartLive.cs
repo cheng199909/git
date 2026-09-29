@@ -446,6 +446,7 @@ namespace Sf6.Wpf
             PutSkin("dk", 2, "#8E24AA");
             PutSkin("mdl", 1, "#E53935");
             PutSkin("rt", 2, "#1E88E5");
+            PutSkin("bin", 2, "#43A047");
             PutSkin("mark", 2, "#E53935");
             PutSkin("fit", 1, "#8E24AA");
             PutSkin("low", 1, "#2E7D57");

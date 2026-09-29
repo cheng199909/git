@@ -126,7 +126,7 @@
             </StackPanel>
         </ScrollViewer>
         <DockPanel Grid.Column="1">
-            <TextBlock DockPanel.Dock="Top" Text="蓝点=每一拍　　橙点=当前　　紫线=PTC 拟合"
+            <TextBlock DockPanel.Dock="Top" Text="蓝点=采样　　绿点=达标温段　　红点=标记　　橙点=当前　　紫线=PTC拟合"
                        Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="4,0,4,4"/>
             <Grid>
                 <scott:WpfPlot x:Name="PlotRt"/>
