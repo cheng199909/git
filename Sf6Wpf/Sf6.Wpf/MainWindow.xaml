@@ -548,7 +548,7 @@
                                             <DockPanel><Label Content="ZERO_TC 0069" Width="96"/><TextBox x:Name="TxtRegR69" IsReadOnly="True"/></DockPanel>
                                             <TextBlock Text="0069 为温度补偿后的 ZERO×10000（只读，固件隐式刷新）。0047 读同样是 ZERO×10000；写 1 触发零点校准，写其他值（&gt;100）直接设零点。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,4"/>
-                                            <TextBlock Text="006A：0 反演，1 多项式。物理 α=006B，增益=0054。拟合 α=0072，增益=0073。α 为 ÷100000 的有符号数，默认 0.001，物理值约 0.0036。增益 10000=1。"
+                                            <TextBlock Text="006A：0 反演，1 多项式。物理 α=006B，增益=0054。拟合 α=0072，增益=0073，T0=0074（℃×100，默认 25→2500）。α 为 ÷100000 的有符号数，默认 0.001，物理值约 0.0036。增益 10000=1。拟合 a/b/c 为 006C–0071（×1e5 拆高低 16 位）。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,4"/>
                                             <DockPanel>
                                                 <Label Content="公式 006A" Width="96"/>
@@ -593,6 +593,7 @@
                                                 <TextBox x:Name="TxtConcModelRaw"/>
                                                 <TextBox x:Name="TxtConcTrimRaw"/>
                                                 <TextBox x:Name="TxtFitAlphaRaw"/>
+                                                <TextBox x:Name="TxtFitT0Raw"/>
                                                 <TextBox x:Name="TxtPolyAH"/><TextBox x:Name="TxtPolyAL"/>
                                                 <TextBox x:Name="TxtPolyBH"/><TextBox x:Name="TxtPolyBL"/>
                                                 <TextBox x:Name="TxtPolyCH"/><TextBox x:Name="TxtPolyCL"/>
@@ -627,6 +628,14 @@
                                                         Tag="fitgain" Click="BtnRegWriteOne_Click"/>
                                                 <TextBox x:Name="TxtFitGain" Text="10000"/>
                                             </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="T0 0074" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="fitt0" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtFitT0" Text="25"/>
+                                            </DockPanel>
+                                            <TextBlock Text="0074 = T25×100，与浓度算法「归一 T0」同一量。填 ℃（默认 25），写入时×100。"
+                                                       TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,6"/>
                                             <DockPanel><Label Content="出厂零点" Width="96"/><TextBox x:Name="TxtFacZero" IsReadOnly="True"/></DockPanel>
                                             <DockPanel><Label Content="出厂满度" Width="96"/><TextBox x:Name="TxtFacSpan" IsReadOnly="True"/></DockPanel>
                                             <DockPanel><Label Content="版本" Width="96"/><TextBox x:Name="TxtRegVer" IsReadOnly="True"/></DockPanel>
@@ -720,7 +729,7 @@
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,8"/>
                                             <TextBlock Text="1  通道比例"
                                                        FontWeight="Bold" Margin="0,0,0,4"/>
-                                            <TextBlock Text="g(T)=1+αΔT+βΔT²，A_ref=A(T)/g(T)，ΔT=T−T0。T0 默认 25℃，可改（如 35）做上位机联调；改 T0 后需重拟合通道并重抓 R0，密度也跟此 T0。写探头 00E4 仍按固件 25℃ 约定。"
+                                            <TextBlock Text="g(T)=1+αΔT+βΔT²，A_ref=A(T)/g(T)，ΔT=T−T0。T0 默认 25℃，可改；与探头 0074（T25×100）一致。改 T0 后需重拟合通道并重抓 R0，密度也跟此 T0。写探头 00E4 仍按固件标定约定。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
                                             <CheckBox x:Name="ChkChCorr" Content="启用通道温补" Margin="4,0,4,4"/>
                                             <CheckBox x:Name="ChkChToFa" Content="应用到 FA/C" Margin="4,0,4,4" IsChecked="True"/>
@@ -795,6 +804,12 @@
                                                     <Label Content="拟合 c" Width="96"/>
                                                     <TextBox x:Name="TxtFaFitC"/>
                                                 </DockPanel>
+                                                <WrapPanel Margin="0,4,0,4">
+                                                    <Button Content="填入a/b/c到寄存器" Style="{StaticResource NeutralBtn}"
+                                                            Click="BtnFaPolyFill_Click"/>
+                                                </WrapPanel>
+                                                <TextBlock Text="只填通信页「拟合a/b/c」框（006C–0071），不自动写探头；需写入时到寄存器页点写入。"
+                                                           TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
                                                 <DockPanel>
                                                     <Label Content="平均秒" Width="96"/>
                                                     <TextBox x:Name="TxtFaFitSec" Text="10"/>

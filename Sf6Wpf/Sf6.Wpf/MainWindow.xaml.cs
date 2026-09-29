@@ -2082,6 +2082,14 @@ namespace Sf6.Wpf
             ChkChToFa.IsChecked = cfg.ChToFa;
             CmbChMode.SelectedIndex = mode;
             TxtChT0.Text = ((cfg.ChT0 > 0) ? cfg.ChT0 : 25.0).ToString("F2", CultureInfo.InvariantCulture);
+            switch (TxtFitT0 != null ? 1 : 0)
+            {
+                case 1:
+                    TxtFitT0.Text = ((cfg.ChT0 > 0) ? cfg.ChT0 : 25.0).ToString("G7", CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
             ApplyChModeUi();
             lock (Hub.State.DataLock)
             {
@@ -2235,6 +2243,14 @@ namespace Sf6.Wpf
                         m.ChNeedRebuild = true;
                     }
                     UiDirty = true;
+                    break;
+                default:
+                    break;
+            }
+            switch (TxtFitT0 != null ? 1 : 0)
+            {
+                case 1:
+                    TxtFitT0.Text = t0.ToString("G7", CultureInfo.InvariantCulture);
                     break;
                 default:
                     break;
@@ -5591,7 +5607,8 @@ namespace Sf6.Wpf
                 new t_RegBox { Addr = ModbusRegisterMap.PolyCHAddr, Box = TxtPolyCH, Kind = 2 },
                 new t_RegBox { Addr = ModbusRegisterMap.PolyCLAddr, Box = TxtPolyCL, Kind = 2 },
                 new t_RegBox { Addr = ModbusRegisterMap.FitAlphaAddr, Box = TxtFitAlphaRaw, Kind = 1 },
-                new t_RegBox { Addr = ModbusRegisterMap.FitGainAddr, Box = TxtFitGain, Kind = 0 }
+                new t_RegBox { Addr = ModbusRegisterMap.FitGainAddr, Box = TxtFitGain, Kind = 0 },
+                new t_RegBox { Addr = ModbusRegisterMap.FitT0Addr, Box = TxtFitT0Raw, Kind = 0 }
             };
         }
 
@@ -5602,7 +5619,7 @@ namespace Sf6.Wpf
             t_RegW row;
             int i;
             int ok;
-            keys = new[] { "filt", "lockin", "adr", "pwm", "zero", "span", "fitgain", "cmodel", "ctrim", "fitalpha", "ktyr", "ktya", "ktybh", "ktybl" };
+            keys = new[] { "filt", "lockin", "adr", "pwm", "zero", "span", "fitgain", "fitt0", "cmodel", "ctrim", "fitalpha", "ktyr", "ktya", "ktybh", "ktybl" };
             xs = new List<t_RegW>();
             for (i = 0; i < keys.Length; i++)
             {
@@ -5822,7 +5839,80 @@ namespace Sf6.Wpf
                 default:
                     break;
             }
+            FillFitT0FromRaw();
             PushConcRegs();
+        }
+
+        private void FillFitT0FromRaw()
+        {
+            int raw;
+            double t0;
+            string t;
+            t_MonitorBuf m;
+            t = (TxtFitT0Raw != null) ? (TxtFitT0Raw.Text ?? "") : "";
+            t = t.Trim();
+            switch ((t.Length == 0) || (t == "失败") ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    switch (int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out raw) ? 1 : 0)
+                    {
+                        case 1:
+                            t0 = raw / ModbusRegisterMap.FitT0Scale;
+                            switch ((t0 >= 1.0) && (t0 <= 80.0) ? 1 : 0)
+                            {
+                                case 1:
+                                    TxtFitT0.Text = t0.ToString("G7", CultureInfo.InvariantCulture);
+                                    TxtChT0.Text = t0.ToString("F2", CultureInfo.InvariantCulture);
+                                    m = Hub.State.Monitor;
+                                    lock (Hub.State.DataLock)
+                                    {
+                                        switch (Math.Abs(m.ChT0 - t0) > 1.0e-9 ? 1 : 0)
+                                        {
+                                            case 1:
+                                                m.ChT0 = t0;
+                                                m.ChNeedRebuild = true;
+                                                break;
+                                            default:
+                                                break;
+                                        }
+                                    }
+                                    break;
+                                default:
+                                    break;
+                            }
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        private void BtnFaPolyFill_Click(object sender, RoutedEventArgs e)
+        {
+            double a;
+            double b;
+            double c;
+            a = ParseDouble(TxtFaFitA.Text, 0);
+            b = ParseDouble(TxtFaFitB.Text, 0);
+            c = ParseDouble(TxtFaFitC.Text, 0);
+            switch (((Math.Abs(a) < 1.0e-18) && (Math.Abs(b) < 1.0e-18) && (Math.Abs(c) < 1.0e-12)) ? 1 : 0)
+            {
+                case 1:
+                    Tip("请先拟合或填入 a/b/c");
+                    break;
+                default:
+                    TxtPolyA.Text = a.ToString("G7", CultureInfo.InvariantCulture);
+                    TxtPolyB.Text = b.ToString("G7", CultureInfo.InvariantCulture);
+                    TxtPolyC.Text = c.ToString("G7", CultureInfo.InvariantCulture);
+                    Tip("已填入寄存器页拟合 a/b/c（未写探头）");
+                    Log("拟合 a/b/c 已填入寄存器框 a=" + TxtPolyA.Text
+                        + " b=" + TxtPolyB.Text + " c=" + TxtPolyC.Text);
+                    Hub.Hub_RecOp("FA", "填入a/b/c到寄存器框", CurTab());
+                    break;
+            }
         }
 
         private void PushConcRegs()
@@ -6053,7 +6143,45 @@ namespace Sf6.Wpf
                     ok = FillOne(TxtFitGain, ModbusRegisterMap.FitGainAddr,
                         ToU16(ParseInt(TxtFitGain.Text, 10000)), "拟合增益", out row);
                     break;
+                case "fitt0":
+                    ok = FillFitT0(out row);
+                    break;
                 default:
+                    break;
+            }
+            return ok;
+        }
+
+        private int FillFitT0(out t_RegW row)
+        {
+            double t0;
+            int n;
+            int ok;
+            row = new t_RegW();
+            ok = 0;
+            t0 = ParseDouble((TxtFitT0 != null) ? TxtFitT0.Text : "", 25.0);
+            switch ((t0 < 1.0) || (t0 > 80.0) ? 1 : 0)
+            {
+                case 1:
+                    Tip("T0 请填 1～80 ℃");
+                    break;
+                default:
+                    n = (int)Math.Round(t0 * ModbusRegisterMap.FitT0Scale);
+                    n = (n < 0) ? 0 : n;
+                    n = (n > 65535) ? 65535 : n;
+                    row = new t_RegW
+                    {
+                        Addr = ModbusRegisterMap.FitT0Addr,
+                        Val = (ushort)n,
+                        Name = "T0"
+                    };
+                    ok = 1;
+                    TxtChT0.Text = t0.ToString("F2", CultureInfo.InvariantCulture);
+                    lock (Hub.State.DataLock)
+                    {
+                        Hub.State.Monitor.ChT0 = t0;
+                        Hub.State.Monitor.ChNeedRebuild = true;
+                    }
                     break;
             }
             return ok;

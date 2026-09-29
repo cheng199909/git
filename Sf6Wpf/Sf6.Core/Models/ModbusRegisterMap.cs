@@ -30,7 +30,10 @@ namespace ModbusASCIIClient.Models
         public const ushort PolyCLAddr = 0x0071;
         public const ushort FitAlphaAddr = 0x0072;
         public const ushort FitGainAddr = 0x0073;
+        /* T25 / 归一 T0：寄存器值 = ℃ × 100，默认 25℃→2500 */
+        public const ushort FitT0Addr = 0x0074;
         public const double ConcTrimScale = 100000.0;
+        public const double FitT0Scale = 100.0;
         public const ushort VerAddr = 0x0084;
         public const ushort Ver2Addr = 0x0085;
         public const ushort SnYmAddr = 0x0086;
