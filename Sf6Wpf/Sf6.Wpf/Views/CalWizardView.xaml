@@ -3,61 +3,25 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Grid Margin="8">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="380"/>
+            <ColumnDefinition Width="400"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
         <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,10,0">
             <StackPanel>
-                <TextBlock Text="标定三步：① PTC 电阻–温度 → ② T0 下 a/b/c → ③ N2 扫温通道温补。手动流程仍在「TEC温控 / 浓度算法」页；勾选自动后由本页半自动执行（换气需点确认）。"
+                <TextBlock Text="标定三步可分开勾选：① PTC ② T0 下 a/b/c ③ N2 扫温通道。手动仍在「TEC温控 / 浓度算法」；勾选自动后只跑勾选步骤（换气需确认）。每步参数独立。"
                            TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,8"/>
                 <CheckBox x:Name="ChkAuto" Content="启用自动（半自动：控温/采点/拟合自动，换气需确认）"
                           IsChecked="False" Margin="0,0,0,8" Checked="ChkAuto_Changed" Unchecked="ChkAuto_Changed"/>
-                <GroupBox Header="参数" Margin="0,0,0,8">
-                    <StackPanel>
-                        <DockPanel>
-                            <Label Content="T0 ℃" Width="100"/>
-                            <TextBox x:Name="TxtT0" Text="25"/>
-                        </DockPanel>
-                        <DockPanel>
-                            <Label Content="起点 ℃" Width="100"/>
-                            <TextBox x:Name="TxtTLo" Text="25"/>
-                        </DockPanel>
-                        <DockPanel>
-                            <Label Content="终点 ℃" Width="100"/>
-                            <TextBox x:Name="TxtTHi" Text="45"/>
-                        </DockPanel>
-                        <DockPanel>
-                            <Label Content="台阶数" Width="100"/>
-                            <TextBox x:Name="TxtSteps" Text="10"/>
-                        </DockPanel>
-                        <DockPanel>
-                            <Label Content="停留秒" Width="100"/>
-                            <TextBox x:Name="TxtHold" Text="90"/>
-                        </DockPanel>
-                        <DockPanel>
-                            <Label Content="判稳℃" Width="100"/>
-                            <TextBox x:Name="TxtEps" Text="0.2"/>
-                        </DockPanel>
-                        <DockPanel>
-                            <Label Content="标气列表" Width="100"/>
-                            <TextBox x:Name="TxtGases" Text="0.5,1,5,10,20,50"/>
-                        </DockPanel>
-                        <DockPanel>
-                            <Label Content="采点秒" Width="100"/>
-                            <TextBox x:Name="TxtAvg" Text="60"/>
-                        </DockPanel>
-                        <CheckBox x:Name="ChkWrite" Content="结束后写入探头（默认只填框）" Margin="0,6,0,0"/>
-                    </StackPanel>
-                </GroupBox>
+
                 <GroupBox Header="手动快捷" Margin="0,0,0,8">
                     <StackPanel>
-                        <TextBlock Text="不勾选自动时，按下列顺序在原页面操作："
+                        <TextBlock Text="不勾选自动时，在原页面按需操作："
                                    TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,4"/>
-                        <TextBlock Text="1 TEC温控：清空拟合→台阶 25→45→立即拟合→填入→写入"
+                        <TextBlock Text="1 TEC温控：清空→台阶→拟合→填入→写入"
                                    TextWrapping="Wrap" Margin="4,0,4,2"/>
-                        <TextBlock Text="2 浓度算法：T0 抓零→各档标气采点→拟合 a/b/c→填入寄存器→写入"
+                        <TextBlock Text="2 浓度算法：T0 抓零→标气采点→拟合 a/b/c→填入"
                                    TextWrapping="Wrap" Margin="4,0,4,2"/>
-                        <TextBlock Text="3 浓度算法·通道：N2 下扫温→自动拟合→填入 00E4→写入"
+                        <TextBlock Text="3 浓度算法·通道：N2 扫温→拟合→填入 00E4"
                                    TextWrapping="Wrap" Margin="4,0,4,6"/>
                         <WrapPanel>
                             <Button Content="打开 TEC温控" Style="{StaticResource NeutralBtn}" Click="BtnOpenTec_Click"/>
@@ -65,8 +29,106 @@
                         </WrapPanel>
                     </StackPanel>
                 </GroupBox>
+
                 <GroupBox Header="自动控制" x:Name="BoxAuto" IsEnabled="False">
                     <StackPanel>
+                        <TextBlock Text="勾选要跑的步骤（可只跑一步）：" Margin="4,0,4,4"
+                                   Foreground="{StaticResource Muted}"/>
+                        <CheckBox x:Name="ChkRunA" Content="A · PTC 电阻–温度" IsChecked="True" Margin="4,0,4,2"
+                                  Checked="ChkStep_Changed" Unchecked="ChkStep_Changed"/>
+                        <CheckBox x:Name="ChkRunB" Content="B · T0 下 a/b/c" IsChecked="True" Margin="4,0,4,2"
+                                  Checked="ChkStep_Changed" Unchecked="ChkStep_Changed"/>
+                        <CheckBox x:Name="ChkRunC" Content="C · N2 扫温通道温补" IsChecked="True" Margin="4,0,4,6"
+                                  Checked="ChkStep_Changed" Unchecked="ChkStep_Changed"/>
+
+                        <GroupBox x:Name="BoxA" Header="A 参数（PTC）" Margin="0,0,0,6">
+                            <StackPanel>
+                                <DockPanel>
+                                    <Label Content="起点 ℃" Width="100"/>
+                                    <TextBox x:Name="TxtALo" Text="25"/>
+                                </DockPanel>
+                                <DockPanel>
+                                    <Label Content="终点 ℃" Width="100"/>
+                                    <TextBox x:Name="TxtAHi" Text="45"/>
+                                </DockPanel>
+                                <DockPanel>
+                                    <Label Content="台阶数" Width="100"/>
+                                    <TextBox x:Name="TxtASteps" Text="10"/>
+                                </DockPanel>
+                                <DockPanel>
+                                    <Label Content="停留秒" Width="100"/>
+                                    <TextBox x:Name="TxtAHold" Text="90"/>
+                                </DockPanel>
+                                <DockPanel>
+                                    <Label Content="判稳 ℃" Width="100"/>
+                                    <TextBox x:Name="TxtAEps" Text="0.2"/>
+                                </DockPanel>
+                                <DockPanel>
+                                    <Label Content="温段最少点" Width="100"/>
+                                    <TextBox x:Name="TxtABin" Text="40"/>
+                                </DockPanel>
+                            </StackPanel>
+                        </GroupBox>
+
+                        <GroupBox x:Name="BoxB" Header="B 参数（a/b/c）" Margin="0,0,0,6">
+                            <StackPanel>
+                                <DockPanel>
+                                    <Label Content="T0 ℃" Width="100"/>
+                                    <TextBox x:Name="TxtBT0" Text="25"/>
+                                </DockPanel>
+                                <DockPanel>
+                                    <Label Content="判稳 ℃" Width="100"/>
+                                    <TextBox x:Name="TxtBEps" Text="0.2"/>
+                                </DockPanel>
+                                <DockPanel>
+                                    <Label Content="T0 停留秒" Width="100"/>
+                                    <TextBox x:Name="TxtBHoldT0" Text="60"/>
+                                </DockPanel>
+                                <DockPanel>
+                                    <Label Content="换气后停留" Width="100"/>
+                                    <TextBox x:Name="TxtBHoldGas" Text="45"/>
+                                </DockPanel>
+                                <DockPanel>
+                                    <Label Content="采点秒" Width="100"/>
+                                    <TextBox x:Name="TxtBAvg" Text="60"/>
+                                </DockPanel>
+                                <DockPanel>
+                                    <Label Content="标气列表" Width="100"/>
+                                    <TextBox x:Name="TxtBGases" Text="0.5,1,5,10,20,50"/>
+                                </DockPanel>
+                            </StackPanel>
+                        </GroupBox>
+
+                        <GroupBox x:Name="BoxC" Header="C 参数（通道扫温）" Margin="0,0,0,6">
+                            <StackPanel>
+                                <DockPanel>
+                                    <Label Content="归一 T0 ℃" Width="100"/>
+                                    <TextBox x:Name="TxtCT0" Text="25"/>
+                                </DockPanel>
+                                <DockPanel>
+                                    <Label Content="起点 ℃" Width="100"/>
+                                    <TextBox x:Name="TxtCLo" Text="25"/>
+                                </DockPanel>
+                                <DockPanel>
+                                    <Label Content="终点 ℃" Width="100"/>
+                                    <TextBox x:Name="TxtCHi" Text="45"/>
+                                </DockPanel>
+                                <DockPanel>
+                                    <Label Content="台阶数" Width="100"/>
+                                    <TextBox x:Name="TxtCSteps" Text="10"/>
+                                </DockPanel>
+                                <DockPanel>
+                                    <Label Content="停留秒" Width="100"/>
+                                    <TextBox x:Name="TxtCHold" Text="90"/>
+                                </DockPanel>
+                                <DockPanel>
+                                    <Label Content="判稳 ℃" Width="100"/>
+                                    <TextBox x:Name="TxtCEps" Text="0.2"/>
+                                </DockPanel>
+                            </StackPanel>
+                        </GroupBox>
+
+                        <CheckBox x:Name="ChkWrite" Content="结束后写入探头（默认只填框）" Margin="4,0,4,8"/>
                         <TextBlock x:Name="LblPhase" Text="未开始" FontWeight="Bold" Margin="4,0,4,6"
                                    TextWrapping="Wrap"/>
                         <TextBlock x:Name="LblPrompt" Text="" Foreground="#E67E22" TextWrapping="Wrap" Margin="4,0,4,6"/>
