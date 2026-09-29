@@ -799,6 +799,12 @@
                                                     <Label Content="平均秒" Width="96"/>
                                                     <TextBox x:Name="TxtFaFitSec" Text="10"/>
                                                 </DockPanel>
+                                                <DockPanel>
+                                                    <Label Content="标气ppm" Width="96"/>
+                                                    <TextBox x:Name="TxtFaCalGas" Text="50"/>
+                                                </DockPanel>
+                                                <TextBlock Text="采点前填当前档标气；换档改此值再采。满度也用此标气。"
+                                                           TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
                                                 <WrapPanel Margin="0,4,0,4">
                                                     <Button x:Name="BtnFaFitAdd" Content="采点" Style="{StaticResource NeutralBtn}" Click="BtnFaFitAdd_Click"/>
                                                     <Button Content="拟合a/b/c" Style="{StaticResource OkBtn}" Click="BtnFaFitGo_Click"/>
@@ -830,17 +836,13 @@
                                                 </DockPanel>
                                             </StackPanel>
                                             <TextBlock Text="4  增益" FontWeight="Bold" Margin="0,8,0,4"/>
-                                            <TextBlock Text="10000 = 增益 1。物理写 0054，拟合写 0073。"
+                                            <TextBlock Text="10000 = 增益 1。物理写 0054，拟合写 0073。标气 ppm 在上方模型区填写（与采点共用）。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
-                                            <DockPanel>
-                                                <Label Content="标气ppm" Width="96"/>
-                                                <TextBox x:Name="TxtFaCalGas" Text="50"/>
-                                            </DockPanel>
                                             <DockPanel>
                                                 <Label x:Name="LblFaGain" Content="拟合尺子" Width="96"/>
                                                 <TextBox x:Name="TxtFaGain"/>
                                             </DockPanel>
-                                            <TextBlock Text="满度取扫描窗内 FA 中值（窗长≈平均秒，与采点一致）。"
+                                            <TextBlock Text="满度取扫描窗内 FA 中值（窗长≈平均秒，与采点一致），用模型区的标气 ppm。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,4,0,0"/>
                                             <WrapPanel Margin="0,4,0,0">
                                                 <Button Content="满度" Style="{StaticResource NeutralBtn}" Click="BtnFaGain_Click"/>
