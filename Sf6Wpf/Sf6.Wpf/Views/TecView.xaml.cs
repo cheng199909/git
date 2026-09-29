@@ -918,6 +918,19 @@ namespace Sf6.Wpf.Views
             DrawChart(Hub.State.Monitor);
         }
 
+        public void Tec_ApplyPtcFit(double r25, double alpha, double beta)
+        {
+            FitA = r25;
+            FitB = alpha;
+            FitC = beta;
+            FitR25 = r25;
+            FillPtcBoxes();
+            LblFit.Text = "向导填入 R25=" + r25.ToString("F1", CultureInfo.InvariantCulture)
+                + " α=" + alpha.ToString("G5", CultureInfo.InvariantCulture)
+                + " β=" + beta.ToString("G5", CultureInfo.InvariantCulture);
+            DrawChart(Hub.State.Monitor);
+        }
+
         private void FillPtcBoxes()
         {
             int r25;

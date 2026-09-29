@@ -1121,6 +1121,7 @@
                 </Grid>
             </TabItem>
             <TabItem Header="TEC温控" x:Name="TabTec"/>
+            <TabItem Header="标定向导" x:Name="TabCal"/>
             <TabItem Header="多传感器" x:Name="TabMulti"/>
             <TabItem Header="718设备通信" x:Name="TabHost"/>
             <TabItem Header="718图表" x:Name="TabHostChart"/>

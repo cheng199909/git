@@ -100,6 +100,7 @@ namespace Sf6.Wpf
         private PipeView Pipe;
         private MultiView Multi;
         private TecView TecPage;
+        private CalWizardView CalPage;
         private int WorkMode;
         private string SingleHeldPort = "";
         private bool WantSingle;
@@ -224,6 +225,22 @@ namespace Sf6.Wpf
             catch (Exception ex)
             {
                 Log("TEC页初始化: " + ex.Message);
+            }
+            try
+            {
+                CalPage = new CalWizardView(
+                    Hub,
+                    Log,
+                    () => { Tabs.SelectedItem = TabTec; },
+                    () => { OpenSet(4); },
+                    CalFillPtc,
+                    CalFillPoly,
+                    CalFillCh);
+                TabCal.Content = CalPage;
+            }
+            catch (Exception ex)
+            {
+                Log("标定向导初始化: " + ex.Message);
             }
             LoadAiCfg();
             SyncMonOpt();
@@ -6496,6 +6513,54 @@ namespace Sf6.Wpf
         }
 
         #region 趋势设置
+
+        private void CalFillPtc(double r25, double alpha, double beta)
+        {
+            switch (TecPage != null ? 1 : 0)
+            {
+                case 1:
+                    TecPage.Tec_ApplyPtcFit(r25, alpha, beta);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void CalFillPoly(double a, double b, double c)
+        {
+            TxtFaFitA.Text = a.ToString("G7", CultureInfo.InvariantCulture);
+            TxtFaFitB.Text = b.ToString("G7", CultureInfo.InvariantCulture);
+            TxtFaFitC.Text = c.ToString("G7", CultureInfo.InvariantCulture);
+            TxtPolyA.Text = a.ToString("G7", CultureInfo.InvariantCulture);
+            TxtPolyB.Text = b.ToString("G7", CultureInfo.InvariantCulture);
+            TxtPolyC.Text = c.ToString("G7", CultureInfo.InvariantCulture);
+            CmbFaCmode.SelectedIndex = MonitorService.FaModeFit;
+            ShowFaFitPts();
+        }
+
+        private void CalFillCh(double t0, double y0, double yk1, double yk2, double x0, double xk1, double xk2)
+        {
+            TxtChT0.Text = t0.ToString("F2", CultureInfo.InvariantCulture);
+            switch (TxtFitT0 != null ? 1 : 0)
+            {
+                case 1:
+                    TxtFitT0.Text = t0.ToString("G7", CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
+            CmbChMode.SelectedIndex = TempCorr.ModeRat;
+            ChkChCorr.IsChecked = true;
+            ChkChToFa.IsChecked = true;
+            ApplyChModeUi();
+            TxtOptRefAmp.Text = y0.ToString("G9", CultureInfo.InvariantCulture);
+            TxtOptRefA.Text = yk1.ToString("G9", CultureInfo.InvariantCulture);
+            TxtOptRefB.Text = yk2.ToString("G9", CultureInfo.InvariantCulture);
+            TxtOptActAmp.Text = x0.ToString("G9", CultureInfo.InvariantCulture);
+            TxtOptActA.Text = xk1.ToString("G9", CultureInfo.InvariantCulture);
+            TxtOptActB.Text = xk2.ToString("G9", CultureInfo.InvariantCulture);
+            LblChFit.Text = ChFitLine(Hub.State.Monitor) + "\n向导已填入通道系数";
+        }
 
         private void BtnSetCorr_Click(object sender, RoutedEventArgs e) { OpenSet(0); }
         private void BtnSetChart_Click(object sender, RoutedEventArgs e) { OpenSet(1); }
