@@ -57,6 +57,7 @@ namespace Sf6.Wpf
         public string AlmAskKey = "";
         public t_AiQual LastQual;
         public string LastTwin = "";
+        public string AnsRaw = "";
     }
 
     public sealed class t_RegBox
@@ -7605,9 +7606,9 @@ namespace Sf6.Wpf
             t_DiagIn d;
             RefreshAiBoard();
             d = MakeDiag();
-            TxtAiA.Text = AiBoost.Qual_Line(Ai.LastQual) + "\r\n\r\n"
+            SetAiAns(AiBoost.Qual_Line(Ai.LastQual) + "\r\n\r\n"
                 + (Ai.LastTwin ?? "") + "\r\n\r\n"
-                + AiDiag.Diag_Pack(d);
+                + AiDiag.Diag_Pack(d));
             FillNext(d);
             Ai.Acts.Clear();
             LblAi.Text = "本机结论（未问云端）";
@@ -7680,7 +7681,7 @@ namespace Sf6.Wpf
             m = Hub.State.Monitor;
             it = new t_ProbeMemItem();
             it.Sn = ProbeSn();
-            it.Note = ClipText((TxtAiA.Text ?? "").Replace("\r", " ").Replace("\n", " "), 120);
+            it.Note = ClipText(GetAiAnsPlain().Replace("\r", " ").Replace("\n", " "), 120);
             it.Qual = (Ai.LastQual != null) ? Ai.LastQual.Title : "";
             it.Twin = ClipText(Ai.LastTwin ?? "", 160);
             it.FaA = m.FaFitA;
@@ -7723,7 +7724,7 @@ namespace Sf6.Wpf
             SaveFileDialog dlg = new SaveFileDialog { Filter = "TXT|*.txt", FileName = "ai.txt" };
             if (dlg.ShowDialog() == true)
             {
-                File.WriteAllText(dlg.FileName, TxtAiA.Text ?? "", Encoding.UTF8);
+                File.WriteAllText(dlg.FileName, GetAiAnsPlain(), Encoding.UTF8);
             }
         }
 
@@ -7732,7 +7733,7 @@ namespace Sf6.Wpf
             Ai.Hist.Clear();
             Ai.Acts.Clear();
             PnlAiNext.Children.Clear();
-            TxtAiA.Text = "对话已清空。";
+            SetAiAns("对话已清空。");
         }
 
         private void BtnAiDo_Click(object sender, RoutedEventArgs e)
@@ -7756,7 +7757,7 @@ namespace Sf6.Wpf
                 Log("[AI执行] " + one);
             }
             Hub.Hub_RecOp("AI执行", ClipText(sb.ToString(), 160), CurTab());
-            TxtAiA.Text = "已执行：\r\n" + sb;
+            SetAiAns("已执行：\r\n" + sb);
             Ai.Acts.Clear();
         }
 
@@ -7777,7 +7778,7 @@ namespace Sf6.Wpf
                     catch (Exception ex)
                     {
                         Tip("问AI失败: " + ex.Message);
-                        TxtAiA.Text = ex.Message;
+                        SetAiAns(ex.Message);
                     }
                     Ai.Busy = false;
                     break;
@@ -7799,7 +7800,7 @@ namespace Sf6.Wpf
             string ans;
 
             d = MakeDiag();
-            TxtAiA.Text = "";
+            SetAiAns("");
             PutAi(AiDiag.Diag_Verdict(d) + "\r\n\r\n");
             FillNext(d);
             extra = new List<t_AiTurn>();
@@ -7868,10 +7869,10 @@ namespace Sf6.Wpf
                         Dispatcher.Invoke(new Action(() => PutAi(s)));
                     }));
                     ans = (rsp.Ok == 1) ? rsp.Text : ((ans.Length > 0) ? ans : rsp.Err);
-                    switch (string.IsNullOrWhiteSpace(TxtAiA.Text) || TxtAiA.Text.StartsWith("提问中") ? 1 : 0)
+                    switch (string.IsNullOrWhiteSpace(Ai.AnsRaw) || Ai.AnsRaw.StartsWith("提问中") ? 1 : 0)
                     {
                         case 1:
-                            TxtAiA.Text = ans ?? "";
+                            SetAiAns(ans ?? "");
                             break;
                         default:
                             switch ((rsp.Ok == 0) && !string.IsNullOrEmpty(rsp.Err) ? 1 : 0)
@@ -7886,7 +7887,7 @@ namespace Sf6.Wpf
                     }
                     break;
                 default:
-                    ans = TxtAiA.Text ?? "";
+                    ans = Ai.AnsRaw ?? "";
                     break;
             }
             Ai.Hist.Add(new t_AiTurn { Role = "user", Text = q });
@@ -7896,6 +7897,13 @@ namespace Sf6.Wpf
             RefreshAiBoard();
             FillNext(MakeDiag());
             LblAi.Text = (Ai.Acts.Count > 0) ? ("建议 " + Ai.Acts.Count + " 条，点「执行建议」") : "完成";
+            PaintAiAns();
+        }
+
+        private void SetAiAns(string raw)
+        {
+            Ai.AnsRaw = raw ?? "";
+            PaintAiAns();
         }
 
         private void PutAi(string s)
@@ -7903,20 +7911,38 @@ namespace Sf6.Wpf
             switch ((s != null) && (s.Length > 0) ? 1 : 0)
             {
                 case 1:
-                    switch (TxtAiA.Text.StartsWith("提问中") ? 1 : 0)
+                    switch ((Ai.AnsRaw ?? "").StartsWith("提问中") ? 1 : 0)
                     {
                         case 1:
-                            TxtAiA.Text = "";
+                            Ai.AnsRaw = "";
                             break;
                         default:
                             break;
                     }
-                    TxtAiA.AppendText(s);
-                    TxtAiA.ScrollToEnd();
+                    Ai.AnsRaw = (Ai.AnsRaw ?? "") + s;
+                    PaintAiAns();
                     break;
                 default:
                     break;
             }
+        }
+
+        private void PaintAiAns()
+        {
+            switch (RtfAiA != null ? 1 : 0)
+            {
+                case 1:
+                    AiMdUi.Fill(RtfAiA.Document, Ai.AnsRaw ?? "");
+                    RtfAiA.ScrollToEnd();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private string GetAiAnsPlain()
+        {
+            return AiMd.Md_ToPlain(Ai.AnsRaw ?? "");
         }
 
         private string RunAiTool(t_AiCall c, List<t_AiAct> pend)
@@ -8165,22 +8191,53 @@ namespace Sf6.Wpf
             t_DiagIn d;
             t_AiQual q;
             string twin;
+            SolidColorBrush bar;
+            SolidColorBrush bg;
+            SolidColorBrush bd;
+            SolidColorBrush fg;
             d = MakeDiag();
             twin = AiBoost.Twin_Pack(Hub.State.Monitor);
             q = AiBoost.Qual_Eval(d, Hub.State.Monitor, CalSnap(), TecSnap());
             Ai.LastQual = q;
             Ai.LastTwin = twin;
+            switch (q.Level)
+            {
+                case 2:
+                    bar = new SolidColorBrush(Color.FromRgb(0xC6, 0x28, 0x28));
+                    bg = new SolidColorBrush(Color.FromRgb(0xFF, 0xEB, 0xEE));
+                    bd = new SolidColorBrush(Color.FromRgb(0xEF, 0x9A, 0x9A));
+                    fg = new SolidColorBrush(Color.FromRgb(0xB7, 0x1C, 0x1C));
+                    break;
+                case 1:
+                    bar = new SolidColorBrush(Color.FromRgb(0xEF, 0x6C, 0x00));
+                    bg = new SolidColorBrush(Color.FromRgb(0xFF, 0xF8, 0xF0));
+                    bd = new SolidColorBrush(Color.FromRgb(0xF0, 0xC9, 0xA0));
+                    fg = new SolidColorBrush(Color.FromRgb(0xBF, 0x36, 0x0C));
+                    break;
+                default:
+                    bar = new SolidColorBrush(Color.FromRgb(0x2E, 0x7D, 0x32));
+                    bg = new SolidColorBrush(Color.FromRgb(0xE8, 0xF5, 0xE9));
+                    bd = new SolidColorBrush(Color.FromRgb(0xA5, 0xD6, 0xA7));
+                    fg = new SolidColorBrush(Color.FromRgb(0x1B, 0x5E, 0x20));
+                    break;
+            }
             switch (LblAiLight != null ? 1 : 0)
             {
                 case 1:
                     LblAiLight.Text = "合格灯 · " + q.Title;
-                    LblAiLight.Foreground = (q.Level == 2)
-                        ? new SolidColorBrush(Color.FromRgb(0xC6, 0x28, 0x28))
-                        : ((q.Level == 1)
-                            ? new SolidColorBrush(Color.FromRgb(0xEF, 0x6C, 0x00))
-                            : new SolidColorBrush(Color.FromRgb(0x2E, 0x7D, 0x32)));
-                    LblAiTwin.Text = ClipText(q.Detail.Replace("\r\n", " | "), 220)
-                        + (string.IsNullOrEmpty(q.Redo) ? "" : (" → " + q.Redo));
+                    LblAiLight.Foreground = fg;
+                    LblAiTwin.Text = ClipText(q.Detail.Replace("\r\n", " · "), 180)
+                        + (string.IsNullOrEmpty(q.Redo) ? "" : ("  →  " + q.Redo));
+                    break;
+                default:
+                    break;
+            }
+            switch (BoxAiLight != null ? 1 : 0)
+            {
+                case 1:
+                    BoxAiLight.Background = bg;
+                    BoxAiLight.BorderBrush = bd;
+                    BarAiLight.Background = bar;
                     break;
                 default:
                     break;

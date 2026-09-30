@@ -1127,69 +1127,112 @@
             <TabItem Header="718图表" x:Name="TabHostChart"/>
             <TabItem Header="718数据链路" x:Name="TabPipe"/>
             <TabItem Header="AI诊断" x:Name="TabAi">
-                <Grid Margin="10">
+                <Grid Margin="12">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="90"/>
-                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="72"/>
                         <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
-                    <DockPanel Grid.Row="0">
-                        <Button Content="问AI" Style="{StaticResource PrimaryBtn}" Click="BtnAi_Click"/>
-                        <Button Content="一键自检" Style="{StaticResource OkBtn}" Click="BtnSelf_Click"/>
-                        <Button Content="本机结论" Style="{StaticResource NeutralBtn}" Click="BtnLocal_Click"/>
-                        <Button Content="刷新态势" Style="{StaticResource NeutralBtn}" Click="BtnAiBoard_Click"/>
-                        <Button Content="执行建议" Style="{StaticResource DangerBtn}" Click="BtnAiDo_Click"/>
-                        <Button Content="现场报告" Style="{StaticResource NeutralBtn}" Click="BtnAiRep_Click"/>
-                        <Button Content="记入探头" Style="{StaticResource NeutralBtn}" Click="BtnAiMem_Click"/>
-                        <Label Content="Key"/>
-                        <PasswordBox x:Name="TxtAiKey" Width="220" ToolTip="密钥会加密保存；点击保存后可继续用于 AI 分析。"/>
-                        <Button Content="保存Key" Style="{StaticResource NeutralBtn}" Click="BtnSaveKey_Click"/>
-                        <CheckBox x:Name="ChkAiAll" Content="跨页" VerticalAlignment="Center" Margin="8,0"/>
-                        <CheckBox x:Name="ChkAiReason" Content="推理模型" IsChecked="True" VerticalAlignment="Center" Margin="8,0"/>
-                        <CheckBox x:Name="ChkAiAlm" Content="告警智问" VerticalAlignment="Center" Margin="8,0"/>
-                        <TextBlock x:Name="LblAi" VerticalAlignment="Center" Margin="10,0" Foreground="{StaticResource Muted}"/>
-                    </DockPanel>
-                    <Border Grid.Row="1" Background="#F0F4F8" Padding="8" Margin="0,6,0,6" CornerRadius="4">
-                        <StackPanel>
-                            <TextBlock x:Name="LblAiLight" Text="合格灯：点「刷新态势」或「本机结论」" FontWeight="Bold" TextWrapping="Wrap"/>
-                            <TextBlock x:Name="LblAiTwin" Text="" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+
+                    <!-- 主操作 -->
+                    <DockPanel Grid.Row="0" LastChildFill="False">
+                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                            <Button Content="问 AI" Style="{StaticResource PrimaryBtn}" Click="BtnAi_Click" FontWeight="SemiBold"/>
+                            <Button Content="本机结论" Style="{StaticResource OkBtn}" Click="BtnLocal_Click"/>
+                            <Button Content="执行建议" Style="{StaticResource DangerBtn}" Click="BtnAiDo_Click"/>
+                            <Button Content="刷新" Style="{StaticResource NeutralBtn}" Click="BtnAiBoard_Click"/>
                         </StackPanel>
-                    </Border>
-                    <WrapPanel Grid.Row="2" Margin="0,0,0,4">
-                        <TextBlock Text="任务" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="4,0"/>
-                        <Button Content="现场自检" Style="{StaticResource OkBtn}" Click="BtnAiTask_Click" Tag="0"/>
-                        <Button Content="温漂判别" Style="{StaticResource NeutralBtn}" Click="BtnAiTask_Click" Tag="1"/>
-                        <Button Content="双滤波" Style="{StaticResource NeutralBtn}" Click="BtnAiTask_Click" Tag="2"/>
-                        <Button Content="该重做哪步" Style="{StaticResource NeutralBtn}" Click="BtnAiTask_Click" Tag="3"/>
-                        <Button Content="只规划B" Style="{StaticResource NeutralBtn}" Click="BtnAiTask_Click" Tag="4"/>
-                        <Button Content="只规划C" Style="{StaticResource NeutralBtn}" Click="BtnAiTask_Click" Tag="5"/>
-                        <Button Content="向导下一步" Style="{StaticResource NeutralBtn}" Click="BtnAiTask_Click" Tag="6"/>
-                        <Button Content="告警复盘" Style="{StaticResource NeutralBtn}" Click="BtnAiTask_Click" Tag="7"/>
-                    </WrapPanel>
-                    <WrapPanel Grid.Row="3">
-                        <Button Content="这像尖峰吗" Style="{StaticResource NeutralBtn}" Click="BtnQ_Click" Tag="这像尖峰/毛刺吗？"/>
-                        <Button Content="是否漂移" Style="{StaticResource NeutralBtn}" Click="BtnQ_Click" Tag="浓度是否在缓慢漂移？"/>
-                        <Button Content="滤波滞后" Style="{StaticResource NeutralBtn}" Click="BtnQ_Click" Tag="滤波是否压峰或滞后？"/>
-                        <Button Content="链路卡哪" Style="{StaticResource NeutralBtn}" Click="BtnQ_Click" Tag="718数据链路卡在哪一级？"/>
-                        <Button Content="FLAGS是否异常" Style="{StaticResource NeutralBtn}" Click="BtnQ_Click" Tag="FLAGS是否超量程、未预热、EEPROM损坏或看门狗复位？"/>
-                        <Button Content="记下此刻" Style="{StaticResource NeutralBtn}" Click="BtnMark_Click"/>
-                        <Button Content="对比快照" Style="{StaticResource NeutralBtn}" Click="BtnCmp_Click"/>
-                        <Button Content="导出诊断" Style="{StaticResource NeutralBtn}" Click="BtnExpAi_Click"/>
-                        <Button Content="清空对话" Style="{StaticResource DangerBtn}" Click="BtnClrAi_Click"/>
-                    </WrapPanel>
-                    <TextBox x:Name="TxtAiQ" Grid.Row="4" AcceptsReturn="True" TextWrapping="Wrap"
-                             Text="请根据当前页数据做简要分析。"/>
-                    <DockPanel Grid.Row="5">
-                        <TextBlock Text="接着问" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="4,0"/>
-                        <WrapPanel x:Name="PnlAiNext"/>
+                        <TextBlock x:Name="LblAi" DockPanel.Dock="Right" VerticalAlignment="Center"
+                                   Margin="12,0,4,0" Foreground="{StaticResource Muted}"/>
                     </DockPanel>
-                    <TextBox x:Name="TxtAiA" Grid.Row="6" AcceptsReturn="True" IsReadOnly="True"
-                             VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"
-                             Text="本页为 AI 诊断。点「刷新态势」看合格灯与残差；「本机结论」无需 Key；任务芯片可规划标定；动手须点「执行建议」。"/>
+
+                    <!-- 合格灯卡片 -->
+                    <Border x:Name="BoxAiLight" Grid.Row="1" Margin="0,10,0,8" CornerRadius="8"
+                            Background="#FFF8F0" BorderBrush="#F0C9A0" BorderThickness="1" Padding="0">
+                        <DockPanel>
+                            <Border x:Name="BarAiLight" DockPanel.Dock="Left" Width="6" Background="#EF6C00"
+                                    CornerRadius="8,0,0,8"/>
+                            <StackPanel Margin="12,10,12,10">
+                                <TextBlock x:Name="LblAiLight" Text="合格灯 · 点「刷新」或「本机结论」"
+                                           FontSize="15" FontWeight="SemiBold" Foreground="#BF360C"/>
+                                <TextBlock x:Name="LblAiTwin" Text="连接设备并开始监控后，这里会给出绿/黄/红结论与建议。"
+                                           Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                           FontSize="12.5" LineHeight="18" MaxHeight="54" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <!-- 设置与任务折叠 -->
+                    <Expander Grid.Row="2" Header="任务 · 快捷问 · 设置" IsExpanded="False" Margin="0,0,0,8"
+                              Foreground="{StaticResource Muted}">
+                        <StackPanel Margin="4,6,4,2">
+                            <WrapPanel>
+                                <Button Content="现场自检" Style="{StaticResource OkBtn}" Click="BtnAiTask_Click" Tag="0"/>
+                                <Button Content="温漂判别" Style="{StaticResource NeutralBtn}" Click="BtnAiTask_Click" Tag="1"/>
+                                <Button Content="双滤波" Style="{StaticResource NeutralBtn}" Click="BtnAiTask_Click" Tag="2"/>
+                                <Button Content="该重做哪步" Style="{StaticResource NeutralBtn}" Click="BtnAiTask_Click" Tag="3"/>
+                                <Button Content="只规划 B" Style="{StaticResource NeutralBtn}" Click="BtnAiTask_Click" Tag="4"/>
+                                <Button Content="只规划 C" Style="{StaticResource NeutralBtn}" Click="BtnAiTask_Click" Tag="5"/>
+                                <Button Content="向导下一步" Style="{StaticResource NeutralBtn}" Click="BtnAiTask_Click" Tag="6"/>
+                                <Button Content="告警复盘" Style="{StaticResource NeutralBtn}" Click="BtnAiTask_Click" Tag="7"/>
+                                <Button Content="一键自检(含读寄存器)" Style="{StaticResource NeutralBtn}" Click="BtnSelf_Click"/>
+                            </WrapPanel>
+                            <WrapPanel Margin="0,4,0,0">
+                                <Button Content="尖峰?" Style="{StaticResource NeutralBtn}" Click="BtnQ_Click" Tag="这像尖峰/毛刺吗？"/>
+                                <Button Content="漂移?" Style="{StaticResource NeutralBtn}" Click="BtnQ_Click" Tag="浓度是否在缓慢漂移？"/>
+                                <Button Content="滤波滞后" Style="{StaticResource NeutralBtn}" Click="BtnQ_Click" Tag="滤波是否压峰或滞后？"/>
+                                <Button Content="FLAGS" Style="{StaticResource NeutralBtn}" Click="BtnQ_Click" Tag="FLAGS是否超量程、未预热、EEPROM损坏或看门狗复位？"/>
+                                <Button Content="记下此刻" Style="{StaticResource NeutralBtn}" Click="BtnMark_Click"/>
+                                <Button Content="对比快照" Style="{StaticResource NeutralBtn}" Click="BtnCmp_Click"/>
+                                <Button Content="现场报告" Style="{StaticResource NeutralBtn}" Click="BtnAiRep_Click"/>
+                                <Button Content="记入探头" Style="{StaticResource NeutralBtn}" Click="BtnAiMem_Click"/>
+                                <Button Content="导出" Style="{StaticResource NeutralBtn}" Click="BtnExpAi_Click"/>
+                                <Button Content="清空" Style="{StaticResource DangerBtn}" Click="BtnClrAi_Click"/>
+                            </WrapPanel>
+                            <DockPanel Margin="0,8,0,0">
+                                <Label Content="API Key" Width="64"/>
+                                <PasswordBox x:Name="TxtAiKey" Width="260" VerticalAlignment="Center"
+                                             ToolTip="密钥加密保存"/>
+                                <Button Content="保存" Style="{StaticResource NeutralBtn}" Click="BtnSaveKey_Click"/>
+                                <CheckBox x:Name="ChkAiAll" Content="跨页" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                <CheckBox x:Name="ChkAiReason" Content="推理" IsChecked="True" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                <CheckBox x:Name="ChkAiAlm" Content="告警智问" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                            </DockPanel>
+                            <DockPanel Margin="0,6,0,0">
+                                <TextBlock Text="接着问" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="4,0"/>
+                                <WrapPanel x:Name="PnlAiNext"/>
+                            </DockPanel>
+                        </StackPanel>
+                    </Expander>
+
+                    <!-- 提问 -->
+                    <Border Grid.Row="3" Background="{StaticResource BgCard}" BorderBrush="{StaticResource Border}"
+                            BorderThickness="1" CornerRadius="6" Margin="0,0,0,8" Padding="2">
+                        <TextBox x:Name="TxtAiQ" AcceptsReturn="True" TextWrapping="Wrap" BorderThickness="0"
+                                 VerticalScrollBarVisibility="Auto"
+                                 Text="请根据当前数据做简要分析。" Background="Transparent"/>
+                    </Border>
+
+                    <!-- 回答（富文本，不露星号） -->
+                    <Border Grid.Row="4" Background="{StaticResource BgCard}" BorderBrush="{StaticResource Border}"
+                            BorderThickness="1" CornerRadius="8" Padding="2">
+                        <RichTextBox x:Name="RtfAiA" IsReadOnly="True" BorderThickness="0" Background="Transparent"
+                                     VerticalScrollBarVisibility="Auto" IsDocumentEnabled="True"
+                                     FontFamily="Microsoft YaHei UI">
+                            <FlowDocument>
+                                <Paragraph>
+                                    <Run Foreground="#6E7C8C"
+                                         Text="回答会显示在这里。云端 Markdown 会自动去掉星号并排版。可先点「本机结论」（无需 Key）。"/>
+                                </Paragraph>
+                            </FlowDocument>
+                        </RichTextBox>
+                    </Border>
+
+                    <TextBlock Grid.Row="5" Margin="2,6,2,0" FontSize="11.5" Foreground="{StaticResource Muted}"
+                               Text="动手改设备须点「执行建议」确认。合格灯绿/黄/红由本机计算。"/>
                 </Grid>
             </TabItem>
         </TabControl>
