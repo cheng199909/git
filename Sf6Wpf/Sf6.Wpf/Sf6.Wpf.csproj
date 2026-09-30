@@ -13,6 +13,12 @@
     <RootNamespace>Sf6.Wpf</RootNamespace>
     <AssemblyName>Sf6Host</AssemblyName>
     <LangVersion>latest</LangVersion>
+    <Version>1.0.0</Version>
+    <Product>SF6 气体监测上位机</Product>
+    <Company>SF6</Company>
+    <!-- 发布给他人：自包含文件夹，对方无需安装 .NET -->
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="ScottPlot.WPF" Version="5.0.55" />

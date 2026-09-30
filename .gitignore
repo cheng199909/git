@@ -44,6 +44,10 @@ node_modules/
 app_config.json
 **/app_config.json
 
+# Published installers / self-contained packages (build locally)
+dist/
+**/publish/
+
 # OS
 Thumbs.db
 Desktop.ini
