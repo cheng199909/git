@@ -140,6 +140,85 @@ namespace Sf6.Wpf.Views
             }
         }
 
+        public string Cal_Snap()
+        {
+            return "阶段=" + Ph
+                + " 自动=" + ((ChkAuto.IsChecked == true) ? "开" : "关")
+                + " A=" + ((ChkRunA.IsChecked == true) ? "1" : "0")
+                + " B=" + ((ChkRunB.IsChecked == true) ? "1" : "0")
+                + " C=" + ((ChkRunC.IsChecked == true) ? "1" : "0")
+                + " 暂停=" + PauseOn
+                + " 待换气=" + GasNeed
+                + " 台阶Idx=" + Idx
+                + " 标气Idx=" + GasIdx
+                + " 提示=" + (LblPhase != null ? (LblPhase.Text ?? "") : "");
+        }
+
+        public bool Cal_TryCmd(string op, out string msg)
+        {
+            string o;
+            o = (op ?? "").Trim().ToLowerInvariant();
+            msg = "";
+            switch (o)
+            {
+                case "cal_gas":
+                    GasAck = 1;
+                    BtnGas.IsEnabled = false;
+                    Note("AI/外部确认通气");
+                    msg = "已确认通气";
+                    return true;
+                case "cal_abort":
+                    Fail("AI中止");
+                    msg = "已中止向导";
+                    return true;
+                case "cal_pause":
+                    PauseOn = (PauseOn == 0) ? 1 : 0;
+                    BtnPause.Content = (PauseOn == 1) ? "继续" : "暂停";
+                    msg = (PauseOn == 1) ? "已暂停" : "已继续";
+                    return true;
+                case "cal_start":
+                case "cal_start_abc":
+                    return StartByAi(1, 1, 1, out msg);
+                case "cal_start_a":
+                    return StartByAi(1, 0, 0, out msg);
+                case "cal_start_b":
+                    return StartByAi(0, 1, 0, out msg);
+                case "cal_start_c":
+                    return StartByAi(0, 0, 1, out msg);
+                default:
+                    msg = "未知向导命令: " + o;
+                    return false;
+            }
+        }
+
+        private bool StartByAi(int a, int b, int c, out string msg)
+        {
+            msg = "";
+            switch (((Ph != t_Ph.Idle) && (Ph != t_Ph.Done) && (Ph != t_Ph.Fail)) ? 1 : 0)
+            {
+                case 1:
+                    msg = "向导正在运行，请先中止";
+                    return false;
+                default:
+                    break;
+            }
+            ChkAuto.IsChecked = true;
+            ChkRunA.IsChecked = (a == 1);
+            ChkRunB.IsChecked = (b == 1);
+            ChkRunC.IsChecked = (c == 1);
+            SyncAutoUi();
+            switch (BeginRun() ? 1 : 0)
+            {
+                case 1:
+                    Tick.Start();
+                    msg = "已开始向导 " + ((a == 1) ? "A" : "") + ((b == 1) ? "B" : "") + ((c == 1) ? "C" : "");
+                    return true;
+                default:
+                    msg = "向导启动失败（检查监控/TEC/参数）";
+                    return false;
+            }
+        }
+
         private void BtnOpenTec_Click(object sender, RoutedEventArgs e)
         {
             switch (OpenTec != null ? 1 : 0)

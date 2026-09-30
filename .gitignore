@@ -43,6 +43,8 @@ node_modules/
 # Runtime config may contain API keys
 app_config.json
 **/app_config.json
+probe_ai_mem.json
+**/probe_ai_mem.json
 
 # Published installers / self-contained packages (build locally)
 dist/

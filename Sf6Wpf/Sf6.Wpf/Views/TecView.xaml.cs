@@ -931,6 +931,37 @@ namespace Sf6.Wpf.Views
             DrawChart(Hub.State.Monitor);
         }
 
+        public string Tec_Snap()
+        {
+            string t;
+            string r;
+            t = "?";
+            r = "?";
+            switch ((Hub.State.Monitor.HasPendingTec && !double.IsNaN(Hub.State.Monitor.PendingTecTemp)) ? 1 : 0)
+            {
+                case 1:
+                    t = Hub.State.Monitor.PendingTecTemp.ToString("0.00", CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
+            switch ((Hub.State.Monitor.HasPendingPtc) ? 1 : 0)
+            {
+                case 1:
+                    r = ((ushort)Hub.State.Monitor.PendingPtcRaw).ToString(CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
+            return "TEC连接=" + (Hub.Tec.IsConnected ? "是" : "否")
+                + " 实际T=" + t + "℃ PTC=" + r
+                + " R25=" + (double.IsNaN(FitR25) ? "无" : FitR25.ToString("F1", CultureInfo.InvariantCulture))
+                + " α=" + (double.IsNaN(FitB) ? "无" : FitB.ToString("G5", CultureInfo.InvariantCulture))
+                + " β=" + (double.IsNaN(FitC) ? "无" : FitC.ToString("G5", CultureInfo.InvariantCulture))
+                + " 温段=" + Bins.Count.ToString(CultureInfo.InvariantCulture)
+                + " 标记=" + MarkR.Count.ToString(CultureInfo.InvariantCulture);
+        }
+
         private void FillPtcBoxes()
         {
             int r25;

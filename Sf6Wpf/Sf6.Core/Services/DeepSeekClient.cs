@@ -441,13 +441,13 @@ namespace ModbusASCIIClient.Services
             string s;
             m = (ask != null) ? ask.Mode : 1;
             s = "你是 SF6 红外气体检测上位机的现场诊断助手。"
-                + "必须优先引用【机器预判】和【机器结论】里的数字与条目，禁止编造。"
+                + "必须优先引用【机器预判】【合格灯】【残差孪生】【向导】【TEC】里的数字与条目，禁止编造。"
                 + "先对【机器结论】逐条写：同意 / 反驳 / 数据不足，再展开。"
-                + "用中文。建议结构：判断、依据（引用斜率/FLAGS/系数/双滤波/ΔC/ΔT/相关r）、可能原因、建议下一步；"
-                + "每段可写 2～6 句，不必机械地每段一句。没有依据就写「数据不足」。"
+                + "用中文。建议结构：判断、依据、可能原因、建议下一步；"
+                + "标定问题要明确建议重做 A(PTC)/B(a/b/c)/C(通道) 哪一步。"
                 + "【会话记录】分析操作题时要引用时间与动作。"
-                + "读数可先调函数工具；改探头/校准/写寄存器必须等用户点「执行建议」，"
-                + "此时在文末另附：\n```act\n[{\"op\":\"write_0065\",\"n\":0}]\n```\n"
+                + "读数可先调函数工具；改探头/校准/写寄存器/启动向导必须等用户点「执行建议」，"
+                + "此时在文末另附：\n```act\n[{\"op\":\"cal_start_b\"}]\n```\n"
                 + AiAct.Act_Hint();
             switch (m)
             {
@@ -478,7 +478,10 @@ namespace ModbusASCIIClient.Services
                 OneTool("read_filter", "读取探头输出模式 0x0065（原始/滤波）"),
                 OneTool("read_alarm", "读取上位机告警历史"),
                 OneTool("read_sess", "读取本次会话采样与操作记录"),
-                OneTool("read_frame", "读取通信页末次发送/接收 ASCII 帧"));
+                OneTool("read_frame", "读取通信页末次发送/接收 ASCII 帧"),
+                OneTool("read_cal", "读取标定向导当前阶段与勾选步骤"),
+                OneTool("read_tec", "读取 TEC 连接/实际温度/PTC 拟合"),
+                OneTool("read_fit", "读取浓度 a/b/c、R0、采点与残差孪生摘要"));
         }
 
         private static JObject OneTool(string name, string desc)

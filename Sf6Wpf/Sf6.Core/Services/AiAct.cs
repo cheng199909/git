@@ -27,9 +27,12 @@ namespace ModbusASCIIClient.Services
         {
             "read_conc", "read_temp", "read_zero", "read_full", "read_filter",
             "read_flag", "read_regs", "read_alarm", "read_sess", "read_frame",
+            "read_cal", "read_tec", "read_fit",
             "write_filter", "write_0065", "start_mon", "stop_mon", "set_alarm",
             "set_conck", "set_corr", "set_host_filter",
             "cal_zero", "cal_full", "send_ascii",
+            "cal_start", "cal_start_a", "cal_start_b", "cal_start_c", "cal_start_abc",
+            "cal_gas", "cal_abort", "cal_pause",
             "h718_goto", "h718_lock", "h718_meas", "h718_zero",
             "h718_peak", "h718_clrpeak", "h718_range", "h718_pipe",
             "h718_alarm", "h718_mode", "h718_bright", "h718_set"
@@ -69,9 +72,10 @@ namespace ModbusASCIIClient.Services
         {
             return "可执行动作需用户点「执行建议」确认后才下发（读类可由AI先自动读）。"
                 + "白名单: read_conc/read_temp/read_zero/read_full/read_filter/read_flag/read_regs/"
-                + "read_alarm/read_sess/read_frame/"
+                + "read_alarm/read_sess/read_frame/read_cal/read_tec/read_fit/"
                 + "write_filter/write_0065/start_mon/stop_mon/set_alarm/set_conck/set_corr/set_host_filter/"
                 + "cal_zero/cal_full/send_ascii/"
+                + "cal_start/cal_start_a/cal_start_b/cal_start_c/cal_gas/cal_abort/cal_pause/"
                 + "h718_goto/h718_lock/h718_meas/h718_zero/h718_peak/h718_clrpeak/"
                 + "h718_range/h718_pipe/h718_alarm/h718_mode/h718_bright/h718_set";
         }
@@ -92,6 +96,9 @@ namespace ModbusASCIIClient.Services
                 case "read_alarm":
                 case "read_sess":
                 case "read_frame":
+                case "read_cal":
+                case "read_tec":
+                case "read_fit":
                     ok = true;
                     break;
                 default:
@@ -520,6 +527,9 @@ namespace ModbusASCIIClient.Services
                 case "read_alarm": t = "读取告警历史"; break;
                 case "read_sess": t = "读取会话记录"; break;
                 case "read_frame": t = "读取末次收发报文"; break;
+                case "read_cal": t = "读取标定向导状态"; break;
+                case "read_tec": t = "读取 TEC/PTC 状态"; break;
+                case "read_fit": t = "读取拟合与残差"; break;
                 case "write_filter":
                     t = "探头输出模式=" + ((a.N == 1) ? "滤波" : "原始");
                     break;
@@ -544,6 +554,14 @@ namespace ModbusASCIIClient.Services
                 case "cal_full":
                     t = "满量程校准 标气=" + a.V.ToString("0.0") + " ppm";
                     break;
+                case "cal_start":
+                case "cal_start_abc": t = "启动向导 A+B+C"; break;
+                case "cal_start_a": t = "启动向导仅A(PTC)"; break;
+                case "cal_start_b": t = "启动向导仅B(a/b/c)"; break;
+                case "cal_start_c": t = "启动向导仅C(通道)"; break;
+                case "cal_gas": t = "向导确认已通气"; break;
+                case "cal_abort": t = "中止标定向导"; break;
+                case "cal_pause": t = "暂停/继续向导"; break;
                 case "send_ascii": t = "发送报文 " + a.S; break;
                 case "h718_goto": t = "718切页 scr=" + a.N; break;
                 case "h718_lock": t = "718锁触控 " + (a.N != 0 ? "开" : "关"); break;

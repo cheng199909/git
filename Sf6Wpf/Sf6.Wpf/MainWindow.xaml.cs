@@ -53,6 +53,10 @@ namespace Sf6.Wpf
         public string Mark = "";
         public DateTime MarkAt = DateTime.MinValue;
         public bool Busy;
+        public DateTime AlmAskAt = DateTime.MinValue;
+        public string AlmAskKey = "";
+        public t_AiQual LastQual;
+        public string LastTwin = "";
     }
 
     public sealed class t_RegBox
@@ -7599,11 +7603,93 @@ namespace Sf6.Wpf
         private void BtnLocal_Click(object sender, RoutedEventArgs e)
         {
             t_DiagIn d;
+            RefreshAiBoard();
             d = MakeDiag();
-            TxtAiA.Text = AiDiag.Diag_Pack(d);
+            TxtAiA.Text = AiBoost.Qual_Line(Ai.LastQual) + "\r\n\r\n"
+                + (Ai.LastTwin ?? "") + "\r\n\r\n"
+                + AiDiag.Diag_Pack(d);
             FillNext(d);
             Ai.Acts.Clear();
             LblAi.Text = "本机结论（未问云端）";
+        }
+
+        private void BtnAiBoard_Click(object sender, RoutedEventArgs e)
+        {
+            RefreshAiBoard();
+            LblAi.Text = "态势已刷新";
+        }
+
+        private void BtnAiTask_Click(object sender, RoutedEventArgs e)
+        {
+            Button b;
+            string[] tips;
+            int i;
+            b = sender as Button;
+            tips = AiBoost.Task_Tips();
+            i = 0;
+            switch (b != null ? 1 : 0)
+            {
+                case 1:
+                    int.TryParse((b.Tag as string) ?? "0", out i);
+                    break;
+                default:
+                    break;
+            }
+            i = (i < 0) ? 0 : i;
+            i = (i >= tips.Length) ? 0 : i;
+            TxtAiQ.Text = tips[i];
+            StartAiAsk(tips[i], 1);
+        }
+
+        private void BtnAiRep_Click(object sender, RoutedEventArgs e)
+        {
+            SaveFileDialog dlg;
+            string body;
+            RefreshAiBoard();
+            body = AiBoost.Rep_Build(
+                ProbeSn(),
+                Ai.LastQual,
+                Ai.LastTwin,
+                CalSnap(),
+                TecSnap(),
+                AiDiag.Diag_Verdict(MakeDiag()),
+                Hub.Alarms.Alm_Ctx(12),
+                Hub.Sess.Log_Ctx(20, 24));
+            dlg = new SaveFileDialog
+            {
+                Filter = "TXT|*.txt",
+                FileName = "SF6现场报告_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture) + ".txt"
+            };
+            switch (dlg.ShowDialog() == true ? 1 : 0)
+            {
+                case 1:
+                    File.WriteAllText(dlg.FileName, body, Encoding.UTF8);
+                    LblAi.Text = "报告已保存";
+                    Tip("已保存: " + dlg.FileName);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void BtnAiMem_Click(object sender, RoutedEventArgs e)
+        {
+            t_ProbeMemItem it;
+            t_MonitorBuf m;
+            RefreshAiBoard();
+            m = Hub.State.Monitor;
+            it = new t_ProbeMemItem();
+            it.Sn = ProbeSn();
+            it.Note = ClipText((TxtAiA.Text ?? "").Replace("\r", " ").Replace("\n", " "), 120);
+            it.Qual = (Ai.LastQual != null) ? Ai.LastQual.Title : "";
+            it.Twin = ClipText(Ai.LastTwin ?? "", 160);
+            it.FaA = m.FaFitA;
+            it.FaB = m.FaFitB;
+            it.FaC = m.FaK0;
+            it.FaRmse = AiBoost.Twin_FaRmse(m);
+            AiBoost.Mem_Push(AppDomain.CurrentDomain.BaseDirectory, it);
+            LblAi.Text = "已记入探头记忆 SN=" + (string.IsNullOrEmpty(it.Sn) ? "?" : it.Sn);
+            Tip(LblAi.Text);
         }
 
         private void BtnQ_Click(object sender, RoutedEventArgs e)
@@ -7807,6 +7893,7 @@ namespace Sf6.Wpf
             Ai.Hist.Add(new t_AiTurn { Role = "assistant", Text = ans ?? "" });
             Ai.Acts = AiAct.Act_Parse(ans ?? "");
             MergeActs(pend);
+            RefreshAiBoard();
             FillNext(MakeDiag());
             LblAi.Text = (Ai.Acts.Count > 0) ? ("建议 " + Ai.Acts.Count + " 条，点「执行建议」") : "完成";
         }
@@ -7871,9 +7958,40 @@ namespace Sf6.Wpf
         {
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                if ((ChkAiAlm.IsChecked == true) && (e.Kind == "超限"))
+                string key;
+                t_AiQual q;
+                switch (((ChkAiAlm.IsChecked == true) && (e != null) && (e.Kind == "超限")) ? 1 : 0)
                 {
-                    StartAiAsk("告警超限 src=" + e.Src + " 值=" + e.Value.ToString("0.00") + " 阈=" + e.Limit.ToString("0.00") + " 请判断。", 1);
+                    case 1:
+                        key = (e.Src ?? "") + "|" + e.Limit.ToString("0.0", CultureInfo.InvariantCulture);
+                        switch (((Ai.AlmAskKey == key) && ((DateTime.Now - Ai.AlmAskAt).TotalSeconds < 120)) ? 1 : 0)
+                        {
+                            case 1:
+                                LblAi.Text = "告警已合并（冷却中）";
+                                break;
+                            default:
+                                RefreshAiBoard();
+                                q = Ai.LastQual;
+                                switch ((q != null) && (q.Level == 0) ? 1 : 0)
+                                {
+                                    case 1:
+                                        LblAi.Text = "告警但合格灯绿：本机暂不追问云端";
+                                        break;
+                                    default:
+                                        Ai.AlmAskAt = DateTime.Now;
+                                        Ai.AlmAskKey = key;
+                                        StartAiAsk("告警超限 src=" + e.Src
+                                            + " 值=" + e.Value.ToString("0.00", CultureInfo.InvariantCulture)
+                                            + " 阈=" + e.Limit.ToString("0.00", CultureInfo.InvariantCulture)
+                                            + "。请引用合格灯与残差判断真泄漏还是干扰。"
+                                            + " 本机：" + ((q != null) ? q.Title : "") + "；建议=" + ((q != null) ? q.Redo : ""), 1);
+                                        break;
+                                }
+                                break;
+                        }
+                        break;
+                    default:
+                        break;
                 }
             }));
         }
@@ -7881,7 +7999,16 @@ namespace Sf6.Wpf
         private string BuildAiCtx(int mode)
         {
             StringBuilder sb = new StringBuilder();
+            t_AiQual q;
+            RefreshAiBoard();
+            q = Ai.LastQual;
             sb.Append(AiDiag.Diag_Pack(MakeDiag()));
+            sb.AppendLine(AiBoost.Qual_Line(q));
+            sb.AppendLine(Ai.LastTwin ?? "");
+            sb.AppendLine("【向导】" + CalSnap());
+            sb.AppendLine("【TEC】" + TecSnap());
+            sb.Append(FitSnap());
+            sb.Append(AiBoost.Mem_Ctx(AppDomain.CurrentDomain.BaseDirectory, ProbeSn(), 5));
             switch (mode)
             {
                 case 2:
@@ -8002,6 +8129,18 @@ namespace Sf6.Wpf
                     + " FLAGS=0x" + Hub.State.Probe.Flag.ToString("X4") + " " + Hub.State.Probe.Text
                     + " 双滤波=" + (((EnMed || EnKal || EnMk || EnStd) && (Hub.State.Probe.FiltMode == 1)) ? "是" : "否"));
             }
+            if (string.IsNullOrEmpty(name) || name == "标定向导")
+            {
+                sb.AppendLine("【向导】" + CalSnap());
+            }
+            if (string.IsNullOrEmpty(name) || name == "TEC温控")
+            {
+                sb.AppendLine("【TEC】" + TecSnap());
+            }
+            if (string.IsNullOrEmpty(name) || name == "浓度算法" || name.Contains("浓度"))
+            {
+                sb.Append(FitSnap());
+            }
             if (string.IsNullOrEmpty(name) || name == "信号分析")
             {
                 sb.AppendLine(SigAnal.Sig_Line(LastSig));
@@ -8021,9 +8160,82 @@ namespace Sf6.Wpf
             return sb.ToString();
         }
 
+        private void RefreshAiBoard()
+        {
+            t_DiagIn d;
+            t_AiQual q;
+            string twin;
+            d = MakeDiag();
+            twin = AiBoost.Twin_Pack(Hub.State.Monitor);
+            q = AiBoost.Qual_Eval(d, Hub.State.Monitor, CalSnap(), TecSnap());
+            Ai.LastQual = q;
+            Ai.LastTwin = twin;
+            switch (LblAiLight != null ? 1 : 0)
+            {
+                case 1:
+                    LblAiLight.Text = "合格灯 · " + q.Title;
+                    LblAiLight.Foreground = (q.Level == 2)
+                        ? new SolidColorBrush(Color.FromRgb(0xC6, 0x28, 0x28))
+                        : ((q.Level == 1)
+                            ? new SolidColorBrush(Color.FromRgb(0xEF, 0x6C, 0x00))
+                            : new SolidColorBrush(Color.FromRgb(0x2E, 0x7D, 0x32)));
+                    LblAiTwin.Text = ClipText(q.Detail.Replace("\r\n", " | "), 220)
+                        + (string.IsNullOrEmpty(q.Redo) ? "" : (" → " + q.Redo));
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private string CalSnap()
+        {
+            return (CalPage != null) ? CalPage.Cal_Snap() : "向导未加载";
+        }
+
+        private string TecSnap()
+        {
+            return (TecPage != null) ? TecPage.Tec_Snap() : "TEC页未加载";
+        }
+
+        private string FitSnap()
+        {
+            StringBuilder sb;
+            t_MonitorBuf m;
+            double rmse;
+            m = Hub.State.Monitor;
+            rmse = AiBoost.Twin_FaRmse(m);
+            sb = new StringBuilder();
+            sb.AppendLine("【拟合】a=" + m.FaFitA.ToString("G5", CultureInfo.InvariantCulture)
+                + " b=" + m.FaFitB.ToString("G5", CultureInfo.InvariantCulture)
+                + " c=" + m.FaK0.ToString("G5", CultureInfo.InvariantCulture)
+                + " R0=" + m.FaRZero.ToString("G6", CultureInfo.InvariantCulture)
+                + " 采点=" + m.FaFitPts.Count.ToString(CultureInfo.InvariantCulture)
+                + " RMSE=" + (double.IsNaN(rmse) ? "无" : rmse.ToString("G4", CultureInfo.InvariantCulture))
+                + " 通道Y0=" + m.Pa0Y0.ToString("G5", CultureInfo.InvariantCulture)
+                + " X0=" + m.Pa1X0.ToString("G5", CultureInfo.InvariantCulture)
+                + " ChT0=" + m.ChT0.ToString("0.##", CultureInfo.InvariantCulture));
+            return sb.ToString();
+        }
+
+        private string ProbeSn()
+        {
+            string s;
+            s = "";
+            switch (TxtRegSn != null ? 1 : 0)
+            {
+                case 1:
+                    s = (TxtRegSn.Text ?? "").Trim();
+                    break;
+                default:
+                    break;
+            }
+            return s;
+        }
+
         private string ExecAiAct(t_AiAct a)
         {
             string r = "未执行";
+            string msg;
             switch ((a != null) ? a.Op : "")
             {
                 case "read_conc": ReadConc(); r = "已读浓度 " + TxtConc.Text; break;
@@ -8048,6 +8260,16 @@ namespace Sf6.Wpf
                 case "read_frame":
                     r = "TX=" + (TxtFrame.Text ?? "") + " RX=" + (TxtRsp.Text ?? "");
                     break;
+                case "read_cal":
+                    r = CalSnap();
+                    break;
+                case "read_tec":
+                    r = TecSnap();
+                    break;
+                case "read_fit":
+                    RefreshAiBoard();
+                    r = FitSnap() + "\n" + (Ai.LastTwin ?? "");
+                    break;
                 case "write_filter":
                 case "write_0065":
                     r = WriteFiltMode(a.N);
@@ -8070,6 +8292,26 @@ namespace Sf6.Wpf
                     TxtFrame.Text = a.S;
                     r = Hub.Proto.IsConnected ? ("已发送 " + a.S) : "未连接";
                     if (Hub.Proto.IsConnected) { TxtRsp.Text = Hub.Proto.SendCustomMessage(a.S) ?? ""; }
+                    break;
+                case "cal_start":
+                case "cal_start_a":
+                case "cal_start_b":
+                case "cal_start_c":
+                case "cal_start_abc":
+                case "cal_gas":
+                case "cal_abort":
+                case "cal_pause":
+                    msg = "";
+                    switch (CalPage != null ? 1 : 0)
+                    {
+                        case 1:
+                            Tabs.SelectedItem = TabCal;
+                            r = CalPage.Cal_TryCmd(a.Op, out msg) ? msg : ("向导失败: " + msg);
+                            break;
+                        default:
+                            r = "标定向导未加载";
+                            break;
+                    }
                     break;
                 default:
                     r = (Host != null) ? Host.Host_Act(a) : "请先进入718模式";
