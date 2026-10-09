@@ -11,7 +11,8 @@ namespace ModbusASCIIClient.Services
         Single = 1,
         Multi = 2,
         Host718 = 3,
-        Tec = 4
+        Tec = 4,
+        Dmt143 = 5
     }
 
     // ==================== 区域：全局串口互斥 ====================
@@ -161,6 +162,9 @@ namespace ModbusASCIIClient.Services
                     break;
                 case t_PortOwner.Tec:
                     name = "TEC温控";
+                    break;
+                case t_PortOwner.Dmt143:
+                    name = "DMT143";
                     break;
                 default:
                     name = "未知";

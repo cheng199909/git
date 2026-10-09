@@ -102,6 +102,7 @@ namespace Sf6.Wpf
         private DateTime NextSig = DateTime.MinValue;
         private Host718View Host;
         private Host718ChartView HostChart;
+        private Dmt143View Dmt;
         private PipeView Pipe;
         private MultiView Multi;
         private TecView TecPage;
@@ -5029,7 +5030,8 @@ namespace Sf6.Wpf
         private void RefreshStatus()
         {
             string mode = "空闲";
-            if ((Host != null) && Host.Host_IsConnected) { mode = "718设备"; }
+            if ((Dmt != null) && Dmt.Dmt_IsConnected) { mode = "DMT143"; }
+            else if ((Host != null) && Host.Host_IsConnected) { mode = "718设备"; }
             else if (ChkMultiMode.IsChecked == true) { mode = "多传感器"; }
             else if (Hub.Proto.IsConnected) { mode = "单传感器"; }
             string extra = Hub.State.Run.IsMonitoring ? "  |  监控中" : "";
@@ -5105,6 +5107,9 @@ namespace Sf6.Wpf
                 case 3:
                     s = "718";
                     break;
+                case 4:
+                    s = "DMT143";
+                    break;
                 default:
                     s = "未选";
                     break;
@@ -5129,6 +5134,17 @@ namespace Sf6.Wpf
                     break;
                 case 3:
                     EnsureHost();
+                    break;
+                case 4:
+                    EnsureDmt();
+                    break;
+                default:
+                    break;
+            }
+            switch ((mode != 4) && (Dmt != null) ? 1 : 0)
+            {
+                case 1:
+                    Dmt.Dmt_Stop();
                     break;
                 default:
                     break;
@@ -5156,6 +5172,7 @@ namespace Sf6.Wpf
             SetTab(TabHost, mode == 3);
             SetTab(TabHostChart, mode == 3);
             SetTab(TabPipe, mode == 3);
+            SetTab(TabDmt, mode == 4);
             SetTab(TabLog, mode != 0);
             SetTab(TabAi, mode != 0);
             switch ((mode != 1) && (TecPage != null) ? 1 : 0)
@@ -5183,6 +5200,14 @@ namespace Sf6.Wpf
             {
                 case 1:
                     Tabs.SelectedIndex = found;
+                    break;
+                default:
+                    break;
+            }
+            switch (mode == 4 ? 1 : 0)
+            {
+                case 1:
+                    Tabs.SelectedItem = TabDmt;
                     break;
                 default:
                     break;
@@ -5270,6 +5295,26 @@ namespace Sf6.Wpf
             }
         }
 
+        private void EnsureDmt()
+        {
+            switch (Dmt != null ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    try
+                    {
+                        Dmt = new Dmt143View(Log, Hub.Ports, Hub.Alarms, Hub.Sess);
+                        TabDmt.Content = Dmt;
+                    }
+                    catch (Exception ex)
+                    {
+                        Tip("DMT143页打开失败: " + ex.Message);
+                    }
+                    break;
+            }
+        }
+
         private void EnsureMulti()
         {
             switch (Multi != null ? 1 : 0)
@@ -5296,6 +5341,7 @@ namespace Sf6.Wpf
         private void BtnModeSingle_Click(object sender, RoutedEventArgs e) { ApplyMode(1, true); }
         private void BtnModeMulti_Click(object sender, RoutedEventArgs e) { ApplyMode(2, true); }
         private void BtnModeHost_Click(object sender, RoutedEventArgs e) { ApplyMode(3, true); }
+        private void BtnModeDmt_Click(object sender, RoutedEventArgs e) { ApplyMode(4, true); }
 
         #endregion
 
@@ -8070,6 +8116,7 @@ namespace Sf6.Wpf
                     Hub.Monitor.Mon_Stop();
                     Hub.Sensors.Sns_DisconnectAll();
                     if (Host != null) { Host.Host_Stop(); }
+                    if (Dmt != null) { Dmt.Dmt_Stop(); }
                     if (TecPage != null) { TecPage.Tec_Disconnect(); }
                     Hub.Proto.Disconnect();
                     Hub.Sess.Log_Flush();

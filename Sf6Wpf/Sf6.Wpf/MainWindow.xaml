@@ -1158,6 +1158,7 @@
             <TabItem Header="718设备通信" x:Name="TabHost"/>
             <TabItem Header="718图表" x:Name="TabHostChart"/>
             <TabItem Header="718数据链路" x:Name="TabPipe"/>
+            <TabItem Header="DMT143露点" x:Name="TabDmt"/>
             <TabItem Header="AI诊断" x:Name="TabAi">
                 <Grid Margin="12">
                     <Grid.RowDefinitions>
@@ -1272,11 +1273,12 @@
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="420">
                 <TextBlock Text="选择工作模式" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center"
                            Foreground="{StaticResource Text}" Margin="0,0,0,16"/>
-                <TextBlock Text="三种模式互斥占用串口，先选定再进现场页，避免误连。"
+                <TextBlock Text="几种模式互斥占用串口，先选定再进现场页，避免误连。"
                            TextWrapping="Wrap" HorizontalAlignment="Center" Foreground="{StaticResource Muted}" Margin="0,0,0,20"/>
                 <Button Content="单传感器（直连红外探头）" Style="{StaticResource PrimaryBtn}" Height="48" Click="BtnModeSingle_Click"/>
                 <Button Content="多传感器（多串口/多从站）" Style="{StaticResource OkBtn}" Height="48" Click="BtnModeMulti_Click"/>
                 <Button Content="718 设备（LoRa Host）" Style="{StaticResource NeutralBtn}" Height="48" Click="BtnModeHost_Click"/>
+                <Button Content="DMT143 露点（RS-485）" Style="{StaticResource PrimaryBtn}" Height="48" Click="BtnModeDmt_Click"/>
             </StackPanel>
         </Border>
         </Grid>

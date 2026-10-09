@@ -1,0 +1,196 @@
+<UserControl x:Class="Sf6.Wpf.Views.Dmt143View"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:scott="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF">
+    <Grid Margin="8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="150"/>
+        </Grid.RowDefinitions>
+
+        <WrapPanel Grid.Row="0">
+            <Label Content="串口"/>
+            <ComboBox x:Name="CmbPort" Width="110" IsEditable="True"/>
+            <Button Content="刷新" Style="{StaticResource NeutralBtn}" Click="BtnRefresh_Click"/>
+            <Label Content="波特"/>
+            <ComboBox x:Name="CmbBaud" Width="80"/>
+            <Label Content="校验"/>
+            <ComboBox x:Name="CmbParity" Width="52"/>
+            <Label Content="数据"/>
+            <ComboBox x:Name="CmbData" Width="48"/>
+            <Label Content="停止"/>
+            <ComboBox x:Name="CmbStop" Width="48"/>
+            <Label Content="地址"/>
+            <TextBox x:Name="TxtAddr" Width="48" Text="0"/>
+            <CheckBox x:Name="ChkPoll" Content="POLL" VerticalAlignment="Center" Margin="6,0"
+                      ToolTip="变送器处于 POLL 时，读数用 SEND 地址。总线上有多台时每台地址必须不同。"/>
+            <CheckBox x:Name="ChkRts" Content="RTS收发" VerticalAlignment="Center" Margin="4,0"
+                      ToolTip="USB-RS485 用 RTS 作为发送使能时勾选。Vaisala USB 服务电缆保持关闭。"/>
+            <Button x:Name="BtnConnect" Content="连接" Style="{StaticResource PrimaryBtn}" Click="BtnConnect_Click"/>
+            <TextBlock x:Name="LblLink" VerticalAlignment="Center" Margin="8,0" FontWeight="Bold" Text="○ 未连接"/>
+        </WrapPanel>
+
+        <WrapPanel Grid.Row="1" Margin="0,4,0,0">
+            <Button Content="读一次" Style="{StaticResource OkBtn}" Click="BtnOnce_Click"/>
+            <CheckBox x:Name="ChkAuto" Content="自动轮询" IsChecked="True" VerticalAlignment="Center" Margin="6,0"/>
+            <ComboBox x:Name="CmbInterval" Width="72"/>
+            <Button Content="连续输出" Style="{StaticResource PrimaryBtn}" Click="BtnRun_Click"/>
+            <Button Content="停止输出" Style="{StaticResource DangerBtn}" Click="BtnStopOut_Click"/>
+            <Button Content="设备信息" Style="{StaticResource NeutralBtn}" Click="BtnInfo_Click"/>
+            <Button Content="错误" Style="{StaticResource NeutralBtn}" Click="BtnErr_Click"/>
+            <Button Content="导出CSV" Style="{StaticResource PrimaryBtn}" Click="BtnCsv_Click"/>
+            <Button Content="清曲线" Style="{StaticResource NeutralBtn}" Click="BtnClr_Click"/>
+            <Label Content="本机报警≥"/>
+            <TextBox x:Name="TxtAlarm" Width="56" Text="-20"/>
+            <CheckBox x:Name="ChkBeep" Content="蜂鸣" VerticalAlignment="Center"/>
+        </WrapPanel>
+
+        <Expander Grid.Row="2" Header="测量设置（压力、滤波、单位、报警灯、偏移）" Margin="0,4,0,0" IsExpanded="False">
+            <StackPanel Margin="8,4">
+                <WrapPanel>
+                    <Label Content="压力 bar"/>
+                    <TextBox x:Name="TxtPres" Width="70" Text="1.013"/>
+                    <Button Content="写入压力" Style="{StaticResource OkBtn}" Click="BtnPres_Click"/>
+                    <Label Content="临时压力"/>
+                    <TextBox x:Name="TxtXpres" Width="70" Text="0"/>
+                    <Button Content="写入临时" Style="{StaticResource NeutralBtn}" Click="BtnXpres_Click"/>
+                    <Button Content="取消临时" Style="{StaticResource NeutralBtn}" Click="BtnXclr_Click"/>
+                    <Label Content="滤波"/>
+                    <TextBox x:Name="TxtFilt" Width="60" Text="0.1" ToolTip="0.001…1。1 为不滤波，0.1 约等于 16 次平均。"/>
+                    <Button Content="写入滤波" Style="{StaticResource NeutralBtn}" Click="BtnFilt_Click"/>
+                    <Label Content="单位"/>
+                    <ComboBox x:Name="CmbUnit" Width="80"/>
+                    <Button Content="写入单位" Style="{StaticResource NeutralBtn}" Click="BtnUnit_Click"/>
+                </WrapPanel>
+                <WrapPanel Margin="0,4,0,0">
+                    <CheckBox x:Name="ChkLed" Content="LED" VerticalAlignment="Center" Margin="4,0"/>
+                    <CheckBox x:Name="ChkDevAlm" Content="露点报警" VerticalAlignment="Center" Margin="4,0"/>
+                    <Label Content="设定 °C"/>
+                    <TextBox x:Name="TxtSp" Width="60" Text="-40" ToolTip="超过此露点时设备 LED 变红。范围 -70…+60 °C。"/>
+                    <Button Content="写入报警灯" Style="{StaticResource OkBtn}" Click="BtnAlarm_Click"/>
+                    <Label Content="Tdf偏移"/>
+                    <TextBox x:Name="TxtOff" Width="60" Text="0" ToolTip="只改露点偏移，范围 ±5 °C。其余调校项保持原值。"/>
+                    <Button Content="写入偏移" Style="{StaticResource NeutralBtn}" Click="BtnOff_Click"/>
+                </WrapPanel>
+                <WrapPanel Margin="0,4,0,0">
+                    <Label Content="输出间隔"/>
+                    <TextBox x:Name="TxtIntv" Width="48" Text="1"/>
+                    <ComboBox x:Name="CmbIunit" Width="64"/>
+                    <Button Content="写入间隔" Style="{StaticResource NeutralBtn}" Click="BtnIntv_Click"/>
+                    <Label Content="上电模式"/>
+                    <ComboBox x:Name="CmbMode" Width="80"/>
+                    <Button Content="写入模式" Style="{StaticResource NeutralBtn}" Click="BtnSmode_Click"/>
+                    <Label Content="响应延迟"/>
+                    <TextBox x:Name="TxtDelay" Width="48" Text="30" ToolTip="0…255，每单位 4 ms。出厂 30 即 120 ms。"/>
+                    <Button Content="写入延迟" Style="{StaticResource NeutralBtn}" Click="BtnDelay_Click"/>
+                    <Button Content="读取设置" Style="{StaticResource PrimaryBtn}" Click="BtnReadSet_Click"/>
+                    <Button Content="上位机格式" Style="{StaticResource NeutralBtn}" Click="BtnForm_Click"
+                            ToolTip="把串口输出改成 Tdf、Tdfa、H2O、状态和错误位，便于解析。"/>
+                    <Button Content="默认格式" Style="{StaticResource NeutralBtn}" Click="BtnFormDef_Click"/>
+                </WrapPanel>
+            </StackPanel>
+        </Expander>
+
+        <Expander Grid.Row="3" Header="模拟输出与维护" Margin="0,2,0,0">
+            <StackPanel Margin="8,4">
+                <WrapPanel>
+                    <Button Content="读模拟模式" Style="{StaticResource NeutralBtn}" Click="BtnAmode_Click"/>
+                    <TextBlock x:Name="LblAmode" VerticalAlignment="Center" Margin="6,0" Text="—"/>
+                    <Label Content="参数"/>
+                    <ComboBox x:Name="CmbApar" Width="80"/>
+                    <Label Content="下限"/>
+                    <TextBox x:Name="TxtLo" Width="64" Text="-80"/>
+                    <Label Content="上限"/>
+                    <TextBox x:Name="TxtHi" Width="64" Text="20"/>
+                    <Button Content="写入定标" Style="{StaticResource OkBtn}" Click="BtnAsel_Click"/>
+                    <Label Content="故障输出"/>
+                    <TextBox x:Name="TxtAerr" Width="60" Text="0"/>
+                    <Button Content="写入" Style="{StaticResource NeutralBtn}" Click="BtnAerr_Click"/>
+                </WrapPanel>
+                <WrapPanel Margin="0,4,0,0">
+                    <Button Content="模拟开" Style="{StaticResource OkBtn}" Click="BtnAoutOn_Click"/>
+                    <Button Content="模拟关" Style="{StaticResource NeutralBtn}" Click="BtnAoutOff_Click"/>
+                    <Button Content="超限10%开" Style="{StaticResource NeutralBtn}" Click="BtnAoverOn_Click"/>
+                    <Button Content="超限10%关" Style="{StaticResource NeutralBtn}" Click="BtnAoverOff_Click"/>
+                    <Label Content="测试值"/>
+                    <TextBox x:Name="TxtAtest" Width="60" Text="12"/>
+                    <Button Content="强制输出" Style="{StaticResource DangerBtn}" Click="BtnAtest_Click"/>
+                    <Button Content="退出测试" Style="{StaticResource PrimaryBtn}" Click="BtnAtestEnd_Click"/>
+                    <Button Content="上电打断#" Style="{StaticResource NeutralBtn}" Click="BtnHash_Click"
+                            ToolTip="未知串口参数时：本页先用 19200 8N1 连上，点此按钮，再给变送器上电。"/>
+                    <Button Content="重置" Style="{StaticResource NeutralBtn}" Click="BtnReset_Click"/>
+                    <Button Content="恢复出厂" Style="{StaticResource DangerBtn}" Click="BtnFactory_Click"/>
+                </WrapPanel>
+            </StackPanel>
+        </Expander>
+
+        <Grid Grid.Row="4" Margin="0,6,0,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+            <Border Grid.Row="0" Background="White" BorderBrush="{StaticResource Border}" BorderThickness="1" Padding="8,6">
+                <UniformGrid Columns="5">
+                    <StackPanel Margin="8,0">
+                        <TextBlock Text="露点/霜点" Foreground="{StaticResource Muted}" FontSize="12"/>
+                        <TextBlock x:Name="LblTdf" Text="--" FontSize="26" FontWeight="Bold"/>
+                        <TextBlock x:Name="LblUnitT" Text="°C" Foreground="{StaticResource Muted}" FontSize="11"/>
+                    </StackPanel>
+                    <StackPanel Margin="8,0">
+                        <TextBlock Text="大气压露点" Foreground="{StaticResource Muted}" FontSize="12"/>
+                        <TextBlock x:Name="LblTdfa" Text="--" FontSize="26" FontWeight="Bold"/>
+                        <TextBlock x:Name="LblUnitA" Text="°C" Foreground="{StaticResource Muted}" FontSize="11"/>
+                    </StackPanel>
+                    <StackPanel Margin="8,0">
+                        <TextBlock Text="体积湿度" Foreground="{StaticResource Accent}" FontSize="12"/>
+                        <TextBlock x:Name="LblH2o" Text="--" FontSize="26" FontWeight="Bold" Foreground="{StaticResource Accent}"/>
+                        <TextBlock x:Name="LblUnitH" Text="ppm" Foreground="{StaticResource Muted}" FontSize="11"/>
+                    </StackPanel>
+                    <StackPanel Margin="8,0">
+                        <TextBlock Text="传感器状态" Foreground="{StaticResource Muted}" FontSize="12"/>
+                        <TextBlock x:Name="LblStat" Text="--" FontSize="18" FontWeight="Bold" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <StackPanel Margin="8,0">
+                        <TextBlock Text="错误" Foreground="{StaticResource Muted}" FontSize="12"/>
+                        <TextBlock x:Name="LblErr" Text="--" FontSize="16" FontWeight="Bold" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </UniformGrid>
+            </Border>
+            <Grid Grid.Row="1" Margin="0,6,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="300"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Background="White" BorderBrush="{StaticResource Border}" BorderThickness="1" Padding="8">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock Text="DMT143" FontWeight="Bold" Foreground="{StaticResource Accent}"/>
+                            <TextBlock x:Name="LblInfo" TextWrapping="Wrap" Margin="0,6,0,0" LineHeight="18"
+                                       Text="数字口 RS-485，默认 19200 8N1，无流控。建议用 Vaisala USB 服务电缆（219690）。STOP 用 SEND 读数；POLL 要带地址；RUN 上电后会连续输出，连接时会先发 ESC 停下来。"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+                <Border Grid.Column="1" Margin="6,0,0,0" Background="White" BorderBrush="{StaticResource Border}" BorderThickness="1">
+                    <scott:WpfPlot x:Name="PlotDew"/>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <Grid Grid.Row="5" Margin="0,6,0,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+            <DockPanel Grid.Row="0" LastChildFill="True">
+                <Button DockPanel.Dock="Right" Content="发送" Style="{StaticResource NeutralBtn}" Click="BtnCmd_Click"/>
+                <TextBox x:Name="TxtCmd" ToolTip="直接发送串口命令，回车结束由软件补上。"/>
+            </DockPanel>
+            <TextBox x:Name="TxtLog" Grid.Row="1" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                     VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="12"/>
+        </Grid>
+    </Grid>
+</UserControl>
