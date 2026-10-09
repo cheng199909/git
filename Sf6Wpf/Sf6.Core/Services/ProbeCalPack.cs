@@ -17,6 +17,8 @@ namespace ModbusASCIIClient.Services
         public string Group = "";
         public ushort Val;
         public string Hex = "";
+        /* 1=探头无此寄存器或读超时，导出时按 0 占位 */
+        public int Def;
     }
 
     public sealed class t_ProbeCalPack
@@ -28,6 +30,7 @@ namespace ModbusASCIIClient.Services
         public string ProbeVer = "";
         public int SlaveId;
         public string Note = "";
+        public List<string> Miss = new List<string>();
         public List<t_ProbeCalReg> Regs = new List<t_ProbeCalReg>();
     }
 
@@ -36,6 +39,7 @@ namespace ModbusASCIIClient.Services
         public int Ok;
         public int Fail;
         public int Mismatch;
+        public int Skip;
         public string Msg = "";
     }
 
@@ -98,16 +102,30 @@ namespace ModbusASCIIClient.Services
             pack = new t_ProbeCalPack();
             pack.At = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
             pack.SlaveId = slaveId;
-            pack.Note = "含 PTC、浓度公式/a/b/c/α/增益/T0、通道温补、零偏d、锁相与输出模式。不含 0047 光强零点与触发寄存器。";
+            pack.Note = "含 PTC、浓度公式/a/b/c/α/增益/T0、通道温补、零偏d、锁相与输出模式。不含 0047 光强零点与触发寄存器。旧固件无的寄存器（如 0075）读失败时记为 0。";
             pack.Regs = new List<t_ProbeCalReg>(Items.Length);
+            pack.Miss = new List<string>();
             for (i = 0; i < Items.Length; i++)
             {
-                raw = (ushort)proto.ReadHoldingRegister(Items[i].Addr);
                 row = new t_ProbeCalReg();
                 row.Addr = Items[i].Addr;
                 row.Name = Items[i].Name;
                 row.Group = Items[i].Group;
-                row.Val = raw;
+                try
+                {
+                    raw = (ushort)proto.ReadHoldingRegister(Items[i].Addr);
+                    row.Val = raw;
+                    row.Def = 0;
+                }
+                catch
+                {
+                    /* 旧版探头可能没有 0075 等新寄存器，按 0 占位继续导出 */
+                    raw = 0;
+                    row.Val = 0;
+                    row.Def = 1;
+                    pack.Miss.Add("0x" + Items[i].Addr.ToString("X4", CultureInfo.InvariantCulture)
+                        + " " + Items[i].Name);
+                }
                 row.Hex = "0x" + raw.ToString("X4", CultureInfo.InvariantCulture);
                 pack.Regs.Add(row);
             }
@@ -159,36 +177,47 @@ namespace ModbusASCIIClient.Services
                         io.Fail++;
                         break;
                     default:
-                        try
+                        /* 导出时因旧固件缺省为 0 的项，写回旧固件再跳过，避免超时 */
+                        switch ((row.Def != 0) && (row.Val == 0) ? 1 : 0)
                         {
-                            proto.WriteSingleRegister(row.Addr, row.Val);
-                            switch (verify ? 1 : 0)
-                            {
-                                case 1:
-                                    got = (ushort)proto.ReadHoldingRegister(row.Addr);
-                                    switch (got == row.Val ? 1 : 0)
+                            case 1:
+                                io.Skip++;
+                                break;
+                            default:
+                                try
+                                {
+                                    proto.WriteSingleRegister(row.Addr, row.Val);
+                                    switch (verify ? 1 : 0)
                                     {
                                         case 1:
-                                            io.Ok++;
+                                            got = (ushort)proto.ReadHoldingRegister(row.Addr);
+                                            switch (got == row.Val ? 1 : 0)
+                                            {
+                                                case 1:
+                                                    io.Ok++;
+                                                    break;
+                                                default:
+                                                    io.Mismatch++;
+                                                    break;
+                                            }
                                             break;
                                         default:
-                                            io.Mismatch++;
+                                            io.Ok++;
                                             break;
                                     }
-                                    break;
-                                default:
-                                    io.Ok++;
-                                    break;
-                            }
-                        }
-                        catch
-                        {
-                            io.Fail++;
+                                }
+                                catch
+                                {
+                                    /* 目标板不支持该寄存器时跳过，不当作整包失败 */
+                                    io.Skip++;
+                                }
+                                break;
                         }
                         break;
                 }
             }
             io.Msg = "写入成功 " + io.Ok.ToString(CultureInfo.InvariantCulture)
+                + "，跳过 " + io.Skip.ToString(CultureInfo.InvariantCulture)
                 + "，失败 " + io.Fail.ToString(CultureInfo.InvariantCulture)
                 + (verify
                     ? ("，回读不符 " + io.Mismatch.ToString(CultureInfo.InvariantCulture))
@@ -256,6 +285,15 @@ namespace ModbusASCIIClient.Services
                     sb.Append(string.IsNullOrEmpty(pack.ProbeVer) ? "?" : pack.ProbeVer);
                     sb.Append("  寄存器=");
                     sb.Append((pack.Regs == null) ? 0 : pack.Regs.Count);
+                    switch ((pack.Miss != null) && (pack.Miss.Count > 0) ? 1 : 0)
+                    {
+                        case 1:
+                            sb.Append("  缺省为0=");
+                            sb.Append(pack.Miss.Count);
+                            break;
+                        default:
+                            break;
+                    }
                     sb.Append("  于 ");
                     sb.Append(string.IsNullOrEmpty(pack.At) ? "?" : pack.At);
                     return sb.ToString();
