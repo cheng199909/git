@@ -7730,6 +7730,7 @@ namespace Sf6.Wpf
             if (SigTime != null) { SigTime.Ch_Reset(); SigTime.Ch_AxisName("ppm", "残差 ppm"); }
             if (SigFft != null) { SigFft.Ch_Reset(); SigFft.Ch_Xy("频率 Hz", "幅值 ppm"); }
             if (TecPage != null) { TecPage.Tec_ClrChart(); }
+            if (Dmt != null) { Dmt.Dmt_ClrChart(); }
             LastSig = new t_SigPack();
             switch (Host != null ? 1 : 0)
             {
@@ -7770,6 +7771,14 @@ namespace Sf6.Wpf
 
         private void BtnSaveData_Click(object sender, RoutedEventArgs e)
         {
+            switch ((WorkMode == 4) && (Dmt != null) ? 1 : 0)
+            {
+                case 1:
+                    Dmt.Dmt_Save();
+                    return;
+                default:
+                    break;
+            }
             SaveFileDialog dlg = new SaveFileDialog { Filter = "CSV|*.csv", FileName = "sf6.csv" };
             StringBuilder sb;
             t_MonitorBuf m;

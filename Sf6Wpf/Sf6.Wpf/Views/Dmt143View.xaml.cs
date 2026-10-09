@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using Microsoft.Win32;
 using ModbusASCIIClient.Models;
 using ModbusASCIIClient.Services;
@@ -30,13 +31,23 @@ namespace Sf6.Wpf.Views
         private readonly object JobLock = new object();
         private readonly Queue<Action> Jobs = new Queue<Action>();
         private readonly AutoResetEvent Wake = new AutoResetEvent(false);
-        private readonly List<string> Rows = new List<string>();
-        private readonly RingBuffer<DateTime> TsTdf = new RingBuffer<DateTime>(2000);
-        private readonly RingBuffer<double> Ytdf = new RingBuffer<double>(2000);
-        private readonly RingBuffer<DateTime> TsTdfa = new RingBuffer<DateTime>(2000);
-        private readonly RingBuffer<double> Ytdfa = new RingBuffer<double>(2000);
-        private readonly RingBuffer<DateTime> TsH2o = new RingBuffer<DateTime>(2000);
-        private readonly RingBuffer<double> Yh2o = new RingBuffer<double>(2000);
+        private const int MaxPts = 10000;
+        private readonly RingBuffer<DateTime> Ts = new RingBuffer<DateTime>(MaxPts);
+        private readonly RingBuffer<double> Ytdf = new RingBuffer<double>(MaxPts);
+        private readonly RingBuffer<double> Ytdfa = new RingBuffer<double>(MaxPts);
+        private readonly RingBuffer<double> Yh2o = new RingBuffer<double>(MaxPts);
+        private readonly RingBuffer<double> Yrh = new RingBuffer<double>(MaxPts);
+        private readonly RingBuffer<string> Ystat = new RingBuffer<string>(MaxPts);
+        private readonly RingBuffer<string> Yerr = new RingBuffer<string>(MaxPts);
+        private int CropIdx = -1;
+        private System.Windows.Point CropDown;
+        private bool UiReady;
+        private string InfoModel = "";
+        private string InfoSerial = "";
+        private string InfoPress = "";
+        private string InfoFilt = "";
+        private string InfoMode = "";
+        private string AxisT = "露点";
         private Thread Th;
         private volatile bool Alive = true;
         private volatile bool Auto;
@@ -76,6 +87,97 @@ namespace Sf6.Wpf.Views
             Th.IsBackground = true;
             Th.Name = "DMT143";
             Th.Start();
+            UiReady = true;
+        }
+
+        public void Dmt_ClrChart()
+        {
+            Ts.Clear();
+            Ytdf.Clear();
+            Ytdfa.Clear();
+            Yh2o.Clear();
+            Yrh.Clear();
+            Ystat.Clear();
+            Yerr.Clear();
+            CropIdx = -1;
+            switch (LblCrop != null ? 1 : 0)
+            {
+                case 1:
+                    LblCrop.Text = "";
+                    break;
+                default:
+                    break;
+            }
+            switch (Live != null ? 1 : 0)
+            {
+                case 1:
+                    Live.Ch_Reset();
+                    Live.Ch_AxisName(AxisT, "ppm");
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        public void Dmt_Save()
+        {
+            SaveFileDialog dlg;
+            StringBuilder sb;
+            int i;
+            int n;
+            dlg = new SaveFileDialog();
+            dlg.Filter = "CSV|*.csv";
+            dlg.FileName = "dmt143.csv";
+            switch (dlg.ShowDialog() == true ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            sb = new StringBuilder();
+            sb.Append("# 型号=");
+            sb.Append(InfoModel);
+            sb.Append(" 序列号=");
+            sb.Append(InfoSerial);
+            sb.Append(" 压力=");
+            sb.Append(InfoPress);
+            sb.Append(" 滤波=");
+            sb.Append(InfoFilt);
+            sb.Append(" 模式=");
+            sb.Append(InfoMode);
+            sb.Append(" 单位=");
+            sb.Append(AxisT);
+            sb.Append(" 点数=");
+            sb.AppendLine(Ts.Count.ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("时间,露点,大气露点,H2O,RH,状态,错误");
+            n = Ts.Count;
+            for (i = 0; i < n; i++)
+            {
+                sb.Append(Ts[i].ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture));
+                sb.Append(',');
+                sb.Append(CsvAt(Ytdf, i));
+                sb.Append(',');
+                sb.Append(CsvAt(Ytdfa, i));
+                sb.Append(',');
+                sb.Append(CsvAt(Yh2o, i));
+                sb.Append(',');
+                sb.Append(CsvAt(Yrh, i));
+                sb.Append(',');
+                sb.Append(AtText(Ystat, i));
+                sb.Append(',');
+                sb.Append(AtText(Yerr, i));
+                sb.AppendLine();
+            }
+            try
+            {
+                File.WriteAllText(dlg.FileName, sb.ToString(), Encoding.UTF8);
+                UiLog("已保存 " + n.ToString(CultureInfo.InvariantCulture) + " 点");
+            }
+            catch (Exception ex)
+            {
+                UiLog(ex.Message);
+            }
         }
 
         public void Dmt_Stop()
@@ -425,35 +527,30 @@ namespace Sf6.Wpf.Views
                     default:
                         break;
                 }
-                switch (double.IsNaN(s.Tdf) ? 0 : 1)
+                switch ((s.UnitT.Length > 0) && (s.UnitT != AxisT) ? 1 : 0)
                 {
                     case 1:
-                        TsTdf.Add(s.At);
-                        Ytdf.Add(s.Tdf);
+                        AxisT = s.UnitT;
+                        switch (Live != null ? 1 : 0)
+                        {
+                            case 1:
+                                Live.Ch_AxisName(AxisT, "ppm");
+                                break;
+                            default:
+                                break;
+                        }
                         break;
                     default:
                         break;
                 }
-                switch (double.IsNaN(s.Tdfa) ? 0 : 1)
-                {
-                    case 1:
-                        TsTdfa.Add(s.At);
-                        Ytdfa.Add(s.Tdfa);
-                        break;
-                    default:
-                        break;
-                }
-                switch (double.IsNaN(s.H2o) ? 0 : 1)
-                {
-                    case 1:
-                        TsH2o.Add(s.At);
-                        Yh2o.Add(s.H2o);
-                        break;
-                    default:
-                        break;
-                }
+                Ts.Add(s.At);
+                Ytdf.Add(s.Tdf);
+                Ytdfa.Add(s.Tdfa);
+                Yh2o.Add(s.H2o);
+                Yrh.Add(s.Rh);
+                Ystat.Add(s.Stars ? "无效" : (s.Stat ?? ""));
+                Yerr.Add(s.ErrBits ?? "");
                 Paint();
-                Remember(s);
                 switch (double.TryParse(TxtAlarm.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out alarm)
                     && !double.IsNaN(s.Tdf) ? 1 : 0)
                 {
@@ -506,6 +603,11 @@ namespace Sf6.Wpf.Views
                 sb.AppendLine();
                 sb.Append("上电后约 2 秒才有测量。化学清除或自动校准时读数可能暂停。");
                 LblInfo.Text = sb.ToString();
+                InfoModel = info.Model;
+                InfoSerial = info.Serial;
+                InfoPress = info.Pressure;
+                InfoFilt = info.Filter;
+                InfoMode = info.SerialMode;
                 switch (info.SerialMode.IndexOf("POLL", StringComparison.OrdinalIgnoreCase) >= 0 ? 1 : 0)
                 {
                     case 1:
@@ -589,65 +691,67 @@ namespace Sf6.Wpf.Views
                 case 0:
                     return;
                 default:
-                switch (TsTdf.Count > 0 ? 1 : 0)
-                {
-                    case 1:
-                        Live.Ch_Put("tdf", "露点 Tdf", TsTdf, Ytdf, 0);
-                        break;
-                    default:
-                        break;
-                }
-                switch (TsTdfa.Count > 0 ? 1 : 0)
-                {
-                    case 1:
-                        Live.Ch_Put("tdfa", "大气露点", TsTdfa, Ytdfa, 0);
-                        break;
-                    default:
-                        break;
-                }
-                switch (TsH2o.Count > 0 ? 1 : 0)
-                {
-                    case 1:
-                        Live.Ch_Put("h2o", "H2O", TsH2o, Yh2o, 1);
-                        break;
-                    default:
-                        break;
-                }
-                Live.Ch_Refresh();
-                break;
+                    PutLine("tdf", "露点", ChkShowTdf, Ytdf, 0);
+                    PutLine("tdfa", "大气露点", ChkShowTdfa, Ytdfa, 0);
+                    PutLine("h2o", "湿度", ChkShowH2o, Yh2o, 1);
+                    Live.Ch_Refresh();
+                    break;
             }
         }
 
-        private void Remember(t_DmtSample s)
+        private void PutLine(string id, string name, CheckBox chk, RingBuffer<double> ys, int axis)
         {
-            StringBuilder sb;
-            switch (Rows.Count > 20000 ? 1 : 0)
+            switch ((chk != null) && (chk.IsChecked == true) && (Ts.Count > 0) ? 1 : 0)
             {
                 case 1:
-                    Rows.RemoveRange(0, 4000);
+                    Live.Ch_Put(id, name, Ts, ys, axis);
                     break;
                 default:
+                    Live.Ch_Show(id, false);
                     break;
             }
-            sb = new StringBuilder();
-            sb.Append(s.At.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
-            sb.Append(',');
-            sb.Append(CsvNum(s.Tdf));
-            sb.Append(',');
-            sb.Append(s.UnitT);
-            sb.Append(',');
-            sb.Append(CsvNum(s.Tdfa));
-            sb.Append(',');
-            sb.Append(CsvNum(s.H2o));
-            sb.Append(',');
-            sb.Append(s.UnitH);
-            sb.Append(',');
-            sb.Append(CsvNum(s.Rh));
-            sb.Append(',');
-            sb.Append(Dmt143Parse.StatText(s.Stat));
-            sb.Append(',');
-            sb.Append(s.ErrBits);
-            Rows.Add(sb.ToString());
+        }
+
+        private void PushSkin()
+        {
+            switch (Live == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    Live.Ch_Skin("tdf", SkinOf(CmbStTdf), HexOf(BtnColTdf));
+                    Live.Ch_Skin("tdfa", SkinOf(CmbStTdfa), HexOf(BtnColTdfa));
+                    Live.Ch_Skin("h2o", SkinOf(CmbStH2o), HexOf(BtnColH2o));
+                    break;
+            }
+        }
+
+        private static int SkinOf(ComboBox box)
+        {
+            int i;
+            i = (box == null) ? 1 : box.SelectedIndex;
+            switch ((i < 0) || (i > 2) ? 1 : 0)
+            {
+                case 1:
+                    return 1;
+                default:
+                    return i;
+            }
+        }
+
+        private static string HexOf(Button b)
+        {
+            SolidColorBrush br;
+            Color c;
+            br = (b == null) ? null : (b.Background as SolidColorBrush);
+            switch (br == null ? 1 : 0)
+            {
+                case 1:
+                    return "#00789C";
+                default:
+                    c = br.Color;
+                    return "#" + c.R.ToString("X2") + c.G.ToString("X2") + c.B.ToString("X2");
+            }
         }
 
         private void UiLog(string msg)
@@ -721,11 +825,11 @@ namespace Sf6.Wpf.Views
             try
             {
                 Live = new ChartLive(PlotDew);
-                Live.Ch_AxisName("露点", "ppm");
-                Live.Ch_Skin("tdf", 1, "#00789C");
-                Live.Ch_Skin("tdfa", 1, "#2E7D57");
-                Live.Ch_Skin("h2o", 1, "#C43A34");
+                Live.Ch_AxisName(AxisT, "ppm");
+                ApplyCap();
+                PushSkin();
                 ChartOn = true;
+                Paint();
             }
             catch (Exception ex)
             {
@@ -845,49 +949,280 @@ namespace Sf6.Wpf.Views
             });
         }
 
-        private void BtnCsv_Click(object sender, RoutedEventArgs e)
+        private void BtnCsv_Click(object sender, RoutedEventArgs e) { Dmt_Save(); }
+
+        private void BtnClr_Click(object sender, RoutedEventArgs e) { Dmt_ClrChart(); }
+
+        private void BtnZoomReset_Click(object sender, RoutedEventArgs e)
         {
-            SaveFileDialog dlg;
-            string[] copy;
-            dlg = new SaveFileDialog();
-            dlg.Filter = "CSV|*.csv";
-            dlg.FileName = "dmt143.csv";
-            switch (dlg.ShowDialog() == true ? 1 : 0)
+            switch (Live == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    PlotDew.Plot.Axes.AutoScale();
+                    PlotDew.Refresh();
+                    break;
+            }
+        }
+
+        private void BtnCropBefore_Click(object sender, RoutedEventArgs e) { DoCrop(0); }
+
+        private void BtnCropAfter_Click(object sender, RoutedEventArgs e) { DoCrop(1); }
+
+        private void Plot_MouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            System.Windows.Point p;
+            ScottPlot.Coordinates xy;
+            int i;
+            string s;
+            p = e.GetPosition(PlotDew);
+            s = "";
+            i = -1;
+            try
+            {
+                xy = PlotDew.Plot.GetCoordinates((float)p.X, (float)p.Y);
+                i = ChartLive.Ch_Near(xy.X, Ts);
+            }
+            catch
+            {
+            }
+            switch ((i >= 0) && (i < Ts.Count) ? 1 : 0)
+            {
+                case 1:
+                    s = Ts[i].ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture)
+                        + "  露点 " + Hover(Ytdf, i)
+                        + "  大气 " + Hover(Ytdfa, i)
+                        + "  H2O " + Hover(Yh2o, i);
+                    break;
+                default:
+                    break;
+            }
+            LblCross.Text = s;
+            LblCross.Visibility = (s.Length > 0) ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void Plot_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            LblCross.Text = "";
+            LblCross.Visibility = Visibility.Collapsed;
+        }
+
+        private void Plot_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            CropDown = e.GetPosition(PlotDew);
+        }
+
+        private void Plot_MouseUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            System.Windows.Point p;
+            ScottPlot.Coordinates xy;
+            int i;
+            double dx;
+            double dy;
+            p = e.GetPosition(PlotDew);
+            dx = p.X - CropDown.X;
+            dy = p.Y - CropDown.Y;
+            switch (((dx * dx) + (dy * dy)) > 36 ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            i = -1;
+            try
+            {
+                xy = PlotDew.Plot.GetCoordinates((float)p.X, (float)p.Y);
+                i = ChartLive.Ch_Near(xy.X, Ts);
+            }
+            catch
+            {
+            }
+            switch ((i >= 0) && (i < Ts.Count) && (Live != null) ? 1 : 0)
+            {
+                case 1:
+                    CropIdx = i;
+                    Live.Ch_VLine("crop", Ts[i].ToOADate(), "#C43A34", "切点");
+                    Live.Ch_Flush();
+                    LblCrop.Text = "切点 " + Ts[i].ToString("HH:mm:ss", CultureInfo.InvariantCulture)
+                        + "  (#" + (i + 1).ToString(CultureInfo.InvariantCulture)
+                        + "/" + Ts.Count.ToString(CultureInfo.InvariantCulture) + ")";
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        /* side=0 删此前（保留切点及之后）；side=1 删此后（保留切点及之前）。 */
+        private void DoCrop(int side)
+        {
+            int n;
+            int start;
+            int end;
+            string msg;
+            n = Ts.Count;
+            switch ((CropIdx < 0) || (CropIdx >= n) ? 1 : 0)
+            {
+                case 1:
+                    UiLog("请先在图上单击，定位要裁切的时刻。");
+                    return;
+                default:
+                    break;
+            }
+            switch (side)
+            {
+                case 1:
+                    start = 0;
+                    end = CropIdx + 1;
+                    msg = "删除切点之后的数据？切点时刻保留。";
+                    break;
+                default:
+                    start = CropIdx;
+                    end = n;
+                    msg = "删除切点之前的数据？切点时刻保留。";
+                    break;
+            }
+            switch (MessageBox.Show(msg, "裁切图表", MessageBoxButton.YesNo, MessageBoxImage.Warning)
+                == MessageBoxResult.Yes ? 1 : 0)
             {
                 case 0:
                     return;
                 default:
-                    copy = Rows.ToArray();
                     break;
             }
-            try
-            {
-                File.WriteAllText(dlg.FileName,
-                    "时间,Tdf,温度单位,Tdfa,H2O,湿度单位,RH,状态,错误位\r\n" + string.Join("\r\n", copy),
-                    new UTF8Encoding(true));
-                UiLog("已导出 " + dlg.FileName);
-            }
-            catch (Exception ex)
-            {
-                UiLog(ex.Message);
-            }
-        }
-
-        private void BtnClr_Click(object sender, RoutedEventArgs e)
-        {
-            TsTdf.Clear();
-            Ytdf.Clear();
-            TsTdfa.Clear();
-            Ytdfa.Clear();
-            TsH2o.Clear();
-            Yh2o.Clear();
-            Rows.Clear();
+            Ts.KeepRange(start, end);
+            Ytdf.KeepRange(start, end);
+            Ytdfa.KeepRange(start, end);
+            Yh2o.KeepRange(start, end);
+            Yrh.KeepRange(start, end);
+            Ystat.KeepRange(start, end);
+            Yerr.KeepRange(start, end);
+            CropIdx = (Ts.Count < 1) ? -1 : ((side == 1) ? (Ts.Count - 1) : 0);
             switch (Live != null ? 1 : 0)
             {
                 case 1:
                     Live.Ch_Reset();
+                    Live.Ch_AxisName(AxisT, "ppm");
+                    Paint();
+                    switch ((CropIdx >= 0) && (CropIdx < Ts.Count) ? 1 : 0)
+                    {
+                        case 1:
+                            Live.Ch_VLine("crop", Ts[CropIdx].ToOADate(), "#C43A34", "切点");
+                            Live.Ch_Flush();
+                            break;
+                        default:
+                            break;
+                    }
                     break;
                 default:
+                    break;
+            }
+            LblCrop.Text = "已裁切，剩 " + Ts.Count.ToString(CultureInfo.InvariantCulture) + " 点";
+        }
+
+        private void CmbChartN_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            switch (UiReady ? 1 : 0)
+            {
+                case 1:
+                    ApplyCap();
+                    Paint();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void ChartSkin_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            switch (UiReady ? 1 : 0)
+            {
+                case 1:
+                    PushSkin();
+                    Paint();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void ChartOpt_Changed(object sender, RoutedEventArgs e)
+        {
+            switch (UiReady ? 1 : 0)
+            {
+                case 1:
+                    Paint();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void BtnCol_Click(object sender, RoutedEventArgs e)
+        {
+            Button b;
+            System.Windows.Forms.ColorDialog dlg;
+            SolidColorBrush br;
+            b = sender as Button;
+            switch (b == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    dlg = new System.Windows.Forms.ColorDialog();
+                    br = b.Background as SolidColorBrush;
+                    switch (br == null ? 1 : 0)
+                    {
+                        case 0:
+                            dlg.Color = System.Drawing.Color.FromArgb(br.Color.R, br.Color.G, br.Color.B);
+                            break;
+                        default:
+                            break;
+                    }
+                    switch (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK ? 1 : 0)
+                    {
+                        case 1:
+                            b.Background = new SolidColorBrush(Color.FromRgb(dlg.Color.R, dlg.Color.G, dlg.Color.B));
+                            PushSkin();
+                            Paint();
+                            SaveCfg();
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        private void ApplyCap()
+        {
+            ComboBoxItem it;
+            int n;
+            switch (Live == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    it = CmbChartN.SelectedItem as ComboBoxItem;
+                    n = 400;
+                    switch (it == null ? 1 : 0)
+                    {
+                        case 0:
+                            int.TryParse(it.Content as string, NumberStyles.Integer, CultureInfo.InvariantCulture, out n);
+                            break;
+                        default:
+                            break;
+                    }
+                    switch (n < 400 ? 1 : 0)
+                    {
+                        case 1:
+                            n = 400;
+                            break;
+                        default:
+                            break;
+                    }
+                    Live.Ch_Cap(n);
                     break;
             }
         }
@@ -1695,14 +2030,38 @@ namespace Sf6.Wpf.Views
             }
         }
 
-        private static string CsvNum(double v)
+        private static string Hover(RingBuffer<double> xs, int i)
         {
-            switch (double.IsNaN(v) ? 1 : 0)
+            switch ((xs == null) || (i < 0) || (i >= xs.Count) || double.IsNaN(xs[i]) ? 1 : 0)
+            {
+                case 1:
+                    return "—";
+                default:
+                    return xs[i].ToString("0.00", CultureInfo.InvariantCulture);
+            }
+        }
+
+        private static string CsvAt(RingBuffer<double> xs, int i)
+        {
+            switch ((xs == null) || (i < 0) || (i >= xs.Count) || double.IsNaN(xs[i]) ? 1 : 0)
             {
                 case 1:
                     return "";
                 default:
-                    return v.ToString("0.####", CultureInfo.InvariantCulture);
+                    return xs[i].ToString("0.00", CultureInfo.InvariantCulture);
+            }
+        }
+
+        private static string AtText(RingBuffer<string> xs, int i)
+        {
+            string s;
+            switch ((xs == null) || (i < 0) || (i >= xs.Count) ? 1 : 0)
+            {
+                case 1:
+                    return "";
+                default:
+                    s = xs[i] ?? "";
+                    return s.Replace(",", " ").Replace("\r", " ").Replace("\n", " ");
             }
         }
 
@@ -1756,6 +2115,17 @@ namespace Sf6.Wpf.Views
                 ChkBeep.IsChecked = cfg.Beep;
                 ChkPoll.IsChecked = cfg.Poll;
                 ChkRts.IsChecked = cfg.Rts;
+                ChkShowTdf.IsChecked = cfg.ShowTdf;
+                ChkShowTdfa.IsChecked = cfg.ShowTdfa;
+                ChkShowH2o.IsChecked = cfg.ShowH2o;
+                switch ((cfg.ChartIndex >= 0) && (cfg.ChartIndex < CmbChartN.Items.Count) ? 1 : 0)
+                {
+                    case 1:
+                        CmbChartN.SelectedIndex = cfg.ChartIndex;
+                        break;
+                    default:
+                        break;
+                }
             }
             catch
             {
@@ -1778,6 +2148,10 @@ namespace Sf6.Wpf.Views
                 cfg.Poll = ChkPoll.IsChecked == true;
                 cfg.Rts = ChkRts.IsChecked == true;
                 cfg.Beep = ChkBeep.IsChecked == true;
+                cfg.ShowTdf = ChkShowTdf.IsChecked == true;
+                cfg.ShowTdfa = ChkShowTdfa.IsChecked == true;
+                cfg.ShowH2o = ChkShowH2o.IsChecked == true;
+                cfg.ChartIndex = CmbChartN.SelectedIndex;
                 double a;
                 switch (double.TryParse(TxtAlarm.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out a) ? 1 : 0)
                 {
@@ -1810,5 +2184,9 @@ namespace Sf6.Wpf.Views
         public bool Beep { get; set; }
         public bool Poll { get; set; }
         public bool Rts { get; set; }
+        public bool ShowTdf { get; set; } = true;
+        public bool ShowTdfa { get; set; } = true;
+        public bool ShowH2o { get; set; } = true;
+        public int ChartIndex { get; set; }
     }
 }
