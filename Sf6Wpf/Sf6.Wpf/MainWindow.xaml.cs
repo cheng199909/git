@@ -5429,6 +5429,12 @@ namespace Sf6.Wpf
                                 ModbusRegisterMap.PolyCHAddr, ModbusRegisterMap.PolyCLAddr, "拟合c");
                             await FinishPolyWrite(ok, "拟合c");
                             break;
+                        case "zerobiascal":
+                            await TrigZeroBiasCalAsync();
+                            break;
+                        case "facreset":
+                            await TrigFacResetAsync();
+                            break;
                         default:
                             ok = TryRegWriteOne(key, out row);
                             switch (ok)
@@ -5460,7 +5466,7 @@ namespace Sf6.Wpf
             }
         }
 
-        /* 写 0047=1 会触发探头零点校准，需确认 */
+        /* 写 0047=1 会触发探头零点校准；会先清零偏 0075 */
         private static bool ConfirmZeroWrite(t_RegW row)
         {
             bool go;
@@ -5468,7 +5474,8 @@ namespace Sf6.Wpf
             switch ((row.Addr == ModbusRegisterMap.ZeroAddr) && (row.Val == 1) ? 1 : 0)
             {
                 case 1:
-                    go = MessageBox.Show("向零点寄存器 0047 写入 1 将触发探头零点校准，确认？",
+                    go = MessageBox.Show(
+                        "将先写 0075=0 清零偏 d，再向 0047 写 1 触发传统零点校准，确认？",
                         "零点写入", MessageBoxButton.YesNo) == MessageBoxResult.Yes;
                     break;
                 default:
@@ -5481,6 +5488,27 @@ namespace Sf6.Wpf
         {
             int ok;
             ushort adr;
+            switch ((row.Addr == ModbusRegisterMap.ZeroAddr) && (row.Val == 1) ? 1 : 0)
+            {
+                case 1:
+                    ok = PutReg(new t_RegW
+                    {
+                        Addr = ModbusRegisterMap.ZeroBiasAddr,
+                        Val = 0,
+                        Name = "零偏d清零"
+                    });
+                    switch (ok)
+                    {
+                        case 1:
+                            break;
+                        default:
+                            Tip("清零偏 0075 失败，已中止传统零点");
+                            return;
+                    }
+                    break;
+                default:
+                    break;
+            }
             ok = PutReg(row);
             switch ((ok == 1) && (row.Addr == ModbusRegisterMap.AdrAddr) ? 1 : 0)
             {
@@ -5488,6 +5516,62 @@ namespace Sf6.Wpf
                     adr = row.Val;
                     Hub.Proto.SetSlaveId(adr);
                     TxtSlave.Text = adr.ToString(CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        /* 读 0076 触发探头零偏校准，再刷新 0075 */
+        private async Task TrigZeroBiasCalAsync()
+        {
+            bool go;
+            go = MessageBox.Show(
+                "通氮气稳定后，读 0076 将触发探头零偏校准（不改 R0）。继续？",
+                "零偏校准", MessageBoxButton.YesNo) == MessageBoxResult.Yes;
+            switch (go ? 1 : 0)
+            {
+                case 1:
+                    Tip("正在触发零偏校准…");
+                    try
+                    {
+                        await Task.Run(() => Hub.Proto.ReadHoldingRegister(ModbusRegisterMap.ZeroBiasCalAddr));
+                        Hub.Hub_RecOp("写寄存器", "零偏校准读0076", CurTab());
+                        Log("已读 0x0076 触发零偏校准");
+                        await ReadRegsAsync();
+                        Tip("零偏校准已触发，0075 已刷新");
+                    }
+                    catch (Exception ex)
+                    {
+                        Tip("零偏校准失败: " + ex.Message);
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        /* 写 0077=1 恢复探头出厂设置 */
+        private async Task TrigFacResetAsync()
+        {
+            bool go;
+            t_RegW row;
+            go = MessageBox.Show(
+                "向 0077 写入 1 将恢复探头出厂设置，确认？",
+                "恢复出厂", MessageBoxButton.YesNo) == MessageBoxResult.Yes;
+            switch (go ? 1 : 0)
+            {
+                case 1:
+                    row = new t_RegW
+                    {
+                        Addr = ModbusRegisterMap.FacResetAddr,
+                        Val = 1,
+                        Name = "恢复出厂"
+                    };
+                    ApplyPutReg(row);
+                    Hub.Hub_RecOp("写寄存器", row.Name, CurTab());
+                    await ReadRegsAsync();
+                    Tip("已写 0077=1");
                     break;
                 default:
                     break;
@@ -5632,7 +5716,8 @@ namespace Sf6.Wpf
                 new t_RegBox { Addr = ModbusRegisterMap.PolyCLAddr, Box = TxtPolyCL, Kind = 2 },
                 new t_RegBox { Addr = ModbusRegisterMap.FitAlphaAddr, Box = TxtFitAlphaRaw, Kind = 1 },
                 new t_RegBox { Addr = ModbusRegisterMap.FitGainAddr, Box = TxtFitGain, Kind = 0 },
-                new t_RegBox { Addr = ModbusRegisterMap.FitT0Addr, Box = TxtFitT0Raw, Kind = 0 }
+                new t_RegBox { Addr = ModbusRegisterMap.FitT0Addr, Box = TxtFitT0Raw, Kind = 0 },
+                new t_RegBox { Addr = ModbusRegisterMap.ZeroBiasAddr, Box = TxtZeroBiasRaw, Kind = 1 }
             };
         }
 
@@ -5643,7 +5728,7 @@ namespace Sf6.Wpf
             t_RegW row;
             int i;
             int ok;
-            keys = new[] { "filt", "lockin", "adr", "pwm", "zero", "span", "fitgain", "fitt0", "cmodel", "ctrim", "fitalpha", "ktyr", "ktya", "ktybh", "ktybl" };
+            keys = new[] { "filt", "lockin", "adr", "pwm", "zero", "span", "fitgain", "fitt0", "cmodel", "ctrim", "fitalpha", "zerobias", "ktyr", "ktya", "ktybh", "ktybl" };
             xs = new List<t_RegW>();
             for (i = 0; i < keys.Length; i++)
             {
@@ -5864,7 +5949,33 @@ namespace Sf6.Wpf
                     break;
             }
             FillFitT0FromRaw();
+            FillZeroBiasFromRaw();
             PushConcRegs();
+        }
+
+        private void FillZeroBiasFromRaw()
+        {
+            int raw;
+            double d;
+            string t;
+            t = (TxtZeroBiasRaw != null) ? (TxtZeroBiasRaw.Text ?? "") : "";
+            t = t.Trim();
+            switch ((t.Length == 0) || (t == "失败") ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    switch (int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out raw) ? 1 : 0)
+                    {
+                        case 1:
+                            d = raw / ModbusRegisterMap.ZeroBiasScale;
+                            TxtZeroBias.Text = d.ToString("G7", CultureInfo.InvariantCulture);
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
         }
 
         private void FillFitT0FromRaw()
@@ -6169,6 +6280,38 @@ namespace Sf6.Wpf
                     break;
                 case "fitt0":
                     ok = FillFitT0(out row);
+                    break;
+                case "zerobias":
+                    ok = FillZeroBias(out row);
+                    break;
+                default:
+                    break;
+            }
+            return ok;
+        }
+
+        private int FillZeroBias(out t_RegW row)
+        {
+            double d;
+            int n;
+            int ok;
+            row = new t_RegW();
+            ok = 0;
+            d = 0;
+            switch ((TxtZeroBias != null) && double.TryParse((TxtZeroBias.Text ?? "").Trim(),
+                NumberStyles.Float, CultureInfo.InvariantCulture, out d) ? 1 : 0)
+            {
+                case 1:
+                    n = (int)Math.Round(d * ModbusRegisterMap.ZeroBiasScale);
+                    n = (n > 32767) ? 32767 : n;
+                    n = (n < -32768) ? -32768 : n;
+                    row = new t_RegW
+                    {
+                        Addr = ModbusRegisterMap.ZeroBiasAddr,
+                        Val = (ushort)(short)n,
+                        Name = "零偏d"
+                    };
+                    ok = 1;
                     break;
                 default:
                     break;

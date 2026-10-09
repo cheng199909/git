@@ -32,8 +32,13 @@ namespace ModbusASCIIClient.Models
         public const ushort FitGainAddr = 0x0073;
         /* T25 / 归一 T0：寄存器值 = ℃ × 100，默认 25℃→2500 */
         public const ushort FitT0Addr = 0x0074;
+        /* 零偏 d：寄存器值 = ppm × 100（有符号）；读 0076 触发零偏校准；写 0077=1 恢复出厂 */
+        public const ushort ZeroBiasAddr = 0x0075;
+        public const ushort ZeroBiasCalAddr = 0x0076;
+        public const ushort FacResetAddr = 0x0077;
         public const double ConcTrimScale = 100000.0;
         public const double FitT0Scale = 100.0;
+        public const double ZeroBiasScale = 100.0;
         public const ushort VerAddr = 0x0084;
         public const ushort Ver2Addr = 0x0085;
         public const ushort SnYmAddr = 0x0086;

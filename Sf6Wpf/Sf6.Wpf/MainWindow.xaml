@@ -643,6 +643,23 @@
                                             </DockPanel>
                                             <TextBlock Text="0074 = T25×100，与浓度算法「归一 T0」同一量。填 ℃（默认 25），写入时×100。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,6"/>
+                                            <TextBlock Text="零偏 0075～0077：0075=d（ppm×100，有符号）。读 0076 触发零偏校准（通氮气）。写 0077=1 恢复出厂。传统写 0047=1 前会先清 0075。"
+                                                       TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,4"/>
+                                            <DockPanel>
+                                                <Label Content="零偏d 0075" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="zerobias" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtZeroBias" Text="0"/>
+                                            </DockPanel>
+                                            <DockPanel Visibility="Collapsed">
+                                                <TextBox x:Name="TxtZeroBiasRaw"/>
+                                            </DockPanel>
+                                            <WrapPanel Margin="0,0,0,6">
+                                                <Button Content="零偏校准(读0076)" Style="{StaticResource OkBtn}" Margin="0,0,8,0"
+                                                        Tag="zerobiascal" Click="BtnRegWriteOne_Click"/>
+                                                <Button Content="恢复出厂(写0077=1)" Style="{StaticResource DangerBtn}"
+                                                        Tag="facreset" Click="BtnRegWriteOne_Click"/>
+                                            </WrapPanel>
                                             <DockPanel><Label Content="出厂零点" Width="96"/><TextBox x:Name="TxtFacZero" IsReadOnly="True"/></DockPanel>
                                             <DockPanel><Label Content="出厂满度" Width="96"/><TextBox x:Name="TxtFacSpan" IsReadOnly="True"/></DockPanel>
                                             <DockPanel><Label Content="版本" Width="96"/><TextBox x:Name="TxtRegVer" IsReadOnly="True"/></DockPanel>
