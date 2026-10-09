@@ -103,6 +103,8 @@ namespace Sf6.Wpf
         private Host718View Host;
         private Host718ChartView HostChart;
         private Dmt143View Dmt;
+        private Dmt143ChartView DmtChart;
+        private Dmt143RecView DmtRec;
         private PipeView Pipe;
         private MultiView Multi;
         private TecView TecPage;
@@ -5173,6 +5175,9 @@ namespace Sf6.Wpf
             SetTab(TabHostChart, mode == 3);
             SetTab(TabPipe, mode == 3);
             SetTab(TabDmt, mode == 4);
+            SetTab(TabDmtChart, mode == 4);
+            SetTab(TabDmtRec, mode == 4);
+            SetTab(TabCal, mode != 4);
             SetTab(TabLog, mode != 0);
             SetTab(TabAi, mode != 0);
             switch ((mode != 1) && (TecPage != null) ? 1 : 0)
@@ -5305,7 +5310,13 @@ namespace Sf6.Wpf
                     try
                     {
                         Dmt = new Dmt143View(Log, Hub.Ports, Hub.Alarms, Hub.Sess);
+                        DmtChart = new Dmt143ChartView();
+                        DmtRec = new Dmt143RecView();
+                        Dmt.Dmt_BindChart(DmtChart);
+                        Dmt.Dmt_BindRec(DmtRec);
                         TabDmt.Content = Dmt;
+                        TabDmtChart.Content = DmtChart;
+                        TabDmtRec.Content = DmtRec;
                     }
                     catch (Exception ex)
                     {

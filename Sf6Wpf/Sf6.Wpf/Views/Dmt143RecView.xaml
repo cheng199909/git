@@ -1,0 +1,19 @@
+<UserControl x:Class="Sf6.Wpf.Views.Dmt143RecView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <DockPanel Margin="8">
+        <TextBlock DockPanel.Dock="Top" Margin="0,0,0,6" Foreground="{StaticResource Muted}"
+                   Text="最近 400 点。列与保存数据相同：时间、露点、大气露点、H2O、RH、状态、错误。"/>
+        <DataGrid x:Name="GridRec" AutoGenerateColumns="False" IsReadOnly="True">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="时间" Binding="{Binding Time}" Width="170"/>
+                <DataGridTextColumn Header="露点" Binding="{Binding Tdf}" Width="90"/>
+                <DataGridTextColumn Header="大气露点" Binding="{Binding Tdfa}" Width="100"/>
+                <DataGridTextColumn Header="H2O" Binding="{Binding H2o}" Width="100"/>
+                <DataGridTextColumn Header="RH" Binding="{Binding Rh}" Width="80"/>
+                <DataGridTextColumn Header="状态" Binding="{Binding Stat}" Width="80"/>
+                <DataGridTextColumn Header="错误" Binding="{Binding Err}" Width="120"/>
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
+</UserControl>

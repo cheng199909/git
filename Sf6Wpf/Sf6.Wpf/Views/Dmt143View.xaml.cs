@@ -9,6 +9,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using ScottPlot.WPF;
 using Microsoft.Win32;
 using ModbusASCIIClient.Models;
 using ModbusASCIIClient.Services;
@@ -61,6 +62,10 @@ namespace Sf6.Wpf.Views
         private string Held = "";
         private ChartLive Live;
         private bool ChartOn;
+        private Dmt143ChartView Chart;
+        private Dmt143RecView Rec;
+        private t_DmtUiCfg CfgMem;
+        private DateTime NextRec = DateTime.MinValue;
 
         #endregion
 
@@ -82,12 +87,109 @@ namespace Sf6.Wpf.Views
             FillBoxes();
             LoadCfg();
             LoadPorts();
-            Loaded += OnLoaded;
             Th = new Thread(Loop);
             Th.IsBackground = true;
             Th.Name = "DMT143";
             Th.Start();
             UiReady = true;
+        }
+
+        public void Dmt_BindChart(Dmt143ChartView chart)
+        {
+            Chart = chart;
+            switch (chart == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    chart.Dc_Hook(this);
+                    break;
+            }
+            try
+            {
+                Live = new ChartLive(chart.PlotDew);
+                Live.Ch_AxisName(AxisT, "ppm");
+                ApplySavedChart();
+                ApplyCap();
+                PushSkin();
+                ChartOn = true;
+                Paint();
+            }
+            catch (Exception ex)
+            {
+                UiLog("曲线初始化失败: " + ex.Message);
+            }
+        }
+
+        public void Dmt_BindRec(Dmt143RecView rec)
+        {
+            Rec = rec;
+            RefreshRec();
+        }
+
+        private WpfPlot PlotDew
+        {
+            get { return (Chart == null) ? null : Chart.PlotDew; }
+        }
+
+        private TextBlock LblCross
+        {
+            get { return (Chart == null) ? null : Chart.LblCross; }
+        }
+
+        private TextBlock LblCrop
+        {
+            get { return (Chart == null) ? null : Chart.LblCrop; }
+        }
+
+        private ComboBox CmbChartN
+        {
+            get { return (Chart == null) ? null : Chart.CmbChartN; }
+        }
+
+        private CheckBox ChkShowTdf
+        {
+            get { return (Chart == null) ? null : Chart.ChkShowTdf; }
+        }
+
+        private CheckBox ChkShowTdfa
+        {
+            get { return (Chart == null) ? null : Chart.ChkShowTdfa; }
+        }
+
+        private CheckBox ChkShowH2o
+        {
+            get { return (Chart == null) ? null : Chart.ChkShowH2o; }
+        }
+
+        private ComboBox CmbStTdf
+        {
+            get { return (Chart == null) ? null : Chart.CmbStTdf; }
+        }
+
+        private ComboBox CmbStTdfa
+        {
+            get { return (Chart == null) ? null : Chart.CmbStTdfa; }
+        }
+
+        private ComboBox CmbStH2o
+        {
+            get { return (Chart == null) ? null : Chart.CmbStH2o; }
+        }
+
+        private Button BtnColTdf
+        {
+            get { return (Chart == null) ? null : Chart.BtnColTdf; }
+        }
+
+        private Button BtnColTdfa
+        {
+            get { return (Chart == null) ? null : Chart.BtnColTdfa; }
+        }
+
+        private Button BtnColH2o
+        {
+            get { return (Chart == null) ? null : Chart.BtnColH2o; }
         }
 
         public void Dmt_ClrChart()
@@ -117,6 +219,7 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
+            RefreshRec();
         }
 
         public void Dmt_Save()
@@ -251,7 +354,7 @@ namespace Sf6.Wpf.Views
                         switch (Client.TryRead(700, out chunk, out err) && !string.IsNullOrEmpty(chunk) ? 1 : 0)
                         {
                             case 1:
-                                TakeText(chunk);
+                                TakeText(chunk, true);
                                 break;
                             default:
                                 break;
@@ -388,11 +491,12 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
+            UiLog("> " + cmd);
             switch (Client.TryCommand(cmd, out resp, out err) ? 1 : 0)
             {
                 case 1:
                     FailN = 0;
-                    TakeText(resp);
+                    TakeText(resp, true);
                     PollN++;
                     switch ((PollN % 8) == 0 ? 1 : 0)
                     {
@@ -424,7 +528,7 @@ namespace Sf6.Wpf.Views
             }
         }
 
-        private void TakeText(string text)
+        private void TakeText(string text, bool note)
         {
             List<t_DmtSample> list;
             int i;
@@ -440,6 +544,14 @@ namespace Sf6.Wpf.Views
             for (i = 0; i < list.Count; i++)
             {
                 ApplySample(list[i]);
+            }
+            switch ((note && (list.Count > 0)) ? 1 : 0)
+            {
+                case 1:
+                    UiLog(list[list.Count - 1].Raw);
+                    break;
+                default:
+                    break;
             }
         }
 
@@ -474,6 +586,7 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
+            UiLog("> " + cmd);
             switch (Client.TryCommand(cmd, out resp, out err) ? 1 : 0)
             {
                 case 0:
@@ -565,6 +678,7 @@ namespace Sf6.Wpf.Views
                     Sess.Log_Samp("DMT143", "Tdf", double.IsNaN(s.H2o) ? 0 : s.H2o, double.IsNaN(s.Tdf) ? 0 : s.Tdf,
                         LblStat.Text);
                 }
+                TouchRec();
             }));
         }
 
@@ -813,31 +927,12 @@ namespace Sf6.Wpf.Views
 
         #region 按钮
 
-        private void OnLoaded(object sender, RoutedEventArgs e)
-        {
-            switch (Live != null ? 1 : 0)
-            {
-                case 1:
-                    return;
-                default:
-                    break;
-            }
-            try
-            {
-                Live = new ChartLive(PlotDew);
-                Live.Ch_AxisName(AxisT, "ppm");
-                ApplyCap();
-                PushSkin();
-                ChartOn = true;
-                Paint();
-            }
-            catch (Exception ex)
-            {
-                UiLog("曲线初始化失败: " + ex.Message);
-            }
-        }
-
         private void BtnRefresh_Click(object sender, RoutedEventArgs e) { LoadPorts(); }
+
+        private void BtnClrLog_Click(object sender, RoutedEventArgs e)
+        {
+            TxtLog.Clear();
+        }
 
         private void BtnConnect_Click(object sender, RoutedEventArgs e)
         {
@@ -949,13 +1044,13 @@ namespace Sf6.Wpf.Views
             });
         }
 
-        private void BtnCsv_Click(object sender, RoutedEventArgs e) { Dmt_Save(); }
+        public void BtnCsv_Click(object sender, RoutedEventArgs e) { Dmt_Save(); }
 
-        private void BtnClr_Click(object sender, RoutedEventArgs e) { Dmt_ClrChart(); }
+        public void BtnClr_Click(object sender, RoutedEventArgs e) { Dmt_ClrChart(); }
 
-        private void BtnZoomReset_Click(object sender, RoutedEventArgs e)
+        public void BtnZoomReset_Click(object sender, RoutedEventArgs e)
         {
-            switch (Live == null ? 1 : 0)
+            switch ((Live == null) || (PlotDew == null) ? 1 : 0)
             {
                 case 1:
                     return;
@@ -966,13 +1061,20 @@ namespace Sf6.Wpf.Views
             }
         }
 
-        private void BtnCropBefore_Click(object sender, RoutedEventArgs e) { DoCrop(0); }
+        public void BtnCropBefore_Click(object sender, RoutedEventArgs e) { DoCrop(0); }
 
-        private void BtnCropAfter_Click(object sender, RoutedEventArgs e) { DoCrop(1); }
+        public void BtnCropAfter_Click(object sender, RoutedEventArgs e) { DoCrop(1); }
 
-        private void Plot_MouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+        public void Plot_MouseMove(object sender, System.Windows.Input.MouseEventArgs e)
         {
             System.Windows.Point p;
+            switch ((PlotDew == null) || (LblCross == null) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
             ScottPlot.Coordinates xy;
             int i;
             string s;
@@ -1002,20 +1104,41 @@ namespace Sf6.Wpf.Views
             LblCross.Visibility = (s.Length > 0) ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        private void Plot_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
+        public void Plot_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
         {
-            LblCross.Text = "";
-            LblCross.Visibility = Visibility.Collapsed;
+            switch (LblCross == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    LblCross.Text = "";
+                    LblCross.Visibility = Visibility.Collapsed;
+                    break;
+            }
         }
 
-        private void Plot_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        public void Plot_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
-            CropDown = e.GetPosition(PlotDew);
+            switch (PlotDew == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    CropDown = e.GetPosition(PlotDew);
+                    break;
+            }
         }
 
-        private void Plot_MouseUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        public void Plot_MouseUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
             System.Windows.Point p;
+            switch ((PlotDew == null) || (LblCrop == null) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
             ScottPlot.Coordinates xy;
             int i;
             double dx;
@@ -1118,10 +1241,18 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
-            LblCrop.Text = "已裁切，剩 " + Ts.Count.ToString(CultureInfo.InvariantCulture) + " 点";
+            switch (LblCrop == null ? 1 : 0)
+            {
+                case 0:
+                    LblCrop.Text = "已裁切，剩 " + Ts.Count.ToString(CultureInfo.InvariantCulture) + " 点";
+                    break;
+                default:
+                    break;
+            }
+            RefreshRec();
         }
 
-        private void CmbChartN_Changed(object sender, SelectionChangedEventArgs e)
+        public void CmbChartN_Changed(object sender, SelectionChangedEventArgs e)
         {
             switch (UiReady ? 1 : 0)
             {
@@ -1134,7 +1265,7 @@ namespace Sf6.Wpf.Views
             }
         }
 
-        private void ChartSkin_Changed(object sender, SelectionChangedEventArgs e)
+        public void ChartSkin_Changed(object sender, SelectionChangedEventArgs e)
         {
             switch (UiReady ? 1 : 0)
             {
@@ -1147,7 +1278,7 @@ namespace Sf6.Wpf.Views
             }
         }
 
-        private void ChartOpt_Changed(object sender, RoutedEventArgs e)
+        public void ChartOpt_Changed(object sender, RoutedEventArgs e)
         {
             switch (UiReady ? 1 : 0)
             {
@@ -1159,7 +1290,7 @@ namespace Sf6.Wpf.Views
             }
         }
 
-        private void BtnCol_Click(object sender, RoutedEventArgs e)
+        public void BtnCol_Click(object sender, RoutedEventArgs e)
         {
             Button b;
             System.Windows.Forms.ColorDialog dlg;
@@ -1195,11 +1326,98 @@ namespace Sf6.Wpf.Views
             }
         }
 
+        private void ApplySavedChart()
+        {
+            bool was;
+            switch ((CfgMem == null) || (CmbChartN == null) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            was = UiReady;
+            UiReady = false;
+            ChkShowTdf.IsChecked = CfgMem.ShowTdf;
+            ChkShowTdfa.IsChecked = CfgMem.ShowTdfa;
+            ChkShowH2o.IsChecked = CfgMem.ShowH2o;
+            switch ((CfgMem.ChartIndex >= 0) && (CfgMem.ChartIndex < CmbChartN.Items.Count) ? 1 : 0)
+            {
+                case 1:
+                    CmbChartN.SelectedIndex = CfgMem.ChartIndex;
+                    break;
+                default:
+                    break;
+            }
+            UiReady = was;
+        }
+
+        private void TouchRec()
+        {
+            switch (DateTime.Now < NextRec ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    NextRec = DateTime.Now.AddMilliseconds(400);
+                    RefreshRec();
+                    break;
+            }
+        }
+
+        private void RefreshRec()
+        {
+            List<t_DmtRecRow> rows;
+            t_DmtRecRow row;
+            int n;
+            int from;
+            int i;
+            switch (Rec == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            n = Ts.Count;
+            from = n - 400;
+            switch (from < 0 ? 1 : 0)
+            {
+                case 1:
+                    from = 0;
+                    break;
+                default:
+                    break;
+            }
+            rows = new List<t_DmtRecRow>();
+            for (i = from; i < n; i++)
+            {
+                row = new t_DmtRecRow();
+                row.Time = Ts[i].ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
+                row.Tdf = CsvAt(Ytdf, i);
+                row.Tdfa = CsvAt(Ytdfa, i);
+                row.H2o = CsvAt(Yh2o, i);
+                row.Rh = CsvAt(Yrh, i);
+                row.Stat = AtText(Ystat, i);
+                row.Err = AtText(Yerr, i);
+                rows.Add(row);
+            }
+            Rec.GridRec.ItemsSource = rows;
+            switch (rows.Count > 0 ? 1 : 0)
+            {
+                case 1:
+                    Rec.GridRec.ScrollIntoView(rows[rows.Count - 1]);
+                    break;
+                default:
+                    break;
+            }
+        }
+
         private void ApplyCap()
         {
             ComboBoxItem it;
             int n;
-            switch (Live == null ? 1 : 0)
+            switch ((Live == null) || (CmbChartN == null) ? 1 : 0)
             {
                 case 1:
                     return;
@@ -1502,7 +1720,7 @@ namespace Sf6.Wpf.Views
                 switch (WithLine(cmd, out resp, out err) ? 1 : 0)
                 {
                     case 1:
-                        TakeText(resp);
+                        TakeText(resp, false);
                         break;
                     default:
                         UiLog(err);
@@ -2104,6 +2322,7 @@ namespace Sf6.Wpf.Views
                     default:
                         break;
                 }
+                CfgMem = cfg;
                 if (!string.IsNullOrEmpty(cfg.Port)) { CmbPort.Text = cfg.Port; }
                 CmbBaud.Text = cfg.Baud.ToString(CultureInfo.InvariantCulture);
                 CmbParity.SelectedItem = cfg.Parity;
@@ -2115,17 +2334,7 @@ namespace Sf6.Wpf.Views
                 ChkBeep.IsChecked = cfg.Beep;
                 ChkPoll.IsChecked = cfg.Poll;
                 ChkRts.IsChecked = cfg.Rts;
-                ChkShowTdf.IsChecked = cfg.ShowTdf;
-                ChkShowTdfa.IsChecked = cfg.ShowTdfa;
-                ChkShowH2o.IsChecked = cfg.ShowH2o;
-                switch ((cfg.ChartIndex >= 0) && (cfg.ChartIndex < CmbChartN.Items.Count) ? 1 : 0)
-                {
-                    case 1:
-                        CmbChartN.SelectedIndex = cfg.ChartIndex;
-                        break;
-                    default:
-                        break;
-                }
+                ApplySavedChart();
             }
             catch
             {
@@ -2148,10 +2357,29 @@ namespace Sf6.Wpf.Views
                 cfg.Poll = ChkPoll.IsChecked == true;
                 cfg.Rts = ChkRts.IsChecked == true;
                 cfg.Beep = ChkBeep.IsChecked == true;
-                cfg.ShowTdf = ChkShowTdf.IsChecked == true;
-                cfg.ShowTdfa = ChkShowTdfa.IsChecked == true;
-                cfg.ShowH2o = ChkShowH2o.IsChecked == true;
-                cfg.ChartIndex = CmbChartN.SelectedIndex;
+                switch (ChkShowTdf != null ? 1 : 0)
+                {
+                    case 1:
+                        cfg.ShowTdf = ChkShowTdf.IsChecked == true;
+                        cfg.ShowTdfa = ChkShowTdfa.IsChecked == true;
+                        cfg.ShowH2o = ChkShowH2o.IsChecked == true;
+                        cfg.ChartIndex = CmbChartN.SelectedIndex;
+                        break;
+                    default:
+                        switch (CfgMem == null ? 1 : 0)
+                        {
+                            case 0:
+                                cfg.ShowTdf = CfgMem.ShowTdf;
+                                cfg.ShowTdfa = CfgMem.ShowTdfa;
+                                cfg.ShowH2o = CfgMem.ShowH2o;
+                                cfg.ChartIndex = CfgMem.ChartIndex;
+                                break;
+                            default:
+                                break;
+                        }
+                        break;
+                }
+                CfgMem = cfg;
                 double a;
                 switch (double.TryParse(TxtAlarm.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out a) ? 1 : 0)
                 {

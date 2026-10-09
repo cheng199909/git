@@ -1159,6 +1159,8 @@
             <TabItem Header="718图表" x:Name="TabHostChart"/>
             <TabItem Header="718数据链路" x:Name="TabPipe"/>
             <TabItem Header="DMT143露点" x:Name="TabDmt"/>
+            <TabItem Header="DMT143图表" x:Name="TabDmtChart"/>
+            <TabItem Header="数据记录" x:Name="TabDmtRec"/>
             <TabItem Header="AI诊断" x:Name="TabAi">
                 <Grid Margin="12">
                     <Grid.RowDefinitions>

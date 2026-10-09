@@ -1,7 +1,6 @@
 <UserControl x:Class="Sf6.Wpf.Views.Dmt143View"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:scott="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Grid Margin="8">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -9,9 +8,7 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
-            <RowDefinition Height="132"/>
         </Grid.RowDefinitions>
 
         <WrapPanel Grid.Row="0">
@@ -156,56 +153,7 @@
                 </UniformGrid>
         </Border>
 
-        <WrapPanel Grid.Row="5" Margin="0,6,0,0">
-            <Button Content="重置缩放" Style="{StaticResource NeutralBtn}" Click="BtnZoomReset_Click"/>
-            <Button Content="删此前" Style="{StaticResource NeutralBtn}" Click="BtnCropBefore_Click"
-                    ToolTip="先在图上单击定位切点，再删掉该时刻之前的数据。"/>
-            <Button Content="删此后" Style="{StaticResource NeutralBtn}" Click="BtnCropAfter_Click"
-                    ToolTip="先在图上单击定位切点，再删掉该时刻之后的数据。"/>
-            <TextBlock x:Name="LblCrop" Text="" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="6,0"/>
-            <Label Content="点数"/>
-            <ComboBox x:Name="CmbChartN" Width="78" SelectionChanged="CmbChartN_Changed">
-                <ComboBoxItem Content="400" IsSelected="True"/>
-                <ComboBoxItem Content="1000"/>
-                <ComboBoxItem Content="2000"/>
-                <ComboBoxItem Content="3000"/>
-                <ComboBoxItem Content="5000"/>
-                <ComboBoxItem Content="10000"/>
-            </ComboBox>
-            <CheckBox x:Name="ChkShowTdf" Content="露点" IsChecked="True" VerticalAlignment="Center" Margin="8,0,0,0"
-                      Checked="ChartOpt_Changed" Unchecked="ChartOpt_Changed"/>
-            <ComboBox x:Name="CmbStTdf" Width="64" SelectionChanged="ChartSkin_Changed">
-                <ComboBoxItem Content="曲线"/><ComboBoxItem Content="折线" IsSelected="True"/><ComboBoxItem Content="散点"/>
-            </ComboBox>
-            <Button x:Name="BtnColTdf" Style="{StaticResource ColorBtn}" Tag="tdf" Background="#00789C" Click="BtnCol_Click"/>
-            <CheckBox x:Name="ChkShowTdfa" Content="大气露点" IsChecked="True" VerticalAlignment="Center"
-                      Checked="ChartOpt_Changed" Unchecked="ChartOpt_Changed"/>
-            <ComboBox x:Name="CmbStTdfa" Width="64" SelectionChanged="ChartSkin_Changed">
-                <ComboBoxItem Content="曲线"/><ComboBoxItem Content="折线" IsSelected="True"/><ComboBoxItem Content="散点"/>
-            </ComboBox>
-            <Button x:Name="BtnColTdfa" Style="{StaticResource ColorBtn}" Tag="tdfa" Background="#2E7D57" Click="BtnCol_Click"/>
-            <CheckBox x:Name="ChkShowH2o" Content="湿度" IsChecked="True" VerticalAlignment="Center"
-                      Checked="ChartOpt_Changed" Unchecked="ChartOpt_Changed"/>
-            <ComboBox x:Name="CmbStH2o" Width="64" SelectionChanged="ChartSkin_Changed">
-                <ComboBoxItem Content="曲线"/><ComboBoxItem Content="折线" IsSelected="True"/><ComboBoxItem Content="散点"/>
-            </ComboBox>
-            <Button x:Name="BtnColH2o" Style="{StaticResource ColorBtn}" Tag="h2o" Background="#C43A34" Click="BtnCol_Click"/>
-            <Button Content="保存数据" Style="{StaticResource PrimaryBtn}" Click="BtnCsv_Click"/>
-            <Button Content="清空图表" Style="{StaticResource NeutralBtn}" Click="BtnClr_Click"/>
-        </WrapPanel>
-
-        <Grid Grid.Row="6" Margin="0,4,0,0">
-            <Border Background="White" BorderBrush="{StaticResource Border}" BorderThickness="1">
-                <scott:WpfPlot x:Name="PlotDew" MouseMove="Plot_MouseMove" MouseLeave="Plot_MouseLeave"
-                               MouseLeftButtonDown="Plot_MouseDown" MouseLeftButtonUp="Plot_MouseUp"/>
-            </Border>
-            <TextBlock x:Name="LblCross" Text="" IsHitTestVisible="False"
-                       HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10,8,0,0"
-                       Background="#CC1B2834" Foreground="White" Padding="8,4"
-                       Visibility="Collapsed"/>
-        </Grid>
-
-        <Grid Grid.Row="7" Margin="0,6,0,0">
+        <Grid Grid.Row="5" Margin="0,6,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="280"/>
                 <ColumnDefinition Width="*"/>
@@ -213,7 +161,7 @@
             <Border Grid.Column="0" Background="White" BorderBrush="{StaticResource Border}" BorderThickness="1" Padding="8" Margin="0,0,6,0">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <TextBlock x:Name="LblInfo" TextWrapping="Wrap" LineHeight="18"
-                               Text="数字口 RS-485，默认 19200 8N1，无流控。建议用 Vaisala USB 服务电缆（219690）。图上单击定切点，可删此前或此后。保存与窗口顶部「保存数据」相同，按曲线时间轴导出。"/>
+                               Text="数字口 RS-485，默认 19200 8N1，无流控。曲线在「DMT143图表」，表格在「数据记录」。本页和「通信日志」都会记下收发。"/>
                 </ScrollViewer>
             </Border>
             <Grid Grid.Column="1">
@@ -222,6 +170,7 @@
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
                 <DockPanel Grid.Row="0" LastChildFill="True">
+                    <Button DockPanel.Dock="Right" Content="清日志" Style="{StaticResource NeutralBtn}" Click="BtnClrLog_Click"/>
                     <Button DockPanel.Dock="Right" Content="发送" Style="{StaticResource NeutralBtn}" Click="BtnCmd_Click"/>
                     <TextBox x:Name="TxtCmd" ToolTip="直接发送串口命令，回车结束由软件补上。"/>
                 </DockPanel>
