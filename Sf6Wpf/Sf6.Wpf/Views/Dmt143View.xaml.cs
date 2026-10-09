@@ -114,6 +114,7 @@ namespace Sf6.Wpf.Views
                 PushSkin();
                 ChartOn = true;
                 Paint();
+                PushHeadLast();
             }
             catch (Exception ex)
             {
@@ -623,6 +624,7 @@ namespace Sf6.Wpf.Views
                 LblTdf.Text = Num(s.Tdf);
                 LblTdfa.Text = Num(s.Tdfa);
                 LblH2o.Text = Num(s.H2o);
+                PushHead(Num(s.Tdf), Num(s.Tdfa), Num(s.H2o), unit, (s.UnitH.Length > 0) ? s.UnitH : "");
                 switch (s.Stars ? 1 : 0)
                 {
                     case 1:
@@ -1322,6 +1324,52 @@ namespace Sf6.Wpf.Views
                         default:
                             break;
                     }
+                    break;
+            }
+        }
+
+        private void PushHead(string tdf, string tdfa, string h2o, string unitT, string unitH)
+        {
+            switch (Chart == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    Chart.LblHeadTdf.Text = tdf;
+                    Chart.LblHeadTdfa.Text = tdfa;
+                    Chart.LblHeadH2o.Text = h2o;
+                    switch (string.IsNullOrEmpty(unitT) ? 1 : 0)
+                    {
+                        case 0:
+                            Chart.LblHeadUnitT.Text = unitT;
+                            Chart.LblHeadUnitA.Text = unitT;
+                            break;
+                        default:
+                            break;
+                    }
+                    switch (string.IsNullOrEmpty(unitH) ? 1 : 0)
+                    {
+                        case 0:
+                            Chart.LblHeadUnitH.Text = unitH;
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        private void PushHeadLast()
+        {
+            int i;
+            i = Ts.Count - 1;
+            switch (i < 0 ? 1 : 0)
+            {
+                case 1:
+                    PushHead("--", "--", "--", AxisT, "");
+                    break;
+                default:
+                    PushHead(Num(Ytdf[i]), Num(Ytdfa[i]), Num(Yh2o[i]), AxisT, "");
                     break;
             }
         }

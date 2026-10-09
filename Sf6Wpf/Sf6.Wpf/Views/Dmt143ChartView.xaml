@@ -5,9 +5,29 @@
     <Grid Margin="8">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
-        <WrapPanel Grid.Row="0">
+        <Border Grid.Row="0" Background="White" BorderBrush="{StaticResource Border}" BorderThickness="1" Padding="8,6" Margin="0,0,0,6">
+            <UniformGrid Columns="3">
+                <StackPanel Margin="12,0">
+                    <TextBlock Text="露点" Foreground="{StaticResource Muted}" FontSize="12"/>
+                    <TextBlock x:Name="LblHeadTdf" Text="--" FontSize="28" FontWeight="Bold" Foreground="#00789C"/>
+                    <TextBlock x:Name="LblHeadUnitT" Text="°C" Foreground="{StaticResource Muted}" FontSize="11"/>
+                </StackPanel>
+                <StackPanel Margin="12,0">
+                    <TextBlock Text="大气露点" Foreground="{StaticResource Muted}" FontSize="12"/>
+                    <TextBlock x:Name="LblHeadTdfa" Text="--" FontSize="28" FontWeight="Bold" Foreground="#2E7D57"/>
+                    <TextBlock x:Name="LblHeadUnitA" Text="°C" Foreground="{StaticResource Muted}" FontSize="11"/>
+                </StackPanel>
+                <StackPanel Margin="12,0">
+                    <TextBlock Text="湿度" Foreground="{StaticResource Muted}" FontSize="12"/>
+                    <TextBlock x:Name="LblHeadH2o" Text="--" FontSize="28" FontWeight="Bold" Foreground="#C43A34"/>
+                    <TextBlock x:Name="LblHeadUnitH" Text="ppm" Foreground="{StaticResource Muted}" FontSize="11"/>
+                </StackPanel>
+            </UniformGrid>
+        </Border>
+        <WrapPanel Grid.Row="1">
             <Button Content="重置缩放" Style="{StaticResource NeutralBtn}" Click="BtnZoomReset_Click"/>
             <Button Content="删此前" Style="{StaticResource NeutralBtn}" Click="BtnCropBefore_Click"
                     ToolTip="先在图上单击定位切点，再删掉该时刻之前的数据。"/>
@@ -44,7 +64,7 @@
             <Button Content="保存数据" Style="{StaticResource PrimaryBtn}" Click="BtnCsv_Click"/>
             <Button Content="清空图表" Style="{StaticResource NeutralBtn}" Click="BtnClr_Click"/>
         </WrapPanel>
-        <Grid Grid.Row="1" Margin="0,6,0,0">
+        <Grid Grid.Row="2" Margin="0,6,0,0">
             <Border Background="White" BorderBrush="{StaticResource Border}" BorderThickness="1">
                 <scott:WpfPlot x:Name="PlotDew" MouseMove="Plot_MouseMove" MouseLeave="Plot_MouseLeave"
                                MouseLeftButtonDown="Plot_MouseDown" MouseLeftButtonUp="Plot_MouseUp"/>
