@@ -1,0 +1,33 @@
+<Window x:Class="Dmt143Host.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="DMT143 露点上位机" Height="860" Width="1280"
+        WindowStartupLocation="CenterScreen" Closing="Window_Closing">
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Background="{StaticResource BgBar}" Padding="8,4">
+            <DockPanel>
+                <TextBlock x:Name="LblStatus" DockPanel.Dock="Right" Foreground="White"
+                           VerticalAlignment="Center" Margin="12,0" Text="未连接"/>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="DMT143 露点" Foreground="White" FontSize="16" FontWeight="Bold"
+                               VerticalAlignment="Center" Margin="8,0,16,0"/>
+                    <Button Content="保存数据" Style="{StaticResource PrimaryBtn}" Click="BtnSave_Click"/>
+                    <Button Content="清空图表" Style="{StaticResource NeutralBtn}" Click="BtnClear_Click"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <TabControl>
+            <TabItem Header="通信" x:Name="TabComm"/>
+            <TabItem Header="图表" x:Name="TabChart"/>
+            <TabItem Header="数据记录" x:Name="TabRec"/>
+            <TabItem Header="通信日志">
+                <DockPanel Margin="8">
+                    <Button DockPanel.Dock="Top" Content="清日志" HorizontalAlignment="Right"
+                            Style="{StaticResource NeutralBtn}" Click="BtnClrLog_Click"/>
+                    <TextBox x:Name="TxtLog" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                             VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="12"/>
+                </DockPanel>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>

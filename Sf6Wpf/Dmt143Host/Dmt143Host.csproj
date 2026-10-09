@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <PlatformTarget>x64</PlatformTarget>
+    <RootNamespace>Dmt143Host</RootNamespace>
+    <AssemblyName>Dmt143Host</AssemblyName>
+    <LangVersion>latest</LangVersion>
+    <Version>1.0.0</Version>
+    <Product>DMT143 露点上位机</Product>
+    <ApplicationTitle>DMT143 露点上位机</ApplicationTitle>
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ScottPlot.WPF" Version="5.0.55" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Sf6.Core\Sf6.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Sf6.Wpf\ChartLive.cs" Link="Shared\ChartLive.cs" />
+    <Compile Include="..\Sf6.Wpf\Views\Dmt143View.xaml.cs" Link="Views\Dmt143View.xaml.cs" />
+    <Compile Include="..\Sf6.Wpf\Views\Dmt143ChartView.xaml.cs" Link="Views\Dmt143ChartView.xaml.cs" />
+    <Compile Include="..\Sf6.Wpf\Views\Dmt143RecView.xaml.cs" Link="Views\Dmt143RecView.xaml.cs" />
+    <Page Include="..\Sf6.Wpf\Views\Dmt143View.xaml" Link="Views\Dmt143View.xaml" />
+    <Page Include="..\Sf6.Wpf\Views\Dmt143ChartView.xaml" Link="Views\Dmt143ChartView.xaml" />
+    <Page Include="..\Sf6.Wpf\Views\Dmt143RecView.xaml" Link="Views\Dmt143RecView.xaml" />
+  </ItemGroup>
+  <Target Name="CopySkiaNative" AfterTargets="Build">
+    <Copy SourceFiles="$(OutputPath)runtimes\win-x64\native\libSkiaSharp.dll"
+          DestinationFolder="$(OutputPath)"
+          SkipUnchangedFiles="true"
+          Condition="Exists('$(OutputPath)runtimes\win-x64\native\libSkiaSharp.dll')" />
+  </Target>
+</Project>
