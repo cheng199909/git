@@ -30,6 +30,17 @@
                     </StackPanel>
                 </GroupBox>
 
+                <GroupBox Header="标定备份" Margin="0,0,0,8">
+                    <StackPanel>
+                        <TextBlock Text="刷固件或换新板前，把探头里的 PTC / a/b/c / 通道温补 / 零偏等寄存器导出成文件；之后一键写回。"
+                                   TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,6"/>
+                        <WrapPanel>
+                            <Button Content="导出标定包" Style="{StaticResource OkBtn}" Click="BtnCalExport_Click" Margin="0,0,8,0"/>
+                            <Button Content="导入并写回" Style="{StaticResource PrimaryBtn}" Click="BtnCalImport_Click"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </GroupBox>
+
                 <GroupBox Header="自动控制" x:Name="BoxAuto" IsEnabled="False">
                     <StackPanel>
                         <TextBlock Text="勾选要跑的步骤（可只跑一步）：" Margin="4,0,4,4"

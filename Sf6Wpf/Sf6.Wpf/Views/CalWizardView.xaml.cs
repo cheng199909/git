@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Text;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using ModbusASCIIClient.Models;
 using ModbusASCIIClient.Services;
 
@@ -237,6 +240,120 @@ namespace Sf6.Wpf.Views
             {
                 case 1:
                     OpenConc();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private async void BtnCalExport_Click(object sender, RoutedEventArgs e)
+        {
+            SaveFileDialog dlg;
+            t_ProbeCalPack pack;
+            int slave;
+            switch ((Hub != null) && (Hub.Proto != null) && Hub.Proto.IsConnected ? 1 : 0)
+            {
+                case 0:
+                    Tip("请先连接探头串口");
+                    return;
+                default:
+                    break;
+            }
+            slave = (Hub.Cfg != null) && (Hub.Cfg.Comm != null) ? Hub.Cfg.Comm.SlaveId : 248;
+            TipBusy("正在读取标定寄存器…");
+            try
+            {
+                pack = await Task.Run(() => ProbeCalPack.Read(Hub.Proto, slave));
+                dlg = new SaveFileDialog
+                {
+                    Filter = ProbeCalPack.FileFilter,
+                    FileName = ProbeCalPack.SuggestFileName(pack)
+                };
+                switch (dlg.ShowDialog() == true ? 1 : 0)
+                {
+                    case 1:
+                        FileAtom.Write(dlg.FileName, ProbeCalPack.ToJson(pack));
+                        Note("已导出标定包 " + ProbeCalPack.Summary(pack));
+                        AppLog("标定包导出 " + dlg.FileName);
+                        Tip("已导出\n" + ProbeCalPack.Summary(pack) + "\n" + dlg.FileName);
+                        break;
+                    default:
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                Tip("导出失败: " + ex.Message);
+                Note("导出失败: " + ex.Message);
+            }
+        }
+
+        private async void BtnCalImport_Click(object sender, RoutedEventArgs e)
+        {
+            OpenFileDialog dlg;
+            t_ProbeCalPack pack;
+            t_ProbeCalIo io;
+            string json;
+            bool go;
+            switch ((Hub != null) && (Hub.Proto != null) && Hub.Proto.IsConnected ? 1 : 0)
+            {
+                case 0:
+                    Tip("请先连接探头串口");
+                    return;
+                default:
+                    break;
+            }
+            dlg = new OpenFileDialog { Filter = ProbeCalPack.FileFilter };
+            switch (dlg.ShowDialog() == true ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            try
+            {
+                json = File.ReadAllText(dlg.FileName, Encoding.UTF8);
+                pack = ProbeCalPack.FromJson(json);
+            }
+            catch (Exception ex)
+            {
+                Tip("打开标定包失败: " + ex.Message);
+                return;
+            }
+            go = MessageBox.Show(
+                "将把下列标定写回当前探头（回读校验）：\n"
+                + ProbeCalPack.Summary(pack) + "\n\n"
+                + "文件: " + Path.GetFileName(dlg.FileName) + "\n确认写入？",
+                "导入标定包", MessageBoxButton.YesNo) == MessageBoxResult.Yes;
+            switch (go ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            TipBusy("正在写回标定寄存器…");
+            try
+            {
+                io = await Task.Run(() => ProbeCalPack.Write(Hub.Proto, pack, true));
+                Note("写回 " + io.Msg);
+                AppLog("标定包导入 " + dlg.FileName + " " + io.Msg);
+                Tip(io.Msg);
+            }
+            catch (Exception ex)
+            {
+                Tip("写回失败: " + ex.Message);
+                Note("写回失败: " + ex.Message);
+            }
+        }
+
+        private void TipBusy(string s)
+        {
+            switch (LblPhase != null ? 1 : 0)
+            {
+                case 1:
+                    LblPhase.Text = s;
                     break;
                 default:
                     break;

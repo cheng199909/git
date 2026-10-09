@@ -5578,6 +5578,106 @@ namespace Sf6.Wpf
             }
         }
 
+        private async void BtnCalPackExport_Click(object sender, RoutedEventArgs e)
+        {
+            SaveFileDialog dlg;
+            t_ProbeCalPack pack;
+            int slave;
+            switch (NeedLink() ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            slave = ParseInt(TxtSlave.Text, 248);
+            Tip("正在读取标定寄存器…");
+            try
+            {
+                pack = await Task.Run(() => ProbeCalPack.Read(Hub.Proto, slave));
+                dlg = new SaveFileDialog
+                {
+                    Filter = ProbeCalPack.FileFilter,
+                    FileName = ProbeCalPack.SuggestFileName(pack)
+                };
+                switch (dlg.ShowDialog() == true ? 1 : 0)
+                {
+                    case 1:
+                        FileAtom.Write(dlg.FileName, ProbeCalPack.ToJson(pack));
+                        Log("标定包导出 " + dlg.FileName + " " + ProbeCalPack.Summary(pack));
+                        Hub.Hub_RecOp("标定包", "导出", CurTab());
+                        Tip("已导出\n" + ProbeCalPack.Summary(pack));
+                        await ReadRegsAsync();
+                        break;
+                    default:
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                Tip("导出失败: " + ex.Message);
+            }
+        }
+
+        private async void BtnCalPackImport_Click(object sender, RoutedEventArgs e)
+        {
+            OpenFileDialog dlg;
+            t_ProbeCalPack pack;
+            t_ProbeCalIo io;
+            string json;
+            bool go;
+            switch (NeedLink() ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            dlg = new OpenFileDialog { Filter = ProbeCalPack.FileFilter };
+            switch (dlg.ShowDialog() == true ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            try
+            {
+                json = File.ReadAllText(dlg.FileName, Encoding.UTF8);
+                pack = ProbeCalPack.FromJson(json);
+            }
+            catch (Exception ex)
+            {
+                Tip("打开标定包失败: " + ex.Message);
+                return;
+            }
+            go = MessageBox.Show(
+                "将把下列标定写回当前探头（回读校验）：\n"
+                + ProbeCalPack.Summary(pack) + "\n\n"
+                + "文件: " + Path.GetFileName(dlg.FileName) + "\n确认写入？",
+                "导入标定包", MessageBoxButton.YesNo) == MessageBoxResult.Yes;
+            switch (go ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            Tip("正在写回标定寄存器…");
+            try
+            {
+                io = await Task.Run(() => ProbeCalPack.Write(Hub.Proto, pack, true));
+                Log("标定包导入 " + dlg.FileName + " " + io.Msg);
+                Hub.Hub_RecOp("标定包", "导入写回", CurTab());
+                Tip(io.Msg);
+                await ReadRegsAsync();
+            }
+            catch (Exception ex)
+            {
+                Tip("写回失败: " + ex.Message);
+            }
+        }
+
         private async Task ReadRegsAsync()
         {
             t_RegSnap snap;

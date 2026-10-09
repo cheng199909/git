@@ -660,6 +660,14 @@
                                                 <Button Content="恢复出厂(写0077=1)" Style="{StaticResource DangerBtn}"
                                                         Tag="facreset" Click="BtnRegWriteOne_Click"/>
                                             </WrapPanel>
+                                            <TextBlock Text="标定备份：导出 PTC / 浓度 a/b/c / 通道温补 / 零偏等，刷固件或换板后导入写回。"
+                                                       TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,4,4,4"/>
+                                            <WrapPanel Margin="0,0,0,8">
+                                                <Button Content="导出标定包" Style="{StaticResource OkBtn}" Margin="0,0,8,0"
+                                                        Click="BtnCalPackExport_Click"/>
+                                                <Button Content="导入并写回" Style="{StaticResource PrimaryBtn}"
+                                                        Click="BtnCalPackImport_Click"/>
+                                            </WrapPanel>
                                             <DockPanel><Label Content="出厂零点" Width="96"/><TextBox x:Name="TxtFacZero" IsReadOnly="True"/></DockPanel>
                                             <DockPanel><Label Content="出厂满度" Width="96"/><TextBox x:Name="TxtFacSpan" IsReadOnly="True"/></DockPanel>
                                             <DockPanel><Label Content="版本" Width="96"/><TextBox x:Name="TxtRegVer" IsReadOnly="True"/></DockPanel>
