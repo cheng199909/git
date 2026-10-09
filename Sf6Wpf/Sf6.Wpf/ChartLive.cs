@@ -335,6 +335,19 @@ namespace Sf6.Wpf
             }
         }
 
+        public void Ch_VLineHide(string id)
+        {
+            VerticalLine ln;
+            switch (VLine.TryGetValue(id, out ln) && (ln != null) ? 1 : 0)
+            {
+                case 1:
+                    ln.IsVisible = false;
+                    break;
+                default:
+                    break;
+            }
+        }
+
         public void Ch_Flush()
         {
             NextDraw = DateTime.MinValue;

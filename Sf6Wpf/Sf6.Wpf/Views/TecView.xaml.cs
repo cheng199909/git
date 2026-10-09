@@ -350,6 +350,16 @@ namespace Sf6.Wpf.Views
             Tec_Live();
         }
 
+        private void BtnClrTrail_Click(object sender, RoutedEventArgs e)
+        {
+            lock (Hub.State.DataLock)
+            {
+                Hub.State.Monitor.ClrTecTrail();
+            }
+            LblFit.Text = "已清灰轨迹，达标温段与标记仍在。";
+            Tec_Live();
+        }
+
         private void ChkAuto_Changed(object sender, RoutedEventArgs e)
         {
             switch (Ready ? 1 : 0)

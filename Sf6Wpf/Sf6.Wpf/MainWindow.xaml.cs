@@ -136,6 +136,8 @@ namespace Sf6.Wpf
         private double LastCk = 0.01;
         private double LastTk = 0.1;
         private bool BeepOn;
+        private int CropIdx = -1;
+        private System.Windows.Point CropDown;
 
         #endregion
 
@@ -6515,6 +6517,273 @@ namespace Sf6.Wpf
         {
             LblCross.Text = "";
             LblCross.Visibility = Visibility.Collapsed;
+        }
+
+        private void PlotTrend_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            CropDown = e.GetPosition(PlotTrend);
+        }
+
+        private void PlotTrend_MouseLeftButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            System.Windows.Point p;
+            ScottPlot.Coordinates xy;
+            int i;
+            t_MonitorBuf m;
+            double dx;
+            double dy;
+            p = e.GetPosition(PlotTrend);
+            dx = p.X - CropDown.X;
+            dy = p.Y - CropDown.Y;
+            switch (((dx * dx) + (dy * dy)) > 36 ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            m = Hub.State.Monitor;
+            i = -1;
+            try
+            {
+                xy = PlotTrend.Plot.GetCoordinates((float)p.X, (float)p.Y);
+                i = ChartLive.Ch_Near(xy.X, m.TimeStamps);
+            }
+            catch
+            {
+            }
+            switch ((i >= 0) && (i < m.TimeStamps.Count) ? 1 : 0)
+            {
+                case 1:
+                    CropIdx = i;
+                    switch (TrendLive != null ? 1 : 0)
+                    {
+                        case 1:
+                            TrendLive.Ch_VLine("crop", m.TimeStamps[i].ToOADate(), "#C43A34", "切点");
+                            TrendLive.Ch_Flush();
+                            break;
+                        default:
+                            break;
+                    }
+                    switch (LblCrop != null ? 1 : 0)
+                    {
+                        case 1:
+                            LblCrop.Text = "切点 " + m.TimeStamps[i].ToString("HH:mm:ss")
+                                + "  (#" + (i + 1).ToString(CultureInfo.InvariantCulture)
+                                + "/" + m.TimeStamps.Count.ToString(CultureInfo.InvariantCulture) + ")";
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void BtnCropBefore_Click(object sender, RoutedEventArgs e)
+        {
+            DoCrop(0);
+        }
+
+        private void BtnCropAfter_Click(object sender, RoutedEventArgs e)
+        {
+            DoCrop(1);
+        }
+
+        /* side=0 删此前（保留切点及之后）；side=1 删此后（保留切点及之前）。 */
+        private void DoCrop(int side)
+        {
+            t_MonitorBuf m;
+            t_FilterBuf f;
+            int n;
+            int start;
+            int end;
+            DateTime t0;
+            DateTime t1;
+            string msg;
+            m = Hub.State.Monitor;
+            n = m.TimeStamps.Count;
+            switch (((CropIdx < 0) || (CropIdx >= n)) ? 1 : 0)
+            {
+                case 1:
+                    Tip("请先在趋势图上单击，定位要裁切的时刻。");
+                    return;
+                default:
+                    break;
+            }
+            switch (side)
+            {
+                case 1:
+                    start = 0;
+                    end = CropIdx + 1;
+                    msg = "删除切点之后的数据？切点时刻保留。";
+                    break;
+                default:
+                    start = CropIdx;
+                    end = n;
+                    msg = "删除切点之前的数据？切点时刻保留。";
+                    break;
+            }
+            switch (MessageBox.Show(msg, "裁切图表", MessageBoxButton.YesNo, MessageBoxImage.Warning)
+                == MessageBoxResult.Yes ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            lock (Hub.State.DataLock)
+            {
+                t0 = m.TimeStamps[start];
+                t1 = m.TimeStamps[end - 1];
+                m.Crop(start, end);
+                f = Hub.State.Filter;
+                CropByTime(f.TimeStamps, f, t0, t1);
+                CropCustomByTime(t0, t1);
+                CropIdx = (m.TimeStamps.Count < 1) ? -1 : ((side == 1) ? (m.TimeStamps.Count - 1) : 0);
+            }
+            switch (TrendLive != null ? 1 : 0)
+            {
+                case 1:
+                    TrendLive.Ch_Reset();
+                    TrendLive.Ch_AxisName("ppm", "℃");
+                    switch ((CropIdx >= 0) && (CropIdx < m.TimeStamps.Count) ? 1 : 0)
+                    {
+                        case 1:
+                            TrendLive.Ch_VLine("crop", m.TimeStamps[CropIdx].ToOADate(), "#C43A34", "切点");
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                default:
+                    break;
+            }
+            switch (FltLive != null ? 1 : 0)
+            {
+                case 1:
+                    FltLive.Ch_Reset();
+                    FltLive.Ch_AxisName("滤波值", "");
+                    break;
+                default:
+                    break;
+            }
+            switch (RelLive != null ? 1 : 0)
+            {
+                case 1:
+                    RelLive.Ch_Reset();
+                    RelLive.Ch_Xy("温度差 ΔT (℃)", "浓度差 ΔC (ppm)");
+                    break;
+                default:
+                    break;
+            }
+            UiDirty = true;
+            Hub.Hub_RecOp("图表", (side == 1) ? "删此后" : "删此前", CurTab());
+            switch (LblCrop != null ? 1 : 0)
+            {
+                case 1:
+                    LblCrop.Text = "已裁切，剩 " + m.TimeStamps.Count.ToString(CultureInfo.InvariantCulture) + " 点";
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void CropByTime(RingBuffer<DateTime> ts, t_FilterBuf f, DateTime t0, DateTime t1)
+        {
+            int a;
+            int b;
+            switch (ts == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            a = TimeFrom(ts, t0);
+            b = TimeTo(ts, t1);
+            f.Crop(a, b);
+        }
+
+        private void CropCustomByTime(DateTime t0, DateTime t1)
+        {
+            CustomRegChannel[] xs;
+            CustomRegChannel ch;
+            int i;
+            int a;
+            int b;
+            xs = Hub.State.CustomChannels;
+            switch (xs == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            for (i = 0; i < xs.Length; i++)
+            {
+                ch = xs[i];
+                switch (ch == null ? 1 : 0)
+                {
+                    case 1:
+                        break;
+                    default:
+                        lock (ch)
+                        {
+                            a = TimeFrom(ch.TimeStamps, t0);
+                            b = TimeTo(ch.TimeStamps, t1);
+                            ch.Crop(a, b);
+                        }
+                        break;
+                }
+            }
+        }
+
+        private static int TimeFrom(RingBuffer<DateTime> ts, DateTime t0)
+        {
+            int i;
+            switch ((ts == null) || (ts.Count < 1) ? 1 : 0)
+            {
+                case 1:
+                    return 0;
+                default:
+                    break;
+            }
+            for (i = 0; i < ts.Count; i++)
+            {
+                switch (ts[i] >= t0 ? 1 : 0)
+                {
+                    case 1:
+                        return i;
+                    default:
+                        break;
+                }
+            }
+            return ts.Count;
+        }
+
+        private static int TimeTo(RingBuffer<DateTime> ts, DateTime t1)
+        {
+            int i;
+            switch ((ts == null) || (ts.Count < 1) ? 1 : 0)
+            {
+                case 1:
+                    return 0;
+                default:
+                    break;
+            }
+            for (i = ts.Count - 1; i >= 0; i--)
+            {
+                switch (ts[i] <= t1 ? 1 : 0)
+                {
+                    case 1:
+                        return i + 1;
+                    default:
+                        break;
+                }
+            }
+            return 0;
         }
 
         #region 趋势设置

@@ -108,6 +108,46 @@ namespace ModbusASCIIClient.Models
             Array.Clear(_buf, 0, _cap);
         }
 
+        /* 保留 [start, endExclusive)，用于图表按段删除。 */
+        public void KeepRange(int start, int endExclusive)
+        {
+            int n;
+            int i;
+            int keep;
+            T[] tmp;
+            n = _count;
+            start = (start < 0) ? 0 : start;
+            endExclusive = (endExclusive > n) ? n : endExclusive;
+            switch ((start >= endExclusive) ? 1 : 0)
+            {
+                case 1:
+                    Clear();
+                    return;
+                default:
+                    break;
+            }
+            switch (((start == 0) && (endExclusive == n)) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            keep = endExclusive - start;
+            tmp = new T[keep];
+            for (i = 0; i < keep; i++)
+            {
+                tmp[i] = this[start + i];
+            }
+            _head = 0;
+            _count = keep;
+            Array.Clear(_buf, 0, _cap);
+            for (i = 0; i < keep; i++)
+            {
+                _buf[i] = tmp[i];
+            }
+        }
+
         public List<T> ToList()
         {
             List<T> list = new List<T>(_count);

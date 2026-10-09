@@ -264,6 +264,36 @@ namespace ModbusASCIIClient.Models
             PendingCStar = double.NaN;
             ChNeedRebuild = false;
         }
+
+        public void Crop(int start, int endExclusive)
+        {
+            Concentration.KeepRange(start, endExclusive);
+            Temperature.KeepRange(start, endExclusive);
+            CorrectedConc.KeepRange(start, endExclusive);
+            ConcRaw.KeepRange(start, endExclusive);
+            TempRaw.KeepRange(start, endExclusive);
+            Pa0.KeepRange(start, endExclusive);
+            Pa1.KeepRange(start, endExclusive);
+            Ratio.KeepRange(start, endExclusive);
+            Fa.KeepRange(start, endExclusive);
+            FaC.KeepRange(start, endExclusive);
+            Pa0Hat.KeepRange(start, endExclusive);
+            Pa1Hat.KeepRange(start, endExclusive);
+            Pa0Star.KeepRange(start, endExclusive);
+            Pa1Star.KeepRange(start, endExclusive);
+            RatioStar.KeepRange(start, endExclusive);
+            FaStar.KeepRange(start, endExclusive);
+            CStar.KeepRange(start, endExclusive);
+            TimeStamps.KeepRange(start, endExclusive);
+            ChartSyncedCount = 0;
+            ChNeedRebuild = true;
+        }
+
+        public void ClrTecTrail()
+        {
+            PtcRaw.Clear();
+            TecTemp.Clear();
+        }
     }
 
     /* 滤波曲线缓冲：满员后环形覆盖，避免 List.RemoveAt(0)。 */
@@ -299,6 +329,18 @@ namespace ModbusASCIIClient.Models
             Std718.Clear();
             TimeStamps.Clear();
             SimFiltered.Clear();
+            ChartSyncedCount = 0;
+        }
+
+        public void Crop(int start, int endExclusive)
+        {
+            Raw.KeepRange(start, endExclusive);
+            MedianExp.KeepRange(start, endExclusive);
+            Kalman.KeepRange(start, endExclusive);
+            MedianKalman.KeepRange(start, endExclusive);
+            Std718.KeepRange(start, endExclusive);
+            TimeStamps.KeepRange(start, endExclusive);
+            SimFiltered.KeepRange(start, endExclusive);
             ChartSyncedCount = 0;
         }
     }

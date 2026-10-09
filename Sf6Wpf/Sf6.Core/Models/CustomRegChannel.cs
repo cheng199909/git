@@ -33,6 +33,13 @@ namespace ModbusASCIIClient.Models
             LatestValue = double.NaN;
         }
 
+        public void Crop(int start, int endExclusive)
+        {
+            Data.KeepRange(start, endExclusive);
+            TimeStamps.KeepRange(start, endExclusive);
+            ChartPointCount = 0;
+        }
+
         #endregion
     }
 }

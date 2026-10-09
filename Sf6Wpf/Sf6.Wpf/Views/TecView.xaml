@@ -101,6 +101,8 @@
                         <WrapPanel>
                             <Button Content="立即拟合" Style="{StaticResource OkBtn}" Click="BtnFit_Click"/>
                             <Button Content="清空拟合" Style="{StaticResource NeutralBtn}" Click="BtnClrBin_Click"/>
+                            <Button Content="清空灰轨迹" Style="{StaticResource NeutralBtn}" Click="BtnClrTrail_Click"
+                                    ToolTip="只清图上旧采样点，保留达标温段和标记。"/>
                         </WrapPanel>
                         <WrapPanel>
                             <Button Content="标记稳定点" Style="{StaticResource OkBtn}" Click="BtnMark_Click"/>
