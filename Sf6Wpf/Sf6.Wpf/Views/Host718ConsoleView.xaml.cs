@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using Microsoft.Win32;
 using ModbusASCIIClient.Services;
 
@@ -25,6 +26,10 @@ namespace Sf6.Wpf.Views
         private readonly StringBuilder Buf = new StringBuilder(65536);
         private string HeldPort = "";
         private const int MaxChars = 400000;
+        /* 上翻或点暂停后为 true：仍收包，不滚到底，便于盯着某条报文 */
+        private bool FollowPaused;
+        private ScrollViewer LogScroll;
+        private bool IgnoreScrollEvt;
 
         #endregion
 
@@ -45,6 +50,9 @@ namespace Sf6.Wpf.Views
             RefreshPorts();
             LoadCfg();
             UpdateLinkUi(false);
+            UpdateFollowUi();
+            ChkAutoScroll.Checked += ChkAutoScroll_Changed;
+            ChkAutoScroll.Unchecked += ChkAutoScroll_Changed;
         }
 
         #endregion
@@ -162,6 +170,96 @@ namespace Sf6.Wpf.Views
         {
             Buf.Length = 0;
             TxtLog.Text = "";
+        }
+
+        private void BtnPause_Click(object sender, RoutedEventArgs e)
+        {
+            switch (FollowPaused ? 1 : 0)
+            {
+                case 1:
+                    ResumeFollow(true);
+                    break;
+                default:
+                    FollowPaused = true;
+                    UpdateFollowUi();
+                    break;
+            }
+        }
+
+        private void BtnJump_Click(object sender, RoutedEventArgs e)
+        {
+            ResumeFollow(true);
+        }
+
+        private void ChkAutoScroll_Changed(object sender, RoutedEventArgs e)
+        {
+            switch ((ChkAutoScroll.IsChecked == true) && !FollowPaused ? 1 : 0)
+            {
+                case 1:
+                    ScrollToLatest();
+                    break;
+                default:
+                    break;
+            }
+            UpdateFollowUi();
+        }
+
+        private void TxtLog_Loaded(object sender, RoutedEventArgs e)
+        {
+            switch (LogScroll != null ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    LogScroll = FindScrollViewer(TxtLog);
+                    switch (LogScroll != null ? 1 : 0)
+                    {
+                        case 1:
+                            LogScroll.ScrollChanged += LogScroll_Changed;
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        private void LogScroll_Changed(object sender, ScrollChangedEventArgs e)
+        {
+            switch (IgnoreScrollEvt ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    switch (IsAtBottom() ? 1 : 0)
+                    {
+                        case 1:
+                            /* 用户自己滚回底部：若开了自动跟新则恢复 */
+                            switch ((ChkAutoScroll.IsChecked == true) && FollowPaused ? 1 : 0)
+                            {
+                                case 1:
+                                    FollowPaused = false;
+                                    UpdateFollowUi();
+                                    break;
+                                default:
+                                    break;
+                            }
+                            break;
+                        default:
+                            /* 上翻查看：自动暂停，避免新报文抢走视线 */
+                            switch ((e.ExtentHeightChange == 0) && !FollowPaused ? 1 : 0)
+                            {
+                                case 1:
+                                    FollowPaused = true;
+                                    UpdateFollowUi();
+                                    break;
+                                default:
+                                    break;
+                            }
+                            break;
+                    }
+                    break;
+            }
         }
 
         private void BtnSave_Click(object sender, RoutedEventArgs e)
@@ -398,8 +496,17 @@ namespace Sf6.Wpf.Views
             switch (Buf.Length > MaxChars ? 1 : 0)
             {
                 case 1:
-                    Buf.Remove(0, Buf.Length - (MaxChars / 2));
-                    TxtLog.Text = Buf.ToString();
+                    /* 暂停查看时不整表重写，避免视口跳动 */
+                    switch (FollowPaused ? 1 : 0)
+                    {
+                        case 1:
+                            Buf.Remove(0, Buf.Length - (MaxChars / 2));
+                            break;
+                        default:
+                            Buf.Remove(0, Buf.Length - (MaxChars / 2));
+                            TxtLog.Text = Buf.ToString();
+                            break;
+                    }
                     break;
                 default:
                     switch (string.IsNullOrEmpty(TxtLog.Text) ? 1 : 0)
@@ -413,15 +520,135 @@ namespace Sf6.Wpf.Views
                     }
                     break;
             }
-            switch ((ChkAutoScroll.IsChecked == true) ? 1 : 0)
+            switch (ShouldFollow() ? 1 : 0)
             {
                 case 1:
-                    TxtLog.CaretIndex = TxtLog.Text.Length;
-                    TxtLog.ScrollToEnd();
+                    ScrollToLatest();
                     break;
                 default:
                     break;
             }
+        }
+
+        private bool ShouldFollow()
+        {
+            return (ChkAutoScroll.IsChecked == true) && !FollowPaused;
+        }
+
+        private void ResumeFollow(bool scroll)
+        {
+            FollowPaused = false;
+            switch ((ChkAutoScroll.IsChecked != true) ? 1 : 0)
+            {
+                case 1:
+                    ChkAutoScroll.IsChecked = true;
+                    break;
+                default:
+                    break;
+            }
+            switch (scroll ? 1 : 0)
+            {
+                case 1:
+                    ScrollToLatest();
+                    break;
+                default:
+                    break;
+            }
+            UpdateFollowUi();
+        }
+
+        private void ScrollToLatest()
+        {
+            IgnoreScrollEvt = true;
+            try
+            {
+                TxtLog.CaretIndex = TxtLog.Text.Length;
+                TxtLog.ScrollToEnd();
+                switch (LogScroll != null ? 1 : 0)
+                {
+                    case 1:
+                        LogScroll.ScrollToEnd();
+                        break;
+                    default:
+                        break;
+                }
+            }
+            finally
+            {
+                IgnoreScrollEvt = false;
+            }
+        }
+
+        private bool IsAtBottom()
+        {
+            bool at;
+            at = true;
+            switch (LogScroll != null ? 1 : 0)
+            {
+                case 1:
+                    at = (LogScroll.ScrollableHeight <= 1.0)
+                        || ((LogScroll.VerticalOffset + 4.0) >= LogScroll.ScrollableHeight);
+                    break;
+                default:
+                    break;
+            }
+            return at;
+        }
+
+        private void UpdateFollowUi()
+        {
+            switch (FollowPaused ? 1 : 0)
+            {
+                case 1:
+                    BtnPause.Content = "继续跟新";
+                    LblFollow.Text = "已暂停（可上翻细看）";
+                    LblFollow.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xB8, 0x6C));
+                    break;
+                default:
+                    BtnPause.Content = "暂停跟新";
+                    switch ((ChkAutoScroll.IsChecked == true) ? 1 : 0)
+                    {
+                        case 1:
+                            LblFollow.Text = "跟新中";
+                            break;
+                        default:
+                            LblFollow.Text = "未自动跟新";
+                            break;
+                    }
+                    LblFollow.Foreground = (TryFindResource("Muted") as Brush) ?? Brushes.Gray;
+                    break;
+            }
+        }
+
+        private static ScrollViewer FindScrollViewer(DependencyObject root)
+        {
+            ScrollViewer found;
+            int n;
+            int i;
+            DependencyObject child;
+            found = null;
+            switch (root == null ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    switch (root is ScrollViewer ? 1 : 0)
+                    {
+                        case 1:
+                            found = (ScrollViewer)root;
+                            break;
+                        default:
+                            n = VisualTreeHelper.GetChildrenCount(root);
+                            for (i = 0; (i < n) && (found == null); i++)
+                            {
+                                child = VisualTreeHelper.GetChild(root, i);
+                                found = FindScrollViewer(child);
+                            }
+                            break;
+                    }
+                    break;
+            }
+            return found;
         }
 
         private void UpdateLinkUi(bool on)

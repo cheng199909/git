@@ -22,7 +22,14 @@
             <TextBlock x:Name="LblLink" VerticalAlignment="Center" Margin="10,0" FontWeight="Bold" Text="○ 未连接"/>
             <CheckBox x:Name="ChkCrLf" Content="发送加CRLF" IsChecked="True" VerticalAlignment="Center" Margin="12,0,0,0"/>
             <CheckBox x:Name="ChkStamp" Content="时间戳" IsChecked="True" VerticalAlignment="Center" Margin="8,0,0,0"/>
-            <CheckBox x:Name="ChkAutoScroll" Content="自动滚底" IsChecked="True" VerticalAlignment="Center" Margin="8,0,0,0"/>
+            <CheckBox x:Name="ChkAutoScroll" Content="自动跟新" IsChecked="True" VerticalAlignment="Center" Margin="8,0,0,0"
+                      ToolTip="勾选后：在底部时自动跟最新；上翻查看时自动暂停，不抢滚动。"/>
+            <Button x:Name="BtnPause" Content="暂停跟新" Style="{StaticResource NeutralBtn}" Click="BtnPause_Click"
+                    ToolTip="冻屏查看当前报文；新日志仍接收，但不跳到底。"/>
+            <Button Content="跳到最新" Style="{StaticResource OkBtn}" Click="BtnJump_Click"
+                    ToolTip="滚到底并恢复自动跟新。"/>
+            <TextBlock x:Name="LblFollow" VerticalAlignment="Center" Margin="8,0,0,0"
+                       Foreground="{StaticResource Muted}" Text="跟新中"/>
             <Button Content="清屏" Style="{StaticResource NeutralBtn}" Click="BtnClr_Click" Margin="8,0,0,0"/>
             <Button Content="保存日志" Style="{StaticResource OkBtn}" Click="BtnSave_Click"/>
         </WrapPanel>
@@ -39,7 +46,8 @@
                      Foreground="#E6EDF3"
                      Background="Transparent"
                      BorderThickness="0"
-                     CaretBrush="#E6EDF3"/>
+                     CaretBrush="#E6EDF3"
+                     Loaded="TxtLog_Loaded"/>
         </Border>
 
         <DockPanel Grid.Row="3" Margin="0,8,0,0">
