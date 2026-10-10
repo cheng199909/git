@@ -102,6 +102,7 @@ namespace Sf6.Wpf
         private DateTime NextSig = DateTime.MinValue;
         private Host718View Host;
         private Host718ChartView HostChart;
+        private Host718ConsoleView HostCon;
         private Dmt143View Dmt;
         private Dmt143ChartView DmtChart;
         private Dmt143RecView DmtRec;
@@ -5173,6 +5174,7 @@ namespace Sf6.Wpf
             SetTab(TabMulti, mode == 2);
             SetTab(TabHost, mode == 3);
             SetTab(TabHostChart, mode == 3);
+            SetTab(TabHostCon, mode == 3);
             SetTab(TabPipe, mode == 3);
             SetTab(TabDmt, mode == 4);
             SetTab(TabDmtChart, mode == 4);
@@ -5278,9 +5280,11 @@ namespace Sf6.Wpf
                     {
                         Host = new Host718View(Log, Hub.Ports, Hub.Store, Hub.Alarms, Hub.Sess);
                         HostChart = new Host718ChartView();
+                        HostCon = new Host718ConsoleView(Log, Hub.Ports, Hub.Store, Hub.Sess);
                         Host.Host_BindChart(HostChart);
                         TabHost.Content = Host;
                         TabHostChart.Content = HostChart;
+                        TabHostCon.Content = HostCon;
                         switch (Pipe != null ? 1 : 0)
                         {
                             case 1:
@@ -8136,6 +8140,7 @@ namespace Sf6.Wpf
                     Hub.Monitor.Mon_Stop();
                     Hub.Sensors.Sns_DisconnectAll();
                     if (Host != null) { Host.Host_Stop(); }
+                    if (HostCon != null) { HostCon.Con_Stop(); }
                     if (Dmt != null) { Dmt.Dmt_Stop(); }
                     if (TecPage != null) { TecPage.Tec_Disconnect(); }
                     Hub.Proto.Disconnect();

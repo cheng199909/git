@@ -12,7 +12,8 @@ namespace ModbusASCIIClient.Services
         Multi = 2,
         Host718 = 3,
         Tec = 4,
-        Dmt143 = 5
+        Dmt143 = 5,
+        HostConsole = 6
     }
 
     // ==================== 区域：全局串口互斥 ====================
@@ -165,6 +166,9 @@ namespace ModbusASCIIClient.Services
                     break;
                 case t_PortOwner.Dmt143:
                     name = "DMT143";
+                    break;
+                case t_PortOwner.HostConsole:
+                    name = "718串口调试";
                     break;
                 default:
                     name = "未知";

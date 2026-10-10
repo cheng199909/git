@@ -361,6 +361,9 @@ namespace ModbusASCIIClient.Services
         public int ChartCap = 800;
         /* 通道 Id -> #RRGGBB */
         public Dictionary<string, string> ChartHex = new Dictionary<string, string>();
+        /* 718 设备调试串口（console/msh，非 LoRa A39） */
+        public string ConsolePort = "";
+        public string ConsoleBaud = "115200";
     }
 
     public sealed class t_AppConfig
