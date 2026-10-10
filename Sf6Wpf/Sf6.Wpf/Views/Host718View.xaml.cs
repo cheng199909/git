@@ -541,6 +541,13 @@ namespace Sf6.Wpf.Views
         private async void BtnZero_Click(object sender, RoutedEventArgs e)
         {
             bool ok;
+            /* 与设备一致：Host ZERO → 探头零偏 0076，不是传统 0047 */
+            if (MessageBox.Show(
+                    "确认触发零偏校准？\n通氮气后读 0076（不改 RZERO）。\n传统零点仅设备 7118 后台。",
+                    "零偏", MessageBoxButton.YesNo) != MessageBoxResult.Yes)
+            {
+                return;
+            }
             ok = await RunCmdThenPoll(() => Client.CmdZero());
             switch (ok ? 1 : 0)
             {
@@ -549,6 +556,7 @@ namespace Sf6.Wpf.Views
                     CatchIrT0(1);
                     RebuildCorr();
                     PaintLive();
+                    OnLog("零偏校准已触发（0076）");
                     break;
                 default:
                     break;
@@ -685,16 +693,37 @@ namespace Sf6.Wpf.Views
             await RefreshProbeParmAsync(true);
         }
 
+        private void PaintSpanRegHint(int concModel)
+        {
+            int m;
+            m = (concModel == 1) ? 1 : 0;
+            if (LblSpanReg != null)
+            {
+                LblSpanReg.Text = (m == 1) ? "Span 0073" : "Span 0054";
+            }
+        }
+
         private async void BtnApplyProbe_Click(object sender, RoutedEventArgs e)
         {
             int mode = (CmbProbe50Filt.SelectedIndex == 1) ? 1 : 0;
             int lockin = ProbeReg.Pr_ClampLock(ParseInt(TxtProbe50Lock.Text, 3));
+            int model = (CmbConcModelHost != null) && (CmbConcModelHost.SelectedIndex == 1) ? 1 : 0;
             TxtProbe50Lock.Text = lockin.ToString(CultureInfo.InvariantCulture);
+            PaintSpanRegHint(model);
 
-            bool ok = await RunCmd(() => Client.CmdSetProbeParm(mode, lockin));
+            bool ok = await RunCmd(() => Client.CmdSetProbeParm(mode, lockin, model));
             OnLog(ok
-                ? ("50ppm 探头已写：0065=" + mode + "，0066=" + lockin)
-                : "写 50ppm 探头失败（需支持 H1_V7 PRB 协议的固件）");
+                ? ("探头已写：0065=" + mode + "，0066=" + lockin + "，006A=" + model
+                   + "（Span " + ((model == 1) ? "0073" : "0054") + "）")
+                : "写探头失败（需 H1_V8 PRB：filt|lock|model；旧固件可只写两参）");
+            if (!ok)
+            {
+                /* 旧固件无第三参时回退为两参数写入 */
+                ok = await RunCmd(() => Client.CmdSetProbeParm(mode, lockin));
+                OnLog(ok
+                    ? ("已回退写 0065/0066（固件无 ConcModel 字段）")
+                    : "写 50ppm 探头失败");
+            }
             if (ok) { await RefreshProbeParmAsync(true); }
         }
 
@@ -2931,7 +2960,17 @@ namespace Sf6.Wpf.Views
                 {
                     CmbProbe50Filt.SelectedIndex = p.Filt50;
                     TxtProbe50Lock.Text = p.Lock50.ToString(CultureInfo.InvariantCulture);
-                    LblProbeParm.Text = "已同步";
+                    if ((p.ConcModel >= 0) && (p.ConcModel <= 1) && (CmbConcModelHost != null))
+                    {
+                        CmbConcModelHost.SelectedIndex = p.ConcModel;
+                        PaintSpanRegHint(p.ConcModel);
+                        LblProbeParm.Text = "已同步(含006A)";
+                    }
+                    else
+                    {
+                        PaintSpanRegHint((CmbConcModelHost != null) ? CmbConcModelHost.SelectedIndex : 0);
+                        LblProbeParm.Text = "已同步";
+                    }
                     LblProbeParm.Foreground = System.Windows.Media.Brushes.LightGreen;
                 }
                 else

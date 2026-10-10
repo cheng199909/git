@@ -26,7 +26,8 @@
             <ComboBox x:Name="CmbInterval" Width="80"/>
             <Button Content="测量开" Style="{StaticResource PrimaryBtn}" Click="BtnMeasOn_Click"/>
             <Button Content="测量关" Style="{StaticResource DangerBtn}" Click="BtnMeasOff_Click"/>
-            <Button Content="零点" Style="{StaticResource OkBtn}" Click="BtnZero_Click"/>
+            <Button Content="零偏" Style="{StaticResource OkBtn}" Click="BtnZero_Click"
+                    ToolTip="触发探头零偏校准（读 0076，不改 RZERO）。传统零点仅设备 7118 后台。"/>
             <Button Content="50ppm" Style="{StaticResource NeutralBtn}" Click="BtnR50_Click" Visibility="Collapsed"/>
             <Button Content="1000ppm" Style="{StaticResource NeutralBtn}" Click="BtnR1000_Click" Visibility="Collapsed"/>
             <Button Content="锁触控" Style="{StaticResource NeutralBtn}" Click="BtnLock_Click"/>
@@ -128,7 +129,8 @@
                             <Button Content="测量关" Style="{StaticResource DangerBtn}" Click="BtnMeasOff_Click"/>
                             <Button Content="50ppm" Style="{StaticResource NeutralBtn}" Click="BtnR50_Click" Visibility="Collapsed"/>
                             <Button Content="1000ppm" Style="{StaticResource NeutralBtn}" Click="BtnR1000_Click" Visibility="Collapsed"/>
-                            <Button Content="零点" Style="{StaticResource OkBtn}" Click="BtnZero_Click"/>
+                            <Button Content="零偏" Style="{StaticResource OkBtn}" Click="BtnZero_Click"
+                                    ToolTip="读 0076 触发零偏，不改 RZERO"/>
                             <Button Content="清峰值" Style="{StaticResource NeutralBtn}" Click="BtnClrPeak_Click"/>
                             <Button Content="锁触控" Style="{StaticResource NeutralBtn}" Click="BtnLock_Click"/>
                             <Button Content="读状态" Style="{StaticResource NeutralBtn}" Click="BtnSt_Click"/>
@@ -157,7 +159,7 @@
                             <TextBox x:Name="TxtDevWarn" Width="60" Text="10"/>
                             <Button Content="写入" Style="{StaticResource OkBtn}" Click="BtnApplyWarn_Click"/>
                         </DockPanel>
-                        <TextBlock Text="探头寄存器 0065 / 0066" Foreground="#8BE9FD" Margin="0,12,0,4"/>
+                        <TextBlock Text="探头 0065/0066 + 模型 006A" Foreground="#8BE9FD" Margin="0,12,0,4"/>
                         <DockPanel>
                             <Label Content="50ppm" Foreground="White" Width="52"/>
                             <ComboBox x:Name="CmbProbe50Filt" Width="66" SelectedIndex="0">
@@ -166,13 +168,23 @@
                             </ComboBox>
                             <Label Content="锁相" Foreground="White" Width="40"/>
                             <TextBox x:Name="TxtProbe50Lock" Width="36" Text="3"/>
-                            <Button Content="写入" Style="{StaticResource OkBtn}" Click="BtnApplyProbe_Click"/>
+                        </DockPanel>
+                        <DockPanel Margin="0,4,0,0">
+                            <Label Content="模型" Foreground="White" Width="52"/>
+                            <ComboBox x:Name="CmbConcModelHost" Width="120" SelectedIndex="0"
+                                      ToolTip="0 Invert→满量程 0054；1 Poly→满量程 0073">
+                                <ComboBoxItem Content="0 Invert"/>
+                                <ComboBoxItem Content="1 Poly"/>
+                            </ComboBox>
+                            <TextBlock x:Name="LblSpanReg" Text="Span 0054" Foreground="#FFDC00"
+                                       VerticalAlignment="Center" Margin="8,0,0,0"/>
                         </DockPanel>
                         <WrapPanel Margin="0,6,0,0">
-                            <Button Content="读取50ppm探头" Style="{StaticResource NeutralBtn}" Click="BtnReadProbe_Click"/>
+                            <Button Content="写入探头" Style="{StaticResource OkBtn}" Click="BtnApplyProbe_Click"/>
+                            <Button Content="读取" Style="{StaticResource NeutralBtn}" Click="BtnReadProbe_Click"/>
                             <TextBlock x:Name="LblProbeParm" Text="待读取" Foreground="#AAAAAA" VerticalAlignment="Center" Margin="6,0,0,0"/>
                         </WrapPanel>
-                        <TextBlock Text="仅适用于 50ppm 探头。建议选择原始输出，锁相周期 1 也可用，建议 2～6（2 快响应，3 默认，5 较稳，6 很稳）。"
+                        <TextBlock Text="0065 原始/滤波，0066 锁相(建议2～6)。006A 浓度模型；切换后设备满量程寄存器随之变为 0054 或 0073。"
                                    Foreground="#888888" TextWrapping="Wrap" FontSize="11" Margin="0,2,0,0"/>
                         <TextBlock Text="718 主机滤波" Foreground="#8BE9FD" Margin="0,12,0,4"/>
                         <DockPanel Margin="0,4,0,0">

@@ -190,7 +190,22 @@ namespace ModbusASCIIClient
                     try
                     {
                         double current = ReadConcentrationUnlocked();
-                        short fullScale = ReadHoldingRawUnlocked(ModbusRegisterMap.FullAddr);
+                        /* 006A：0 反演→0054；1 多项式→0073 */
+                        short modelRaw = 0;
+                        ushort spanAddr = ModbusRegisterMap.FullAddr;
+                        try
+                        {
+                            modelRaw = ReadHoldingRawUnlocked(ModbusRegisterMap.ConcModelAddr);
+                        }
+                        catch
+                        {
+                            modelRaw = 0;
+                        }
+                        if (modelRaw != 0)
+                        {
+                            spanAddr = ModbusRegisterMap.FitGainAddr;
+                        }
+                        short fullScale = ReadHoldingRawUnlocked(spanAddr);
                         if (Math.Abs(current) < 0.001)
                         {
                             throw new Exception("当前浓度值为0，无法进行满量程校准");
@@ -208,11 +223,12 @@ namespace ModbusASCIIClient
                         string spanHex = spannewInt.ToString("X4");
                         LogMessage?.Invoke($"满量程校准计算参数:");
                         LogMessage?.Invoke($"  从站: {slaveId}");
+                        LogMessage?.Invoke($"  模型006A: {modelRaw} → Span@{spanAddr:X4}");
                         LogMessage?.Invoke($"  标气浓度: {gasConcentrationPPM} ppm");
                         LogMessage?.Invoke($"  当前浓度: {current:F2}");
                         LogMessage?.Invoke($"  满量程强度: {fullScale} (0x{fullScale:X4})");
                         LogMessage?.Invoke($"  计算值spannew: {spannewInt} (0x{spanHex})");
-                        result = WriteSingleEchoUnlocked(ModbusRegisterMap.FullAddr, (ushort)spannewInt, "满量程校准成功");
+                        result = WriteSingleEchoUnlocked(spanAddr, (ushort)spannewInt, "满量程校准成功");
                         break;
                     }
                     catch (Exception ex)

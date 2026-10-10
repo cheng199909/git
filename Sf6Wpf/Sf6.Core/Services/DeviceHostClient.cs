@@ -76,13 +76,15 @@ namespace ModbusASCIIClient.Services
         public double[] Real = new double[7];
     }
 
-    /* H1|PRB 探头参数快照（H1_V7+）：仅 50ppm 的 0x0065 / 0x0066。 */
+    /* H1|PRB 探头参数：V7=0065/0066；V8+ 另含 Conc_model(006A)。 */
     public sealed class t_HostProbeParm
     {
         public bool Ok;
         public string Error = "";
         public int Filt50;
         public int Lock50 = 3;
+        /* -1=旧固件未回传；0 Invert；1 Poly */
+        public int ConcModel = -1;
     }
 
     /* H1|RD|P 数据链路快照 */
@@ -582,18 +584,35 @@ namespace ModbusASCIIClient.Services
 
         public bool CmdSetProbeParm(int filtMode, int lockin)
         {
+            return CmdSetProbeParm(filtMode, lockin, -1);
+        }
+
+        /* concModel：0/1 写 006A；-1 表示不改模型（兼容旧固件两参数） */
+        public bool CmdSetProbeParm(int filtMode, int lockin, int concModel)
+        {
             bool ok = false;
+            string body;
             if (((filtMode != 0) && (filtMode != 1))
                 || (lockin < 1) || (lockin > ushort.MaxValue))
             {
                 Log("PRB参数非法 filt=" + filtMode + " lock=" + lockin);
                 return false;
             }
+            if ((concModel != -1) && (concModel != 0) && (concModel != 1))
+            {
+                Log("PRB参数非法 model=" + concModel);
+                return false;
+            }
+            body = "PRB|" + filtMode.ToString(CultureInfo.InvariantCulture)
+                + "|" + lockin.ToString(CultureInfo.InvariantCulture);
+            if (concModel >= 0)
+            {
+                body += "|" + concModel.ToString(CultureInfo.InvariantCulture);
+            }
             lock (_lock)
             {
                 if (!IsConnected) { return false; }
-                ok = SendSetBodyUnlocked("PRB|" + filtMode.ToString(CultureInfo.InvariantCulture)
-                    + "|" + lockin.ToString(CultureInfo.InvariantCulture));
+                ok = SendSetBodyUnlocked(body);
             }
             return ok;
         }
@@ -1136,8 +1155,19 @@ namespace ModbusASCIIClient.Services
 
             p.Filt50 = ParseInt(parts[0], -1);
             p.Lock50 = ParseInt(parts[1], -1);
+            p.ConcModel = -1;
+            if (parts.Length >= 4)
+            {
+                /* V8：filt|lock|model|crc */
+                p.ConcModel = ParseInt(parts[2], -1);
+            }
             p.Ok = (p.Filt50 >= 0) && (p.Filt50 <= 1)
                 && (p.Lock50 >= 1) && (p.Lock50 <= ushort.MaxValue);
+            if (p.Ok && (p.ConcModel >= 0) && (p.ConcModel > 1))
+            {
+                p.Ok = false;
+                p.Error = "VERIFY";
+            }
             return p;
         }
 
