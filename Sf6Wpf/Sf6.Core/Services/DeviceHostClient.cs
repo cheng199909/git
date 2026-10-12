@@ -87,6 +87,24 @@ namespace ModbusASCIIClient.Services
         public int ConcModel = -1;
     }
 
+    /* H1|BIAS 零偏 d：寄存器 = ppm×100（有符号） */
+    public sealed class t_HostBiasParm
+    {
+        public bool Ok;
+        public string Error = "";
+        public int Dx100;
+        public double Dppm { get { return Dx100 / 100.0; } }
+    }
+
+    /* H1|FLOOR 显示门限：ppm×100；低于此值显示/峰值/报警/上报按 0 */
+    public sealed class t_HostFloorParm
+    {
+        public bool Ok;
+        public string Error = "";
+        public int FloorX100 = 20;
+        public double FloorPpm { get { return FloorX100 / 100.0; } }
+    }
+
     /* H1|RD|P 数据链路快照 */
     public sealed class t_PipeSnap
     {
@@ -582,6 +600,40 @@ namespace ModbusASCIIClient.Services
             return ok;
         }
 
+        /* 写探头零偏 d：dX100 = ppm×100（有符号） */
+        public bool CmdSetBias(int dX100)
+        {
+            bool ok = false;
+            if ((dX100 < short.MinValue) || (dX100 > short.MaxValue))
+            {
+                Log("BIAS参数非法 d=" + dX100);
+                return false;
+            }
+            lock (_lock)
+            {
+                if (!IsConnected) { return false; }
+                ok = SendSetBodyUnlocked("BIAS|" + dX100.ToString(CultureInfo.InvariantCulture));
+            }
+            return ok;
+        }
+
+        /* 写显示门限：floorX100 = ppm×100，默认 20=0.2ppm */
+        public bool CmdSetFloor(int floorX100)
+        {
+            bool ok = false;
+            if ((floorX100 < 0) || (floorX100 > 10000))
+            {
+                Log("FLOOR参数非法 x100=" + floorX100);
+                return false;
+            }
+            lock (_lock)
+            {
+                if (!IsConnected) { return false; }
+                ok = SendSetBodyUnlocked("FLOOR|" + floorX100.ToString(CultureInfo.InvariantCulture));
+            }
+            return ok;
+        }
+
         public bool CmdSetProbeParm(int filtMode, int lockin)
         {
             return CmdSetProbeParm(filtMode, lockin, -1);
@@ -980,6 +1032,72 @@ namespace ModbusASCIIClient.Services
             return p;
         }
 
+        public t_HostBiasParm ReadBias()
+        {
+            t_HostBiasParm p;
+            lock (_lock) { p = ReadBiasUnlocked(); }
+            return p;
+        }
+
+        private t_HostBiasParm ReadBiasUnlocked()
+        {
+            t_HostBiasParm p = new t_HostBiasParm();
+            try
+            {
+                if (!IsConnected) { return p; }
+                ClearRx();
+                _port.Write("H1|BIAS\r\n");
+                Log("[Tx] H1|BIAS");
+                LogRaw(ToHex("H1|BIAS"));
+                string resp = ReadFrameUnlocked(_timeoutMs);
+                LogRx(resp);
+                LogRaw(ToHex(resp));
+                VerifyCrcInFrame(resp);
+                p = ParseBias(resp);
+                if (p.Ok) { MarkOk(); }
+            }
+            catch (Exception ex)
+            {
+                p.Error = ex.Message;
+                MarkFail(ex.Message);
+                Log("BIAS读取失败: " + ex.Message);
+            }
+            return p;
+        }
+
+        public t_HostFloorParm ReadFloor()
+        {
+            t_HostFloorParm p;
+            lock (_lock) { p = ReadFloorUnlocked(); }
+            return p;
+        }
+
+        private t_HostFloorParm ReadFloorUnlocked()
+        {
+            t_HostFloorParm p = new t_HostFloorParm();
+            try
+            {
+                if (!IsConnected) { return p; }
+                ClearRx();
+                _port.Write("H1|FLOOR\r\n");
+                Log("[Tx] H1|FLOOR");
+                LogRaw(ToHex("H1|FLOOR"));
+                string resp = ReadFrameUnlocked(_timeoutMs);
+                LogRx(resp);
+                LogRaw(ToHex(resp));
+                VerifyCrcInFrame(resp);
+                p = ParseFloor(resp);
+                if (p.Ok) { MarkOk(); }
+            }
+            catch (Exception ex)
+            {
+                p.Error = ex.Message;
+                MarkFail(ex.Message);
+                Log("FLOOR读取失败: " + ex.Message);
+            }
+            return p;
+        }
+
         public t_PipeSnap ReadPipe()
         {
             t_PipeSnap snap = new t_PipeSnap();
@@ -1168,6 +1286,45 @@ namespace ModbusASCIIClient.Services
                 p.Ok = false;
                 p.Error = "VERIFY";
             }
+            return p;
+        }
+
+        private static t_HostBiasParm ParseBias(string resp)
+        {
+            t_HostBiasParm p = new t_HostBiasParm();
+            const string marker = "H1|OK|BIAS|";
+            int idx = (resp != null) ? resp.IndexOf(marker, StringComparison.OrdinalIgnoreCase) : -1;
+            if (idx < 0) { return p; }
+            string[] parts = resp.Substring(idx + marker.Length).Split('|');
+            if ((parts.Length >= 2) && string.Equals(parts[0], "ERR", StringComparison.OrdinalIgnoreCase))
+            {
+                p.Error = parts[1].Trim();
+                return p;
+            }
+            if (parts.Length < 1) { return p; }
+            p.Dx100 = ParseInt(parts[0], int.MinValue);
+            p.Ok = (p.Dx100 != int.MinValue)
+                && (p.Dx100 >= short.MinValue) && (p.Dx100 <= short.MaxValue);
+            if (!p.Ok) { p.Error = "VERIFY"; }
+            return p;
+        }
+
+        private static t_HostFloorParm ParseFloor(string resp)
+        {
+            t_HostFloorParm p = new t_HostFloorParm();
+            const string marker = "H1|OK|FLOOR|";
+            int idx = (resp != null) ? resp.IndexOf(marker, StringComparison.OrdinalIgnoreCase) : -1;
+            if (idx < 0) { return p; }
+            string[] parts = resp.Substring(idx + marker.Length).Split('|');
+            if ((parts.Length >= 2) && string.Equals(parts[0], "ERR", StringComparison.OrdinalIgnoreCase))
+            {
+                p.Error = parts[1].Trim();
+                return p;
+            }
+            if (parts.Length < 1) { return p; }
+            p.FloorX100 = ParseInt(parts[0], -1);
+            p.Ok = (p.FloorX100 >= 0) && (p.FloorX100 <= 10000);
+            if (!p.Ok) { p.Error = "VERIFY"; }
             return p;
         }
 

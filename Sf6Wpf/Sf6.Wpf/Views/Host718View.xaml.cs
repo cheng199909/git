@@ -557,6 +557,7 @@ namespace Sf6.Wpf.Views
                     RebuildCorr();
                     PaintLive();
                     OnLog("零偏校准已触发（0076）");
+                    await RefreshBiasAsync(false);
                     break;
                 default:
                     break;
@@ -614,6 +615,8 @@ namespace Sf6.Wpf.Views
             await RefreshStAsync();
             await RefreshParmAsync();
             await RefreshProbeParmAsync(true);
+            await RefreshBiasAsync(false);
+            await RefreshFloorAsync(false);
         }
 
         private async void ChkPeak_Changed(object sender, RoutedEventArgs e)
@@ -691,6 +694,8 @@ namespace Sf6.Wpf.Views
         private async void BtnReadProbe_Click(object sender, RoutedEventArgs e)
         {
             await RefreshProbeParmAsync(true);
+            await RefreshBiasAsync(false);
+            await RefreshFloorAsync(false);
         }
 
         private void PaintSpanRegHint(int concModel)
@@ -700,6 +705,90 @@ namespace Sf6.Wpf.Views
             if (LblSpanReg != null)
             {
                 LblSpanReg.Text = (m == 1) ? "Span 0073" : "Span 0054";
+            }
+        }
+
+        private async void BtnReadBias_Click(object sender, RoutedEventArgs e)
+        {
+            await RefreshBiasAsync(true);
+        }
+
+        private async void BtnApplyBias_Click(object sender, RoutedEventArgs e)
+        {
+            double ppm = ParseDouble(TxtBiasD != null ? TxtBiasD.Text : "0", 0.0);
+            int dx100 = (int)Math.Round(ppm * 100.0);
+            if (dx100 < short.MinValue) { dx100 = short.MinValue; }
+            if (dx100 > short.MaxValue) { dx100 = short.MaxValue; }
+            bool ok = await RunCmd(() => Client.CmdSetBias(dx100));
+            OnLog(ok
+                ? ("已写零偏 d=" + (dx100 / 100.0).ToString("0.00", CultureInfo.InvariantCulture) + " ppm（0075=" + dx100 + "）")
+                : "写零偏 d 失败（需新固件 H1|SET|BIAS）");
+            if (ok) { await RefreshBiasAsync(false); }
+        }
+
+        private async void BtnReadFloor_Click(object sender, RoutedEventArgs e)
+        {
+            await RefreshFloorAsync(true);
+        }
+
+        private async void BtnApplyFloor_Click(object sender, RoutedEventArgs e)
+        {
+            double ppm = ParseDouble(TxtDispFloor != null ? TxtDispFloor.Text : "0.2", 0.2);
+            if (ppm < 0.0) { ppm = 0.0; }
+            if (ppm > 100.0) { ppm = 100.0; }
+            int x100 = (int)Math.Round(ppm * 100.0);
+            bool ok = await RunCmd(() => Client.CmdSetFloor(x100));
+            OnLog(ok
+                ? ("已写显示门限=" + (x100 / 100.0).ToString("0.00", CultureInfo.InvariantCulture) + " ppm")
+                : "写显示门限失败（需新固件 H1|SET|FLOOR）");
+            if (ok) { await RefreshFloorAsync(false); }
+        }
+
+        private async Task RefreshBiasAsync(bool showFail)
+        {
+            if (!Client.IsConnected) { return; }
+            t_HostBiasParm p = null;
+            Busy++;
+            try
+            {
+                p = await Task.Run(() => Client.ReadBias());
+                if ((p != null) && p.Ok && (TxtBiasD != null))
+                {
+                    TxtBiasD.Text = p.Dppm.ToString("0.00", CultureInfo.InvariantCulture);
+                    if (showFail) { OnLog("零偏 d=" + TxtBiasD.Text + " ppm"); }
+                }
+                else if (showFail)
+                {
+                    OnLog("读零偏 d 失败（需新固件 H1|BIAS）");
+                }
+            }
+            finally
+            {
+                Busy--;
+            }
+        }
+
+        private async Task RefreshFloorAsync(bool showFail)
+        {
+            if (!Client.IsConnected) { return; }
+            t_HostFloorParm p = null;
+            Busy++;
+            try
+            {
+                p = await Task.Run(() => Client.ReadFloor());
+                if ((p != null) && p.Ok && (TxtDispFloor != null))
+                {
+                    TxtDispFloor.Text = p.FloorPpm.ToString("0.00", CultureInfo.InvariantCulture);
+                    if (showFail) { OnLog("显示门限=" + TxtDispFloor.Text + " ppm"); }
+                }
+                else if (showFail)
+                {
+                    OnLog("读显示门限失败（需新固件 H1|FLOOR）");
+                }
+            }
+            finally
+            {
+                Busy--;
             }
         }
 
