@@ -615,6 +615,7 @@ namespace Sf6.Wpf.Views
             await RefreshStAsync();
             await RefreshParmAsync();
             await RefreshProbeParmAsync(true);
+            await RefreshT0Async(false);
             await RefreshBiasAsync(false);
             await RefreshFloorAsync(false);
         }
@@ -694,6 +695,7 @@ namespace Sf6.Wpf.Views
         private async void BtnReadProbe_Click(object sender, RoutedEventArgs e)
         {
             await RefreshProbeParmAsync(true);
+            await RefreshT0Async(false);
             await RefreshBiasAsync(false);
             await RefreshFloorAsync(false);
         }
@@ -705,6 +707,48 @@ namespace Sf6.Wpf.Views
             if (LblSpanReg != null)
             {
                 LblSpanReg.Text = (m == 1) ? "Span 0073" : "Span 0054";
+            }
+        }
+
+        private async void BtnReadT0_Click(object sender, RoutedEventArgs e)
+        {
+            await RefreshT0Async(true);
+        }
+
+        private async void BtnApplyT0_Click(object sender, RoutedEventArgs e)
+        {
+            double t0 = ParseDouble(TxtFitT0Host != null ? TxtFitT0Host.Text : "25", 25.0);
+            if (t0 < -40.0) { t0 = -40.0; }
+            if (t0 > 120.0) { t0 = 120.0; }
+            int x100 = (int)Math.Round(t0 * 100.0);
+            bool ok = await RunCmd(() => Client.CmdSetT0(x100));
+            OnLog(ok
+                ? ("已写 T0=" + (x100 / 100.0).ToString("0.00", CultureInfo.InvariantCulture) + " ℃（0074=" + x100 + "）")
+                : "写 T0 失败（需新固件 H1|SET|T0）");
+            if (ok) { await RefreshT0Async(false); }
+        }
+
+        private async Task RefreshT0Async(bool showFail)
+        {
+            if (!Client.IsConnected) { return; }
+            t_HostT0Parm p = null;
+            Busy++;
+            try
+            {
+                p = await Task.Run(() => Client.ReadT0());
+                if ((p != null) && p.Ok && (TxtFitT0Host != null))
+                {
+                    TxtFitT0Host.Text = p.T0C.ToString("0.00", CultureInfo.InvariantCulture);
+                    if (showFail) { OnLog("T0=" + TxtFitT0Host.Text + " ℃"); }
+                }
+                else if (showFail)
+                {
+                    OnLog("读 T0 失败（需新固件 H1|T0）");
+                }
+            }
+            finally
+            {
+                Busy--;
             }
         }
 

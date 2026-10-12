@@ -180,6 +180,15 @@
                                        VerticalAlignment="Center" Margin="8,0,0,0"/>
                         </DockPanel>
                         <DockPanel Margin="0,4,0,0">
+                            <Label Content="T0" Foreground="White" Width="52"
+                                   ToolTip="探头 0074 基准校准温度 ℃（寄存器=℃×100）"/>
+                            <TextBox x:Name="TxtFitT0Host" Width="70" Text="25"/>
+                            <Button Content="写T0" Style="{StaticResource OkBtn}" Margin="6,0,0,0"
+                                    Click="BtnApplyT0_Click"/>
+                            <Button Content="读T0" Style="{StaticResource NeutralBtn}" Margin="4,0,0,0"
+                                    Click="BtnReadT0_Click"/>
+                        </DockPanel>
+                        <DockPanel Margin="0,4,0,0">
                             <Label Content="零偏d" Foreground="White" Width="52"
                                    ToolTip="探头 0075，单位 ppm（有符号）"/>
                             <TextBox x:Name="TxtBiasD" Width="70" Text="0"/>
@@ -202,7 +211,7 @@
                             <Button Content="读取" Style="{StaticResource NeutralBtn}" Click="BtnReadProbe_Click"/>
                             <TextBlock x:Name="LblProbeParm" Text="待读取" Foreground="#AAAAAA" VerticalAlignment="Center" Margin="6,0,0,0"/>
                         </WrapPanel>
-                        <TextBlock Text="0065/0066/006A；零偏 d=0075；门限默认 0.2ppm（低于则显示/峰值/报警/Host 均为 0）。"
+                        <TextBlock Text="0065/0066/006A；T0=0074；零偏 d=0075；门限默认 0.2ppm（低于则显示/峰值/报警/Host 均为 0）。"
                                    Foreground="#888888" TextWrapping="Wrap" FontSize="11" Margin="0,2,0,0"/>
                         <TextBlock Text="718 主机滤波" Foreground="#8BE9FD" Margin="0,12,0,4"/>
                         <DockPanel Margin="0,4,0,0">

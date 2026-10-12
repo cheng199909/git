@@ -9,6 +9,7 @@
 | 命令 | 含义 |
 | --- | --- |
 | `H1\|BIAS` / `SET\|BIAS` | 探头零偏 d（`0075`，ppm×100 有符号） |
+| `H1\|T0` / `SET\|T0` | 基准校准温度（`0074`，℃×100，默认 **2500=25℃**） |
 | `H1\|FLOOR` / `SET\|FLOOR` | 显示门限（ppm×100）；低于此值屏幕/峰值/报警/Host 上报均按 0，默认 **20=0.2ppm** |
 
 | 字段 | 探头/设备 | 含义 | 值 |
@@ -30,14 +31,20 @@ H1|OK|BIAS|<d_x100>|<crc>\r\n
 ```
 
 ```text
+H1|T0\r\n
+H1|OK|T0|<t0_x100>|<crc>\r\n
+```
+
+```text
 H1|FLOOR\r\n
 H1|OK|FLOOR|<floor_x100>|<crc>\r\n
 ```
 
-示例：原始、锁相 3、反演模型；d=-0.15ppm；门限 0.2ppm。
+示例：原始、锁相 3、反演模型；T0=25℃；d=-0.15ppm；门限 0.2ppm。
 
 ```text
 H1|OK|PRB|0|3|0|xxxx\r\n
+H1|OK|T0|2500|xxxx\r\n
 H1|OK|BIAS|-15|xxxx\r\n
 H1|OK|FLOOR|20|xxxx\r\n
 ```
@@ -64,6 +71,9 @@ H1|SET|PRB|<filt>|<lock>\r\n
 ```text
 H1|SET|BIAS|<d_x100>\r\n
 H1|ACK|BIAS|<d_x100>|<crc>\r\n
+
+H1|SET|T0|<t0_x100>\r\n
+H1|ACK|T0|<t0_x100>|<crc>\r\n
 
 H1|SET|FLOOR|<floor_x100>\r\n
 H1|ACK|FLOOR|<floor_x100>|<crc>\r\n

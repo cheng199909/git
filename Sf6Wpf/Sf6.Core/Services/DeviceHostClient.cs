@@ -105,6 +105,15 @@ namespace ModbusASCIIClient.Services
         public double FloorPpm { get { return FloorX100 / 100.0; } }
     }
 
+    /* H1|T0 基准校准温度：0074，℃×100，默认 2500=25℃ */
+    public sealed class t_HostT0Parm
+    {
+        public bool Ok;
+        public string Error = "";
+        public int T0x100 = 2500;
+        public double T0C { get { return T0x100 / 100.0; } }
+    }
+
     /* H1|RD|P 数据链路快照 */
     public sealed class t_PipeSnap
     {
@@ -634,6 +643,23 @@ namespace ModbusASCIIClient.Services
             return ok;
         }
 
+        /* 写基准温度 T0：t0X100 = ℃×100，默认 2500=25℃ */
+        public bool CmdSetT0(int t0X100)
+        {
+            bool ok = false;
+            if ((t0X100 < -4000) || (t0X100 > 12000))
+            {
+                Log("T0参数非法 x100=" + t0X100);
+                return false;
+            }
+            lock (_lock)
+            {
+                if (!IsConnected) { return false; }
+                ok = SendSetBodyUnlocked("T0|" + t0X100.ToString(CultureInfo.InvariantCulture));
+            }
+            return ok;
+        }
+
         public bool CmdSetProbeParm(int filtMode, int lockin)
         {
             return CmdSetProbeParm(filtMode, lockin, -1);
@@ -1098,6 +1124,39 @@ namespace ModbusASCIIClient.Services
             return p;
         }
 
+        public t_HostT0Parm ReadT0()
+        {
+            t_HostT0Parm p;
+            lock (_lock) { p = ReadT0Unlocked(); }
+            return p;
+        }
+
+        private t_HostT0Parm ReadT0Unlocked()
+        {
+            t_HostT0Parm p = new t_HostT0Parm();
+            try
+            {
+                if (!IsConnected) { return p; }
+                ClearRx();
+                _port.Write("H1|T0\r\n");
+                Log("[Tx] H1|T0");
+                LogRaw(ToHex("H1|T0"));
+                string resp = ReadFrameUnlocked(_timeoutMs);
+                LogRx(resp);
+                LogRaw(ToHex(resp));
+                VerifyCrcInFrame(resp);
+                p = ParseT0(resp);
+                if (p.Ok) { MarkOk(); }
+            }
+            catch (Exception ex)
+            {
+                p.Error = ex.Message;
+                MarkFail(ex.Message);
+                Log("T0读取失败: " + ex.Message);
+            }
+            return p;
+        }
+
         public t_PipeSnap ReadPipe()
         {
             t_PipeSnap snap = new t_PipeSnap();
@@ -1324,6 +1383,26 @@ namespace ModbusASCIIClient.Services
             if (parts.Length < 1) { return p; }
             p.FloorX100 = ParseInt(parts[0], -1);
             p.Ok = (p.FloorX100 >= 0) && (p.FloorX100 <= 10000);
+            if (!p.Ok) { p.Error = "VERIFY"; }
+            return p;
+        }
+
+        private static t_HostT0Parm ParseT0(string resp)
+        {
+            t_HostT0Parm p = new t_HostT0Parm();
+            const string marker = "H1|OK|T0|";
+            int idx = (resp != null) ? resp.IndexOf(marker, StringComparison.OrdinalIgnoreCase) : -1;
+            if (idx < 0) { return p; }
+            string[] parts = resp.Substring(idx + marker.Length).Split('|');
+            if ((parts.Length >= 2) && string.Equals(parts[0], "ERR", StringComparison.OrdinalIgnoreCase))
+            {
+                p.Error = parts[1].Trim();
+                return p;
+            }
+            if (parts.Length < 1) { return p; }
+            p.T0x100 = ParseInt(parts[0], int.MinValue);
+            p.Ok = (p.T0x100 != int.MinValue)
+                && (p.T0x100 >= -4000) && (p.T0x100 <= 12000);
             if (!p.Ok) { p.Error = "VERIFY"; }
             return p;
         }
