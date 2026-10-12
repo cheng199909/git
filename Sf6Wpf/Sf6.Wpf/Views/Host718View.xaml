@@ -67,35 +67,30 @@
         </WrapPanel>
         </Expander>
         <Border Grid.Row="3" Background="White" BorderBrush="{StaticResource Border}" BorderThickness="1" Padding="8,6" Margin="0,6,0,0">
-            <UniformGrid Columns="5">
-                <StackPanel Margin="8,0">
-                    <TextBlock Text="原始浓度" Foreground="{StaticResource Muted}" FontSize="12"/>
-                    <TextBlock x:Name="LblLiveRaw" Text="--" FontSize="22" FontWeight="Bold"/>
-                    <TextBlock Text="ppm" Foreground="{StaticResource Muted}" FontSize="11"/>
+            <Grid>
+                <!-- 旧 TEC/红外修正已停用：控件保留供代码引用，不占布局 -->
+                <StackPanel Visibility="Collapsed">
+                    <TextBlock x:Name="LblLiveCorrTec" Text="--"/>
+                    <TextBlock x:Name="LblLiveCorrIr" Text="--"/>
                 </StackPanel>
-                <StackPanel Margin="8,0">
-                    <TextBlock Text="TEC修正" Foreground="{StaticResource Accent}" FontSize="12"/>
-                    <TextBlock x:Name="LblLiveCorrTec" Text="--" FontSize="22" FontWeight="Bold"
-                               Foreground="{StaticResource Accent}"/>
-                    <TextBlock Text="ppm" Foreground="{StaticResource Muted}" FontSize="11"/>
-                </StackPanel>
-                <StackPanel Margin="8,0">
-                    <TextBlock Text="红外修正" Foreground="#00897B" FontSize="12"/>
-                    <TextBlock x:Name="LblLiveCorrIr" Text="--" FontSize="22" FontWeight="Bold"
-                               Foreground="#00897B"/>
-                    <TextBlock Text="ppm" Foreground="{StaticResource Muted}" FontSize="11"/>
-                </StackPanel>
-                <StackPanel Margin="8,0">
-                    <TextBlock Text="红外温度" Foreground="{StaticResource Muted}" FontSize="12"/>
-                    <TextBlock x:Name="LblLiveIr" Text="--" FontSize="22" FontWeight="Bold"/>
-                    <TextBlock Text="℃" Foreground="{StaticResource Muted}" FontSize="11"/>
-                </StackPanel>
-                <StackPanel Margin="8,0">
-                    <TextBlock Text="TEC温度" Foreground="{StaticResource Muted}" FontSize="12"/>
-                    <TextBlock x:Name="LblLiveTec" Text="--" FontSize="22" FontWeight="Bold"/>
-                    <TextBlock Text="℃" Foreground="{StaticResource Muted}" FontSize="11"/>
-                </StackPanel>
-            </UniformGrid>
+                <UniformGrid Columns="3">
+                    <StackPanel Margin="8,0">
+                        <TextBlock Text="原始浓度" Foreground="{StaticResource Muted}" FontSize="12"/>
+                        <TextBlock x:Name="LblLiveRaw" Text="--" FontSize="22" FontWeight="Bold"/>
+                        <TextBlock Text="ppm" Foreground="{StaticResource Muted}" FontSize="11"/>
+                    </StackPanel>
+                    <StackPanel Margin="8,0">
+                        <TextBlock Text="红外温度" Foreground="{StaticResource Muted}" FontSize="12"/>
+                        <TextBlock x:Name="LblLiveIr" Text="--" FontSize="22" FontWeight="Bold"/>
+                        <TextBlock Text="℃" Foreground="{StaticResource Muted}" FontSize="11"/>
+                    </StackPanel>
+                    <StackPanel Margin="8,0">
+                        <TextBlock Text="TEC温度" Foreground="{StaticResource Muted}" FontSize="12"/>
+                        <TextBlock x:Name="LblLiveTec" Text="--" FontSize="22" FontWeight="Bold"/>
+                        <TextBlock Text="℃" Foreground="{StaticResource Muted}" FontSize="11"/>
+                    </StackPanel>
+                </UniformGrid>
+            </Grid>
         </Border>
         <Grid Grid.Row="4" Margin="0,6">
             <Grid.ColumnDefinitions>
@@ -115,8 +110,10 @@
                         <TextBlock x:Name="LblVirtConc" Text="--.-" Foreground="#7FDBFF" FontSize="36" FontWeight="Bold" Margin="0,8,0,0"/>
                         <TextBlock Text="ppm 显示" Foreground="#66FFFFFF" Margin="0,0,0,4"/>
                         <TextBlock x:Name="LblVirtRaw" Text="原始 --" Foreground="#AAAAAA" FontSize="14"/>
-                        <TextBlock x:Name="LblVirtCorrTec" Text="TEC修正 --" Foreground="#A8E6A3" FontSize="14" Margin="0,2,0,0"/>
-                        <TextBlock x:Name="LblVirtCorrIr" Text="红外修正 --" Foreground="#80CBC4" FontSize="14" Margin="0,2,0,8"/>
+                        <TextBlock x:Name="LblVirtCorrTec" Text="TEC修正 --" Foreground="#A8E6A3" FontSize="14" Margin="0,2,0,0"
+                                   Visibility="Collapsed"/>
+                        <TextBlock x:Name="LblVirtCorrIr" Text="红外修正 --" Foreground="#80CBC4" FontSize="14" Margin="0,2,0,8"
+                                   Visibility="Collapsed"/>
                         <TextBlock x:Name="LblVirtPeak" Text="峰值 --" Foreground="#FFDC00" FontSize="16"/>
                         <DockPanel Margin="0,10,0,0">
                             <TextBlock x:Name="LblVirtTemp" Text="TEC -- ℃" Foreground="White"/>
@@ -294,9 +291,12 @@
                             <Button Content="保存标定" Style="{StaticResource DangerBtn}" Click="BtnSaveLin_Click"/>
                         </WrapPanel>
                         <TextBlock Text="其它参数" Foreground="#8BE9FD" Margin="0,12,0,4"/>
-                        <DockPanel>
+                        <!-- 温系 Tco：设备线性温补已停用，控件隐藏 -->
+                        <DockPanel Visibility="Collapsed">
                             <Label Content="温系" Foreground="White" Width="48"/>
                             <TextBox x:Name="TxtTco" Width="60" Text="0"/>
+                        </DockPanel>
+                        <DockPanel>
                             <Label Content="泵PWM" Foreground="White" Width="52"/>
                             <TextBox x:Name="TxtPwm" Width="40" Text="0"/>
                         </DockPanel>

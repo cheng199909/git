@@ -74,6 +74,9 @@ namespace Sf6.Wpf.Views
         private TextBox[] BoxS;
         private TextBox[] BoxR;
         private bool TecEn;
+        /* false=停用上位机 TEC/红外温补与 τ 延时（设备已内温补）；改 true 可恢复旧面板逻辑 */
+        private const bool LegacyHostTempCorrEn = false;
+
         private double TecK = -0.3;
         private double TecT0 = 25.0;
         private bool TecCaught;
@@ -127,6 +130,7 @@ namespace Sf6.Wpf.Views
 
         public void Host_CatchT0()
         {
+            if (!LegacyHostTempCorrEn) { OnLog("上位机 TEC/红外温补已停用"); return; }
             CatchTecT0(1);
             RebuildCorr();
             PaintLive();
@@ -135,11 +139,13 @@ namespace Sf6.Wpf.Views
 
         public void Host_FitTec()
         {
+            if (!LegacyHostTempCorrEn) { OnLog("上位机 TEC/红外温补已停用"); return; }
             FitTec();
         }
 
         public void Host_CatchIr()
         {
+            if (!LegacyHostTempCorrEn) { OnLog("上位机 TEC/红外温补已停用"); return; }
             CatchIrT0(1);
             RebuildCorr();
             PaintLive();
@@ -148,11 +154,13 @@ namespace Sf6.Wpf.Views
 
         public void Host_FitIr()
         {
+            if (!LegacyHostTempCorrEn) { OnLog("上位机 TEC/红外温补已停用"); return; }
             FitIr();
         }
 
         public void Host_IrLlApply()
         {
+            if (!LegacyHostTempCorrEn) { OnLog("上位机 τ 延时补偿已停用"); return; }
             TecSync();
             RebuildIrLl();
             PaintLive();
@@ -162,11 +170,13 @@ namespace Sf6.Wpf.Views
 
         public void Host_IrLlAuto()
         {
+            if (!LegacyHostTempCorrEn) { OnLog("上位机 τ 延时补偿已停用"); return; }
             AutoIrLlTau();
         }
 
         public void Host_IrLlReset()
         {
+            if (!LegacyHostTempCorrEn) { OnLog("上位机 τ 延时补偿已停用"); return; }
             IrLl.Reset();
             IrLlLastT = DateTime.MinValue;
             OnLog("红外温度补偿滤波器已复位");
@@ -208,8 +218,11 @@ namespace Sf6.Wpf.Views
             Sess = sess;
             FillCombos();
             BuildDash();
-            AddCorrChan();
-            AddIrLlChan();
+            if (LegacyHostTempCorrEn)
+            {
+                AddCorrChan();
+                AddIrLlChan();
+            }
             Client.LogMessage += OnLog;
             Client.RawFrame += OnRaw;
             Client.UplinkSample += map => Dispatcher.BeginInvoke(new Action(() => ApplySamples(map, true)));
@@ -962,7 +975,7 @@ namespace Sf6.Wpf.Views
             bool ok;
             vs = OthPack(LastSett);
             ok = await RunCmd(() => Client.CmdSetPack("OTH", vs));
-            OnLog(ok ? "已写温系/标气/泵/TEC滞回（未改目标温）" : "写其它失败（需新固件，看日志是否 ACK|OTH）");
+            OnLog(ok ? "已写标气/泵/TEC滞回（温系已停用，未改目标温）" : "写其它失败（需新固件，看日志是否 ACK|OTH）");
             await RefreshParmAsync();
         }
 
@@ -999,7 +1012,8 @@ namespace Sf6.Wpf.Views
             sp = (sp > 80.0) ? 80.0 : sp;
             return new[]
             {
-                Milli(TxtTco.Text, 0),
+                /* 温系已停用：写其它时强制 0，避免把旧系数刷回设备 */
+                LegacyHostTempCorrEn ? Milli(TxtTco.Text, 0) : 0,
                 ParseInt(TxtGas50.Text, 50),
                 ParseInt(TxtGas1000.Text, 1000),
                 ParseInt(TxtPwm.Text, 0),
@@ -1330,8 +1344,11 @@ namespace Sf6.Wpf.Views
                         break;
                 }
             }
-            PushCorr(map);
-            PushIrLl(map, now);
+            if (LegacyHostTempCorrEn)
+            {
+                PushCorr(map);
+                PushIrLl(map, now);
+            }
             double alarm = ParseDouble(TxtAlarm.Text, 10);
             double src = map.ContainsKey("raw") ? map["raw"] : (map.ContainsKey("conc") ? map["conc"] : double.NaN);
             if (!double.IsNaN(src))
@@ -1349,9 +1366,11 @@ namespace Sf6.Wpf.Views
                 if (map.ContainsKey(ch.Id)) { csv.Append(map[ch.Id].ToString("0.00", CultureInfo.InvariantCulture)); }
             }
             csv.Append(',');
-            csv.Append(CorrOne(map, 0).ToString("0.00", CultureInfo.InvariantCulture));
+            csv.Append(LegacyHostTempCorrEn
+                ? CorrOne(map, 0).ToString("0.00", CultureInfo.InvariantCulture) : "");
             csv.Append(',');
-            csv.Append(CorrOne(map, 1).ToString("0.00", CultureInfo.InvariantCulture));
+            csv.Append(LegacyHostTempCorrEn
+                ? CorrOne(map, 1).ToString("0.00", CultureInfo.InvariantCulture) : "");
             CsvRows.Add(csv.ToString());
             switch (CsvRows.Count > 8000 ? 1 : 0)
             {
@@ -2075,6 +2094,12 @@ namespace Sf6.Wpf.Views
                     break;
                 default:
                     break;
+            }
+            if (!LegacyHostTempCorrEn)
+            {
+                TecEn = false;
+                IrEn = false;
+                IrLlCorrEn = false;
             }
         }
 
@@ -2848,8 +2873,11 @@ namespace Sf6.Wpf.Views
                     break;
                 default:
                     LblVirtRaw.Text = "原始 " + raw.ToString("0.00");
-                    LblVirtCorrTec.Text = "TEC修正 " + CorrOne(map, 0).ToString("0.00");
-                    LblVirtCorrIr.Text = "红外修正 " + CorrOne(map, 1).ToString("0.00");
+                    if (LegacyHostTempCorrEn)
+                    {
+                        LblVirtCorrTec.Text = "TEC修正 " + CorrOne(map, 0).ToString("0.00");
+                        LblVirtCorrIr.Text = "红外修正 " + CorrOne(map, 1).ToString("0.00");
+                    }
                     break;
             }
             switch (LblVirtIr == null ? 1 : 0)
@@ -2884,15 +2912,21 @@ namespace Sf6.Wpf.Views
                     break;
                 default:
                     raw = map.ContainsKey("raw") ? map["raw"] : (map.ContainsKey("conc") ? map["conc"] : double.NaN);
-                    cTec = CorrOne(map, 0);
-                    cIr = CorrOne(map, 1);
+                    if (LegacyHostTempCorrEn)
+                    {
+                        cTec = CorrOne(map, 0);
+                        cIr = CorrOne(map, 1);
+                    }
                     ir = map.ContainsKey("ir1t") ? map["ir1t"] : double.NaN;
                     tec = map.ContainsKey("temp") ? map["temp"] : double.NaN;
                     break;
             }
             PutLivePair(LblLiveRaw, (Chart != null) ? Chart.LblLiveRaw : null, NumDash(raw, "0.00"));
-            PutLivePair(LblLiveCorrTec, (Chart != null) ? Chart.LblLiveCorrTec : null, NumDash(cTec, "0.00"));
-            PutLivePair(LblLiveCorrIr, (Chart != null) ? Chart.LblLiveCorrIr : null, NumDash(cIr, "0.00"));
+            if (LegacyHostTempCorrEn)
+            {
+                PutLivePair(LblLiveCorrTec, (Chart != null) ? Chart.LblLiveCorrTec : null, NumDash(cTec, "0.00"));
+                PutLivePair(LblLiveCorrIr, (Chart != null) ? Chart.LblLiveCorrIr : null, NumDash(cIr, "0.00"));
+            }
             PutLivePair(LblLiveIr, (Chart != null) ? Chart.LblLiveIr : null, NumDash(ir, "0.00"));
             PutLivePair(LblLiveTec, (Chart != null) ? Chart.LblLiveTec : null, NumDash(tec, "0.00"));
         }
