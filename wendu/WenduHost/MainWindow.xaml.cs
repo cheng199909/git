@@ -244,9 +244,6 @@ namespace WenduHost
             double xmax;
             double ymin;
             double ymax;
-            double span;
-            double mid;
-            double half;
             double xpad;
             plt = Plot.Plot;
             plt.Clear();
@@ -295,20 +292,13 @@ namespace WenduHost
             plt.Axes.DateTimeTicksBottom();
             if (any)
             {
-                /* 温度只晃 0.0几度时，贴着最小最大缩放会把噪声拉满整张图。纵轴至少 2℃。 */
-                span = ymax - ymin;
-                mid = (ymin + ymax) * 0.5;
-                half = span * 0.6;
-                if (half < 1.0)
-                {
-                    half = 1.0;
-                }
+                /* 纵轴跟当前曲线的最低、最高温度走，上下各留 5℃。 */
                 if (xmax <= xmin)
                 {
                     xmax = xmin + (1.0 / 86400.0);
                 }
                 xpad = (xmax - xmin) * 0.02;
-                plt.Axes.SetLimits(xmin - xpad, xmax + xpad, mid - half, mid + half);
+                plt.Axes.SetLimits(xmin - xpad, xmax + xpad, ymin - 5.0, ymax + 5.0);
                 plt.ShowLegend();
             }
             Plot.Refresh();
