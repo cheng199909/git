@@ -26,6 +26,7 @@ namespace WenduHost
         public string LiveFeedback = "";
         public int Fail;
         public bool LinkUp;
+        public int LiveAddr = -1;
         public readonly List<DateTime> Times = new List<DateTime>();
         public readonly List<double> Temps = new List<double>();
 
@@ -34,7 +35,7 @@ namespace WenduHost
         string _portName = "";
         string _addr = "01";
         string _model = "PT100";
-        int _baud = 115200;
+        int _baud = 9600;
         string _status = "未连接";
         string _tempText = "—";
         string _rText = "—";
@@ -150,6 +151,9 @@ namespace WenduHost
         public double BackA;
         public double BackB;
         public string Reply = "";
+        public bool Saved;
+        public bool HasNewAddr;
+        public int NewAddr;
 
         public static JobResult Fail(string feedback, string reply)
         {
@@ -208,11 +212,11 @@ namespace WenduHost
         {
             string s;
             s = value as string ?? "";
-            if (s.Contains("不一致") || s.Contains("超时") || s.Contains("未确认") || s.Contains("无应答") || s.Contains("失败") || s.Contains("占用"))
+            if (s.Contains("不一致") || s.Contains("超时") || s.Contains("未确认") || s.Contains("无应答") || s.Contains("失败") || s.Contains("占用") || s.Contains("未存"))
             {
                 return new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xC4, 0x3A, 0x34));
             }
-            if (s.Contains("一致") || s.Contains("已读取"))
+            if (s.Contains("一致") || s.Contains("已读取") || s.Contains("地址已改") || s.Contains("已恢复"))
             {
                 return new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x2E, 0x7D, 0x57));
             }

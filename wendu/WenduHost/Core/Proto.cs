@@ -4,7 +4,11 @@ using System.Text.RegularExpressions;
 
 namespace WenduHost
 {
-    /* 指令表：地址 + 空格 + 命令。例 01 READ、01 SET_ALL 100.0 0.0039083 -0.0000005775、01 GET_COEF。 */
+    /* 指令.xlsx：命令为「地址 命令\r\n」。回复为 [地址] 开头。
+       例：[1] T=25.30 C R=109.96 ohm V=0.1234 ADC=123456
+           [1] COEF R0=100.000000 A=3.908300e-03 B=-5.775000e-07
+           [1] OK SET_ALL 随后 [1] OK SAVE
+           以 ERR 开头为失败。 */
 
     public struct t_Sample
     {
@@ -15,6 +19,7 @@ namespace WenduHost
         public bool HasR;
         public bool HasV;
         public bool HasAdc;
+        public int Prefix;
     }
 
     public struct t_Coef
@@ -22,6 +27,32 @@ namespace WenduHost
         public double R0;
         public double A;
         public double B;
+        public int Prefix;
+    }
+
+    public enum t_AckKind
+    {
+        None = 0,
+        Start = 1,
+        Stop = 2,
+        SetR0 = 3,
+        SetA = 4,
+        SetB = 5,
+        SetAll = 6,
+        Save = 7,
+        SetAddr = 8,
+        Factory = 9,
+        Fail = 10
+    }
+
+    public struct t_Ack
+    {
+        public t_AckKind Kind;
+        public int Prefix;
+        public int Was;
+        public int NewAddr;
+        public bool HasWas;
+        public bool HasNewAddr;
     }
 
     public static class Proto
@@ -29,10 +60,6 @@ namespace WenduHost
         public const double TolR0 = 0.001;
         public const double TolA = 1e-7;
         public const double TolB = 1e-10;
-
-        static readonly Regex NumRe = new Regex(
-            @"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?",
-            RegexOptions.Compiled);
 
         public static string NormAddr(string text)
         {
@@ -43,9 +70,13 @@ namespace WenduHost
             {
                 return "01";
             }
-            if (int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out n) && (n >= 0) && (n <= 99))
+            if (int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out n) && (n >= 0) && (n <= 255))
             {
-                return n.ToString("00", CultureInfo.InvariantCulture);
+                if (n <= 99)
+                {
+                    return n.ToString("00", CultureInfo.InvariantCulture);
+                }
+                return n.ToString(CultureInfo.InvariantCulture);
             }
             return s;
         }
@@ -77,186 +108,307 @@ namespace WenduHost
                 && (Math.Abs(b - back.B) <= TolB);
         }
 
-        public static string StripAddr(string line, string addr)
+        public static bool TryFrame(string line, out int prefix, out string body)
         {
-            string s;
-            string rest;
-            s = (line ?? "").Trim();
-            if ((addr != null) && (addr.Length > 0) && s.StartsWith(addr, StringComparison.OrdinalIgnoreCase))
+            Match m;
+            prefix = -1;
+            body = "";
+            m = Regex.Match((line ?? "").Trim(), @"^\[(\d+)\]\s*(.*)$");
+            if (!m.Success)
             {
-                rest = s.Substring(addr.Length);
-                if ((rest.Length == 0) || char.IsWhiteSpace(rest[0]) || (rest[0] == ':') || (rest[0] == ','))
-                {
-                    s = rest.TrimStart(' ', '\t', ':', ',');
-                }
+                return false;
             }
-            return s;
+            prefix = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+            body = (m.Groups[2].Value ?? "").Trim();
+            return true;
         }
 
         public static bool TryParseSample(string line, string addr, out t_Sample sample)
         {
+            int prefix;
             string body;
             double t;
             double r;
             double v;
             double adc;
-            MatchCollection nums;
-            int skip;
             sample = new t_Sample();
-            body = StripAddr(line, NormAddr(addr));
-            if (IsCommandEcho(body))
+            if (!TryFrame(line, out prefix, out body))
             {
                 return false;
             }
-            if (TryKey(body, "T", out t))
-            {
-                sample.T = t;
-                if (TryKey(body, "R", out r))
-                {
-                    sample.R = r;
-                    sample.HasR = true;
-                }
-                if (TryKey(body, "V", out v))
-                {
-                    sample.V = v;
-                    sample.HasV = true;
-                }
-                if (TryKey(body, "ADC", out adc))
-                {
-                    sample.Adc = (int)Math.Round(adc);
-                    sample.HasAdc = true;
-                }
-                return true;
-            }
-            nums = NumRe.Matches(body);
-            skip = 0;
-            if ((nums.Count >= 5) && SameNum(nums[0].Value, NormAddr(addr)))
-            {
-                skip = 1;
-            }
-            if ((nums.Count - skip) < 4)
+            if (!Regex.IsMatch(body, @"^T\s*=", RegexOptions.IgnoreCase))
             {
                 return false;
             }
-            sample.T = Parse(nums[skip].Value);
-            sample.R = Parse(nums[skip + 1].Value);
-            sample.V = Parse(nums[skip + 2].Value);
-            sample.Adc = (int)Math.Round(Parse(nums[skip + 3].Value));
-            sample.HasR = true;
-            sample.HasV = true;
-            sample.HasAdc = true;
+            if (!TryKey(body, "T", out t))
+            {
+                return false;
+            }
+            sample.Prefix = prefix;
+            sample.T = t;
+            if (TryKey(body, "R", out r))
+            {
+                sample.R = r;
+                sample.HasR = true;
+            }
+            if (TryKey(body, "V", out v))
+            {
+                sample.V = v;
+                sample.HasV = true;
+            }
+            if (TryKey(body, "ADC", out adc))
+            {
+                sample.Adc = (int)Math.Round(adc);
+                sample.HasAdc = true;
+            }
             return true;
         }
 
         public static bool TryParseCoef(string line, string addr, out t_Coef coef)
         {
+            int prefix;
             string body;
-            double r0;
-            double a;
-            double b;
-            MatchCollection nums;
-            int skip;
             coef = new t_Coef();
-            body = StripAddr(line, NormAddr(addr));
-            if (TryKey(body, "R0", out r0) && TryKey(body, "A", out a) && TryKey(body, "B", out b))
+            if (!TryFrame(line, out prefix, out body))
             {
-                coef.R0 = r0;
-                coef.A = a;
-                coef.B = b;
+                return false;
+            }
+            if (!Regex.IsMatch(body, @"^COEF\b", RegexOptions.IgnoreCase))
+            {
+                return false;
+            }
+            if (!TryKey(body, "R0", out coef.R0) || !TryKey(body, "A", out coef.A) || !TryKey(body, "B", out coef.B))
+            {
+                return false;
+            }
+            coef.Prefix = prefix;
+            return true;
+        }
+
+        public static bool TryParseAddrReply(string line, out int prefix, out int addr)
+        {
+            string body;
+            Match m;
+            prefix = -1;
+            addr = -1;
+            if (!TryFrame(line, out prefix, out body))
+            {
+                return false;
+            }
+            m = Regex.Match(body, @"^ADDR\s+(\d+)\s*$", RegexOptions.IgnoreCase);
+            if (!m.Success)
+            {
+                return false;
+            }
+            addr = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+            return true;
+        }
+
+        public static bool TryAck(string line, out t_Ack ack)
+        {
+            int prefix;
+            string body;
+            string raw;
+            Match was;
+            Match neu;
+            ack = new t_Ack();
+            ack.Prefix = -1;
+            ack.Was = -1;
+            ack.NewAddr = -1;
+            raw = (line ?? "").Trim();
+            if (Regex.IsMatch(raw, @"^ERR\b", RegexOptions.IgnoreCase))
+            {
+                ack.Kind = t_AckKind.Fail;
                 return true;
             }
-            if (IsCommandEcho(body))
+            if (!TryFrame(raw, out prefix, out body))
             {
                 return false;
             }
-            nums = NumRe.Matches(body);
-            skip = 0;
-            if ((nums.Count >= 4) && SameNum(nums[0].Value, NormAddr(addr)))
+            ack.Prefix = prefix;
+            if (Regex.IsMatch(body, @"^ERR\b", RegexOptions.IgnoreCase))
             {
-                skip = 1;
+                ack.Kind = t_AckKind.Fail;
+                return true;
             }
-            if ((nums.Count - skip) != 3)
+            if (Regex.IsMatch(body, @"^OK\s+SAVE\b", RegexOptions.IgnoreCase))
             {
-                return false;
+                ack.Kind = t_AckKind.Save;
+                return true;
             }
-            coef.R0 = Parse(nums[skip].Value);
-            coef.A = Parse(nums[skip + 1].Value);
-            coef.B = Parse(nums[skip + 2].Value);
-            return true;
+            if (Regex.IsMatch(body, @"^OK\s+START\b", RegexOptions.IgnoreCase))
+            {
+                ack.Kind = t_AckKind.Start;
+                return true;
+            }
+            if (Regex.IsMatch(body, @"^OK\s+STOP\b", RegexOptions.IgnoreCase))
+            {
+                ack.Kind = t_AckKind.Stop;
+                return true;
+            }
+            if (Regex.IsMatch(body, @"^OK\s+SET_ALL\b", RegexOptions.IgnoreCase))
+            {
+                ack.Kind = t_AckKind.SetAll;
+                return true;
+            }
+            if (Regex.IsMatch(body, @"^OK\s+SET_ADDR\b", RegexOptions.IgnoreCase))
+            {
+                ack.Kind = t_AckKind.SetAddr;
+                ack.NewAddr = prefix;
+                ack.HasNewAddr = true;
+                was = Regex.Match(body, @"\(\s*was\s+(\d+)\s*\)", RegexOptions.IgnoreCase);
+                if (was.Success)
+                {
+                    ack.Was = int.Parse(was.Groups[1].Value, CultureInfo.InvariantCulture);
+                    ack.HasWas = true;
+                }
+                return true;
+            }
+            if (Regex.IsMatch(body, @"^OK\s+SET_R0\b", RegexOptions.IgnoreCase))
+            {
+                ack.Kind = t_AckKind.SetR0;
+                return true;
+            }
+            if (Regex.IsMatch(body, @"^OK\s+SET_A\b", RegexOptions.IgnoreCase))
+            {
+                ack.Kind = t_AckKind.SetA;
+                return true;
+            }
+            if (Regex.IsMatch(body, @"^OK\s+SET_B\b", RegexOptions.IgnoreCase))
+            {
+                ack.Kind = t_AckKind.SetB;
+                return true;
+            }
+            if (Regex.IsMatch(body, @"^OK\s+DEFAULT\b", RegexOptions.IgnoreCase))
+            {
+                ack.Kind = t_AckKind.Factory;
+                neu = Regex.Match(body, @"addr\s*=\s*(\d+)", RegexOptions.IgnoreCase);
+                if (neu.Success)
+                {
+                    ack.NewAddr = int.Parse(neu.Groups[1].Value, CultureInfo.InvariantCulture);
+                    ack.HasNewAddr = true;
+                }
+                return true;
+            }
+            return false;
         }
 
-        public static bool IsOk(string line, string addr)
+        public static bool TryCut(ref string pending, out string line)
         {
             string s;
-            s = StripAddr(line, NormAddr(addr));
-            if (!Regex.IsMatch(s, @"(^|[^A-Za-z])OK([^A-Za-z]|$)", RegexOptions.IgnoreCase))
+            int nl;
+            int second;
+            int j;
+            line = "";
+            s = pending ?? "";
+            if (s.Length == 0)
             {
                 return false;
             }
-            if (TryParseSample(line, addr, out _))
+            nl = s.IndexOfAny(new char[] { '\r', '\n' });
+            second = SecondBracket(s);
+            if ((second > 0) && ((nl < 0) || (second < nl)))
+            {
+                line = s.Substring(0, second).Trim();
+                pending = s.Substring(second);
+                return true;
+            }
+            if (nl < 0)
             {
                 return false;
             }
-            if (TryParseCoef(line, addr, out _))
+            line = s.Substring(0, nl).Trim();
+            j = nl;
+            while ((j < s.Length) && ((s[j] == '\r') || (s[j] == '\n')))
             {
-                return false;
+                j = j + 1;
             }
+            pending = s.Substring(j);
             return true;
-        }
-
-        public static bool IsFail(string line)
-        {
-            return Regex.IsMatch(line ?? "", @"\b(ERR|ERROR|FAIL|NG)\b", RegexOptions.IgnoreCase);
         }
 
         public static bool Check(out string err)
         {
             t_Sample s;
             t_Coef c;
+            t_Ack ack;
+            int prefix;
+            int addr;
+            string buf;
+            string one;
+            string two;
             err = "";
-            if (!TryParseSample("T=25.12 R=109.73 V=1.234 ADC=2048", "01", out s) || (Math.Abs(s.T - 25.12) > 1e-9) || (s.Adc != 2048))
+            if (!TryParseSample("[1] T=25.30 C R=109.96 ohm V=0.1234 ADC=123456", "01", out s)
+                || (Math.Abs(s.T - 25.30) > 1e-9)
+                || (Math.Abs(s.R - 109.96) > 1e-9)
+                || (Math.Abs(s.V - 0.1234) > 1e-9)
+                || (s.Adc != 123456)
+                || (s.Prefix != 1))
             {
-                err = "带标签的 READ 没有解析出来";
+                err = "READ 回复没有解析出来";
                 return false;
             }
-            if (!TryParseSample("01 25.12 109.73 1.234 2048", "01", out s) || !s.HasR || (Math.Abs(s.R - 109.73) > 1e-9))
+            if (TryParseSample("[1] OK START", "01", out _))
             {
-                err = "四个数字的 READ 没有解析出来";
+                err = "OK START 被当成了温度";
                 return false;
             }
-            if (TryParseSample("01 READ", "01", out _))
+            if (!TryParseCoef("[1] COEF R0=100.000000 A=3.908300e-03 B=-5.775000e-07", "01", out c)
+                || (Math.Abs(c.A - 3.908300e-03) > 1e-12)
+                || (Math.Abs(c.B - (-5.775e-7)) > 1e-15))
             {
-                err = "命令回显被当成了温度";
+                err = "COEF 回复没有解析出来";
                 return false;
             }
-            if (!TryParseCoef("R0=100.0 A=0.0039083 B=-0.0000005775", "01", out c) || (Math.Abs(c.A - 0.0039083) > 1e-12))
+            if (TryParseCoef("[1] OK SET_ALL", "01", out _) || TryParseCoef("[1] T=25.30 C R=109.96 ohm V=0.1234 ADC=123456", "01", out _))
             {
-                err = "带标签的系数没有解析出来";
+                err = "非 COEF 帧被当成了系数";
                 return false;
             }
-            if (!TryParseCoef("B=-5.775e-7 A=0.0039083 R0=100", "01", out c) || (Math.Abs(c.B - (-5.775e-7)) > 1e-15))
+            if (!TryAck("[1] OK SET_ALL", out ack) || (ack.Kind != t_AckKind.SetAll) || (ack.Prefix != 1))
             {
-                err = "科学计数法的 B 没有解析出来";
+                err = "OK SET_ALL 没有识别";
                 return false;
             }
-            if (!TryParseCoef("01 100.0 0.0039083 -0.0000005775", "01", out c))
+            if (!TryAck("[1] OK SAVE", out ack) || (ack.Kind != t_AckKind.Save))
             {
-                err = "三个数字的系数没有解析出来";
+                err = "OK SAVE 没有识别";
                 return false;
             }
-            if (TryParseCoef("01 SET_ALL 100.0 0.0039083 -0.0000005775", "01", out _))
+            if (!TryAck("[1] OK START", out ack) || (ack.Kind != t_AckKind.Start))
             {
-                err = "SET_ALL 回显被当成了回读";
+                err = "OK START 没有识别";
                 return false;
             }
-            if (!IsOk("01 OK", "01") || !IsOk("OK", "01") || IsOk("T=1 R=1 V=1 ADC=1", "01"))
+            if (!TryAck("[5] OK SET_ADDR (was 1)", out ack) || (ack.Kind != t_AckKind.SetAddr) || (ack.Prefix != 5) || !ack.HasWas || (ack.Was != 1))
             {
-                err = "OK 判断不对";
+                err = "SET_ADDR 回复没有识别";
+                return false;
+            }
+            if (!TryAck("[1] OK DEFAULT addr=1", out ack) || (ack.Kind != t_AckKind.Factory) || !ack.HasNewAddr || (ack.NewAddr != 1))
+            {
+                err = "DEFAULT 回复没有识别";
+                return false;
+            }
+            if (!TryAck("ERR bad", out ack) || (ack.Kind != t_AckKind.Fail) || !TryAck("[1] ERR x", out ack) || (ack.Kind != t_AckKind.Fail))
+            {
+                err = "ERR 没有当成失败";
+                return false;
+            }
+            if (!TryParseAddrReply("[1] ADDR 1", out prefix, out addr) || (prefix != 1) || (addr != 1))
+            {
+                err = "ADDR 回复没有解析出来";
                 return false;
             }
             if (!SameCoef(100.0, 0.0039083, -0.0000005775, c))
             {
                 err = "系数比对不对";
+                return false;
+            }
+            buf = "[1] OK SET_A[1] OK SAVE\r\n";
+            if (!TryCut(ref buf, out one) || (one != "[1] OK SET_A") || !TryCut(ref buf, out two) || (two != "[1] OK SAVE"))
+            {
+                err = "连在一起的两帧没有切开";
                 return false;
             }
             if (NormAddr("1") != "01")
@@ -267,9 +419,15 @@ namespace WenduHost
             return true;
         }
 
-        static bool IsCommandEcho(string body)
+        static int SecondBracket(string s)
         {
-            return Regex.IsMatch(body ?? "", @"\b(SET_ALL|SET_R0|SET_A|SET_B|GET_COEF|READ|START|STOP)\b", RegexOptions.IgnoreCase);
+            int first;
+            first = s.IndexOf('[');
+            if (first < 0)
+            {
+                return -1;
+            }
+            return s.IndexOf('[', first + 1);
         }
 
         static bool TryKey(string text, string key, out double val)
@@ -285,26 +443,6 @@ namespace WenduHost
                 return false;
             }
             return double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out val);
-        }
-
-        static bool SameNum(string text, string addr)
-        {
-            double v;
-            int n;
-            if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out v))
-            {
-                return false;
-            }
-            if (!int.TryParse(addr, NumberStyles.Integer, CultureInfo.InvariantCulture, out n))
-            {
-                return false;
-            }
-            return Math.Abs(v - n) < 1e-9;
-        }
-
-        static double Parse(string text)
-        {
-            return double.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
         }
     }
 }

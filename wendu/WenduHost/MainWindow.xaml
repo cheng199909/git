@@ -16,7 +16,7 @@
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Text="温度" Foreground="White" FontSize="16" FontWeight="Bold"
                                VerticalAlignment="Center" Margin="8,0,16,0"/>
-                    <TextBlock Text="多串口同时读  ·  R0 / A / B 修正后回读" Foreground="#B7C3CE"
+                    <TextBlock Text="9600  8数据位  1停止位  无校验  ·  多串口同时读" Foreground="#B7C3CE"
                                VerticalAlignment="Center"/>
                 </StackPanel>
             </DockPanel>
@@ -25,8 +25,9 @@
             <TabItem Header="实时">
                 <DockPanel Margin="4">
                     <WrapPanel DockPanel.Dock="Top">
-                        <Label Content="新口波特"/>
-                        <ComboBox x:Name="CmbBaud" Width="90"/>
+                        <Label Content="波特"/>
+                        <ComboBox x:Name="CmbBaud" Width="90" ToolTip="设备为 9600，8 数据位，1 停止位，无校验。"/>
+                        <TextBlock Text="8N1 无校验" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="0,0,8,0"/>
                         <Label Content="地址"/>
                         <TextBox x:Name="TxtAddr" Width="48" Text="01"/>
                         <Label Content="型号"/>
@@ -125,13 +126,19 @@
                             </WrapPanel>
                             <WrapPanel Margin="0,8,0,0">
                                 <Button Content="读取系数" Style="{StaticResource NeutralBtn}" Click="BtnReadCoef_Click"/>
+                                <Button Content="读取地址" Style="{StaticResource NeutralBtn}" Click="BtnReadAddr_Click"/>
+                                <Label Content="新地址"/>
+                                <TextBox x:Name="TxtNewAddr" Width="48" ToolTip="1 到 254。改完后回复前缀是新地址。"/>
+                                <Button Content="修改地址" Style="{StaticResource PrimaryBtn}" Click="BtnSetAddr_Click"/>
                                 <Button Content="填入 IEC 初值" Style="{StaticResource NeutralBtn}" Click="BtnIec_Click"
                                         ToolTip="R0=100，A=0.0039083，B=-0.0000005775。只填进输入框，要点写入才会下发。"/>
                                 <Button Content="写入并回读" Style="{StaticResource OkBtn}" Click="BtnWrite_Click"
-                                        ToolTip="发送 SET_ALL，等待 OK，再 GET_COEF。回读与写入一致才记入可批发档案。"/>
+                                        ToolTip="发送 SET_ALL，等到 OK SET_ALL 和 OK SAVE，再 GET_COEF。两者都到且回读一致才记入可批发档案。"/>
+                                <Button Content="恢复出厂" Style="{StaticResource DangerBtn}" Click="BtnFactory_Click"
+                                        ToolTip="DEFAULT：地址回到 1，R0/A/B 回到出厂值，并写入 Flash。"/>
                             </WrapPanel>
                             <TextBlock Margin="4,8,0,0" Foreground="{StaticResource Muted}" TextWrapping="Wrap"
-                                       Text="下发 地址 SET_ALL R0 A B。设备回复 OK 后立刻 GET_COEF。回读偏差允许 R0 0.001、A 1e-7、B 1e-10。"/>
+                                       Text="写入要先看到 OK SET_ALL（内存已生效），再看到 OK SAVE（已写入 Flash）。然后 GET_COEF 回读。没有 SAVE 不会记成可批发档案。"/>
                         </StackPanel>
                     </Border>
                     <Border x:Name="BoxFb" Grid.Row="2" Background="#EEF3F6" CornerRadius="4" Padding="14" Margin="4,8,4,4">

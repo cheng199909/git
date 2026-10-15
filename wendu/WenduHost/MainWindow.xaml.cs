@@ -42,7 +42,7 @@ namespace WenduHost
             GridRec.ItemsSource = _shown;
             GridBatch.ItemsSource = _batch;
             CmbBaud.ItemsSource = new int[] { 9600, 19200, 38400, 57600, 115200 };
-            CmbBaud.SelectedItem = 115200;
+            CmbBaud.SelectedItem = 9600;
             InitPlot();
             LoadSaved();
             _timer.Interval = TimeSpan.FromMilliseconds(250);
@@ -99,7 +99,7 @@ namespace WenduHost
             vm.PortName = port.Trim();
             vm.Addr = Proto.NormAddr(addr);
             vm.Model = string.IsNullOrWhiteSpace(model) ? "PT100" : model.Trim();
-            vm.Baud = (baud > 0) ? baud : 115200;
+            vm.Baud = (baud > 0) ? baud : 9600;
             if (string.IsNullOrWhiteSpace(color))
             {
                 vm.ColorHex = Palette[_color % Palette.Length];
@@ -170,6 +170,7 @@ namespace WenduHost
             double a;
             double b;
             int adc;
+            int liveAddr;
             string status;
             string fb;
             lock (vm.Gate)
@@ -180,6 +181,7 @@ namespace WenduHost
                 hasAdc = vm.HasAdc;
                 hasCoef = vm.HasCoef;
                 link = vm.LinkUp;
+                liveAddr = vm.LiveAddr;
                 t = vm.T;
                 r = vm.R;
                 v = vm.V;
@@ -191,6 +193,15 @@ namespace WenduHost
                 fb = vm.LiveFeedback;
             }
             vm.Connected = link;
+            if (link && (liveAddr >= 0))
+            {
+                string shown;
+                shown = Proto.NormAddr(liveAddr.ToString(CultureInfo.InvariantCulture));
+                if (!string.Equals(vm.Addr, shown, StringComparison.Ordinal))
+                {
+                    vm.Addr = shown;
+                }
+            }
             vm.Status = status ?? "";
             vm.Feedback = fb ?? "";
             vm.TempText = has ? t.ToString("0.00", CultureInfo.InvariantCulture) : "—";
@@ -412,7 +423,7 @@ namespace WenduHost
             {
                 return n;
             }
-            return 115200;
+            return 9600;
         }
 
         void ChkStream_Changed(object sender, RoutedEventArgs e)
@@ -503,6 +514,102 @@ namespace WenduHost
             {
                 _busy = false;
             }
+        }
+
+        async void BtnReadAddr_Click(object sender, RoutedEventArgs e)
+        {
+            PortVm vm;
+            JobResult result;
+            vm = NeedPort();
+            if ((vm == null) || _busy)
+            {
+                return;
+            }
+            _busy = true;
+            try
+            {
+                result = await _hub.ReadAddrAsync(vm);
+                Publish(vm);
+                PaintFeedback(result.Feedback, AddrDetail(result));
+            }
+            finally
+            {
+                _busy = false;
+            }
+        }
+
+        async void BtnSetAddr_Click(object sender, RoutedEventArgs e)
+        {
+            PortVm vm;
+            int n;
+            JobResult result;
+            vm = NeedPort();
+            if ((vm == null) || _busy)
+            {
+                return;
+            }
+            if (!int.TryParse((TxtNewAddr.Text ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out n) || (n < 1) || (n > 254))
+            {
+                MessageBox.Show("新地址用 1 到 254。255 是广播地址。", "温度上位机");
+                return;
+            }
+            if (MessageBox.Show("把 " + vm.PortName + " 的地址改成 " + n.ToString(CultureInfo.InvariantCulture) + "？\n改完以后这条口上的命令都会用新地址。", "修改地址", MessageBoxButton.YesNo) != MessageBoxResult.Yes)
+            {
+                return;
+            }
+            _busy = true;
+            try
+            {
+                result = await _hub.SetAddrAsync(vm, n);
+                Publish(vm);
+                SavePorts();
+                PaintFeedback(result.Feedback, AddrDetail(result));
+            }
+            finally
+            {
+                _busy = false;
+            }
+        }
+
+        async void BtnFactory_Click(object sender, RoutedEventArgs e)
+        {
+            PortVm vm;
+            JobResult result;
+            vm = NeedPort();
+            if ((vm == null) || _busy)
+            {
+                return;
+            }
+            if (MessageBox.Show("恢复 " + vm.PortName + " 出厂？\n地址回到 1，R0/A/B 回到默认值，并写入 Flash。", "恢复出厂", MessageBoxButton.YesNo) != MessageBoxResult.Yes)
+            {
+                return;
+            }
+            _busy = true;
+            try
+            {
+                result = await _hub.FactoryAsync(vm);
+                Publish(vm);
+                FillCoefBoxes(vm);
+                SavePorts();
+                PaintFeedback(result.Feedback, Describe(result));
+            }
+            finally
+            {
+                _busy = false;
+            }
+        }
+
+        static string AddrDetail(JobResult r)
+        {
+            if (r.HasNewAddr)
+            {
+                return "地址 " + r.NewAddr.ToString(CultureInfo.InvariantCulture) + (string.IsNullOrEmpty(r.Reply) ? "" : "\n原文  " + r.Reply);
+            }
+            if (!string.IsNullOrEmpty(r.Reply))
+            {
+                return "原文  " + r.Reply;
+            }
+            return "没有读到设备回复。";
         }
 
         void BtnIec_Click(object sender, RoutedEventArgs e)
@@ -612,7 +719,7 @@ namespace WenduHost
                 + "R0 = " + Proto.FmtR0(r0) + "\n"
                 + "A = " + Proto.FmtA(a) + "\n"
                 + "B = " + Proto.FmtB(b) + "\n"
-                + "写入后会回读系数。只有回读一致才可以拿去批发。";
+                + "要先收到 OK SET_ALL，再收到 OK SAVE，并且 GET_COEF 回读一致，才能拿去批发。";
         }
 
         void Remember(PortVm vm, JobResult result, string note, string recipeId)
@@ -697,12 +804,12 @@ namespace WenduHost
             fb = feedback ?? "";
             LblFeedback.Text = (fb.Length == 0) ? "无反馈" : fb;
             LblReply.Text = detail ?? "";
-            if (fb.Contains("不一致") || fb.Contains("超时") || fb.Contains("未确认") || fb.Contains("断开") || fb.Contains("失败"))
+            if (fb.Contains("不一致") || fb.Contains("超时") || fb.Contains("未确认") || fb.Contains("断开") || fb.Contains("失败") || fb.Contains("未存"))
             {
                 BoxFb.Background = new SolidColorBrush(Color.FromRgb(0xFD, 0xEC, 0xEA));
                 LblFeedback.Foreground = new SolidColorBrush(Color.FromRgb(0xC4, 0x3A, 0x34));
             }
-            else if (fb.Contains("一致") || fb.Contains("已读取"))
+            else if (fb.Contains("一致") || fb.Contains("已读取") || fb.Contains("地址已改") || fb.Contains("已恢复"))
             {
                 BoxFb.Background = new SolidColorBrush(Color.FromRgb(0xE7, 0xF4, 0xEC));
                 LblFeedback.Foreground = new SolidColorBrush(Color.FromRgb(0x2E, 0x7D, 0x57));

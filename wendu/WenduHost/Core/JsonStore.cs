@@ -7,7 +7,7 @@ namespace WenduHost
 {
     public sealed class t_Settings
     {
-        public int Baud { get; set; } = 115200;
+        public int Baud { get; set; } = 9600;
         public string Addr { get; set; } = "01";
         public string Model { get; set; } = "PT100";
         public bool UseStream { get; set; }
@@ -19,7 +19,7 @@ namespace WenduHost
         public string Port { get; set; } = "";
         public string Addr { get; set; } = "01";
         public string Model { get; set; } = "PT100";
-        public int Baud { get; set; } = 115200;
+        public int Baud { get; set; } = 9600;
         public string Color { get; set; } = "#00789C";
     }
 

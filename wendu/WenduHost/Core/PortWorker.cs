@@ -102,6 +102,21 @@ namespace WenduHost
             return Enqueue(1, r0, a, b);
         }
 
+        public Task<JobResult> ReadAddrAsync()
+        {
+            return Enqueue(2, 0, 0, 0);
+        }
+
+        public Task<JobResult> SetAddrAsync(int addr)
+        {
+            return Enqueue(3, addr, 0, 0);
+        }
+
+        public Task<JobResult> FactoryAsync()
+        {
+            return Enqueue(4, 0, 0, 0);
+        }
+
         Task<JobResult> Enqueue(int kind, double r0, double a, double b)
         {
             WorkItem item;
@@ -128,7 +143,9 @@ namespace WenduHost
             try
             {
                 SetLive("正在连接", true);
+                SetAddrLive(ParseAddr(_vm.Addr));
                 Silence();
+                ReadAddrCore();
                 coef = ReadCoefCore();
                 ApplyRead(coef);
                 while (!_stop)
@@ -162,7 +179,7 @@ namespace WenduHost
         void RunJob(WorkItem job)
         {
             JobResult result;
-            SetLive((job.Kind == 0) ? "读系数" : "写入中", true);
+            SetLive(JobStatus(job.Kind), true);
             try
             {
                 if (_streamOn)
@@ -175,6 +192,18 @@ namespace WenduHost
                 {
                     result = ReadCoefCore();
                     ApplyRead(result);
+                }
+                else if (job.Kind == 2)
+                {
+                    result = ReadAddrCore();
+                }
+                else if (job.Kind == 3)
+                {
+                    result = SetAddrCore((int)job.R0);
+                }
+                else if (job.Kind == 4)
+                {
+                    result = FactoryCore();
                 }
                 else
                 {
@@ -231,6 +260,228 @@ namespace WenduHost
             {
                 BumpFail();
             }
+        }
+
+        static string JobStatus(int kind)
+        {
+            if (kind == 0)
+            {
+                return "读系数";
+            }
+            if (kind == 2)
+            {
+                return "读地址";
+            }
+            if (kind == 3)
+            {
+                return "改地址";
+            }
+            if (kind == 4)
+            {
+                return "恢复出厂";
+            }
+            return "写入中";
+        }
+
+        JobResult ReadAddrCore()
+        {
+            System.Collections.Generic.List<string> lines;
+            int prefix;
+            int addr;
+            int i;
+            JobResult result;
+            Send("GET_ADDR");
+            lines = Collect(1200, delegate (string line)
+            {
+                int p;
+                int a;
+                return Proto.TryParseAddrReply(line, out p, out a) || IsFailLine(line);
+            });
+            result = new JobResult();
+            result.Done = true;
+            result.Reply = string.Join(" | ", lines);
+            for (i = 0; i < lines.Count; i++)
+            {
+                if (IsFailLine(lines[i]))
+                {
+                    result.Feedback = "未确认";
+                    return result;
+                }
+                if (Proto.TryParseAddrReply(lines[i], out prefix, out addr))
+                {
+                    SetAddrLive(addr);
+                    result.Ok = true;
+                    result.Feedback = "已读取";
+                    result.HasNewAddr = true;
+                    result.NewAddr = addr;
+                    return result;
+                }
+            }
+            result.Feedback = (lines.Count == 0) ? "超时" : "未确认";
+            return result;
+        }
+
+        JobResult SetAddrCore(int addr)
+        {
+            System.Collections.Generic.List<string> lines;
+            bool applied;
+            bool saved;
+            bool fail;
+            int neu;
+            JobResult result;
+            applied = false;
+            saved = false;
+            fail = false;
+            neu = addr;
+            if ((addr < 1) || (addr > 254))
+            {
+                return JobResult.Fail("未确认", "地址用 1 到 254");
+            }
+            Send("SET_ADDR " + addr.ToString(CultureInfo.InvariantCulture));
+            lines = Collect(2000, delegate (string line)
+            {
+                t_Ack one;
+                if (!Proto.TryAck(line, out one))
+                {
+                    return false;
+                }
+                if (one.Kind == t_AckKind.SetAddr)
+                {
+                    applied = true;
+                    if (one.HasNewAddr)
+                    {
+                        neu = one.NewAddr;
+                    }
+                    else if (one.Prefix >= 0)
+                    {
+                        neu = one.Prefix;
+                    }
+                }
+                if (one.Kind == t_AckKind.Save)
+                {
+                    saved = true;
+                }
+                if (one.Kind == t_AckKind.Fail)
+                {
+                    fail = true;
+                }
+                return fail || (applied && saved);
+            });
+            result = new JobResult();
+            result.Done = true;
+            result.Saved = saved;
+            result.Reply = string.Join(" | ", lines);
+            result.NewAddr = neu;
+            result.HasNewAddr = applied;
+            if (fail)
+            {
+                result.Feedback = "未确认";
+            }
+            else if (applied && saved)
+            {
+                SetAddrLive(neu);
+                result.Ok = true;
+                result.Feedback = "地址已改";
+            }
+            else if (applied)
+            {
+                result.Feedback = "未存Flash";
+            }
+            else if (lines.Count == 0)
+            {
+                result.Feedback = "超时";
+            }
+            else
+            {
+                result.Feedback = "未确认";
+            }
+            return result;
+        }
+
+        JobResult FactoryCore()
+        {
+            System.Collections.Generic.List<string> lines;
+            JobResult coef;
+            bool applied;
+            bool saved;
+            bool fail;
+            int neu;
+            JobResult result;
+            applied = false;
+            saved = false;
+            fail = false;
+            neu = 1;
+            Send("DEFAULT");
+            lines = Collect(2000, delegate (string line)
+            {
+                t_Ack one;
+                if (!Proto.TryAck(line, out one))
+                {
+                    return false;
+                }
+                if (one.Kind == t_AckKind.Factory)
+                {
+                    applied = true;
+                    if (one.HasNewAddr)
+                    {
+                        neu = one.NewAddr;
+                    }
+                }
+                if (one.Kind == t_AckKind.Save)
+                {
+                    saved = true;
+                }
+                if (one.Kind == t_AckKind.Fail)
+                {
+                    fail = true;
+                }
+                return fail || (applied && saved);
+            });
+            result = new JobResult();
+            result.Done = true;
+            result.Saved = saved;
+            result.Reply = string.Join(" | ", lines);
+            if (applied && saved && !fail)
+            {
+                SetAddrLive(neu);
+                coef = ReadCoefCore();
+                result.HasBack = coef.HasBack;
+                result.BackR0 = coef.BackR0;
+                result.BackA = coef.BackA;
+                result.BackB = coef.BackB;
+                result.Ok = true;
+                result.Feedback = "已恢复出厂";
+                result.HasNewAddr = true;
+                result.NewAddr = neu;
+                if (coef.Reply.Length > 0)
+                {
+                    result.Reply = result.Reply + " | " + coef.Reply;
+                }
+                ApplyRead(coef);
+            }
+            else if (fail)
+            {
+                result.Feedback = "未确认";
+            }
+            else if (applied)
+            {
+                result.Feedback = "未存Flash";
+            }
+            else if (lines.Count == 0)
+            {
+                result.Feedback = "超时";
+            }
+            else
+            {
+                result.Feedback = "未确认";
+            }
+            return result;
+        }
+
+        static bool IsFailLine(string line)
+        {
+            t_Ack ack;
+            return Proto.TryAck(line, out ack) && (ack.Kind == t_AckKind.Fail);
         }
 
         JobResult ReadCoefCore()
@@ -341,23 +592,29 @@ namespace WenduHost
                 }
             }
             Send(Proto.SetAll(r0, a, b));
-            ack = Collect(1500, delegate (string line)
-            {
-                return Proto.IsOk(line, Addr()) || Proto.IsFail(line);
-            });
             gotOk = false;
             gotFail = false;
-            for (i = 0; i < ack.Count; i++)
+            ack = Collect(2000, delegate (string line)
             {
-                if (Proto.IsOk(ack[i], Addr()))
+                t_Ack one;
+                if (!Proto.TryAck(line, out one))
+                {
+                    return false;
+                }
+                if (one.Kind == t_AckKind.SetAll)
                 {
                     gotOk = true;
                 }
-                if (Proto.IsFail(ack[i]))
+                if (one.Kind == t_AckKind.Save)
+                {
+                    result.Saved = true;
+                }
+                if (one.Kind == t_AckKind.Fail)
                 {
                     gotFail = true;
                 }
-            }
+                return gotFail || (gotOk && result.Saved);
+            });
             Send("GET_COEF");
             backLines = Collect(1500, delegate (string line)
             {
@@ -387,14 +644,26 @@ namespace WenduHost
                     _vm.A = back.A;
                     _vm.B = back.B;
                 }
-                if (Proto.SameCoef(r0, a, b, back))
+                if (gotFail)
                 {
-                    result.Ok = true;
-                    result.Feedback = "回读一致";
+                    result.Feedback = "未确认";
+                }
+                else if (!Proto.SameCoef(r0, a, b, back))
+                {
+                    result.Feedback = "回读不一致";
+                }
+                else if (!result.Saved)
+                {
+                    result.Feedback = "未存Flash";
+                }
+                else if (!gotOk)
+                {
+                    result.Feedback = "未确认";
                 }
                 else
                 {
-                    result.Feedback = "回读不一致";
+                    result.Ok = true;
+                    result.Feedback = "回读一致";
                 }
             }
             else if (gotFail)
@@ -545,7 +814,34 @@ namespace WenduHost
 
         string Addr()
         {
+            int n;
+            lock (_vm.Gate)
+            {
+                n = _vm.LiveAddr;
+            }
+            if (n >= 0)
+            {
+                return Proto.NormAddr(n.ToString(CultureInfo.InvariantCulture));
+            }
             return Proto.NormAddr(_vm.Addr);
+        }
+
+        void SetAddrLive(int n)
+        {
+            lock (_vm.Gate)
+            {
+                _vm.LiveAddr = n;
+            }
+        }
+
+        static int ParseAddr(string text)
+        {
+            int n;
+            if (int.TryParse(Proto.NormAddr(text), NumberStyles.Integer, CultureInfo.InvariantCulture, out n))
+            {
+                return n;
+            }
+            return 1;
         }
 
         void SetLive(string status, bool up)
@@ -560,10 +856,7 @@ namespace WenduHost
         bool TryTakeLine(out string line)
         {
             int n;
-            int i;
-            int j;
             byte[] buf;
-            string s;
             line = "";
             if ((_port == null) || !_port.IsOpen)
             {
@@ -588,20 +881,7 @@ namespace WenduHost
                     _hub.Log(_vm.PortName + "  收到的数据过长，已丢弃");
                 }
             }
-            s = _pending;
-            i = s.IndexOfAny(new char[] { '\r', '\n' });
-            if (i < 0)
-            {
-                return false;
-            }
-            line = s.Substring(0, i).Trim();
-            j = i;
-            while ((j < s.Length) && ((s[j] == '\r') || (s[j] == '\n')))
-            {
-                j = j + 1;
-            }
-            _pending = s.Substring(j);
-            return true;
+            return Proto.TryCut(ref _pending, out line);
         }
 
         void ClosePort()
@@ -740,6 +1020,39 @@ namespace WenduHost
                 return Task.FromResult(JobResult.Fail("未连接", ""));
             }
             return worker.WriteAsync(r0, a, b);
+        }
+
+        public Task<JobResult> ReadAddrAsync(PortVm vm)
+        {
+            PortWorker worker;
+            worker = Find(vm.PortName);
+            if (worker == null)
+            {
+                return Task.FromResult(JobResult.Fail("未连接", ""));
+            }
+            return worker.ReadAddrAsync();
+        }
+
+        public Task<JobResult> SetAddrAsync(PortVm vm, int addr)
+        {
+            PortWorker worker;
+            worker = Find(vm.PortName);
+            if (worker == null)
+            {
+                return Task.FromResult(JobResult.Fail("未连接", ""));
+            }
+            return worker.SetAddrAsync(addr);
+        }
+
+        public Task<JobResult> FactoryAsync(PortVm vm)
+        {
+            PortWorker worker;
+            worker = Find(vm.PortName);
+            if (worker == null)
+            {
+                return Task.FromResult(JobResult.Fail("未连接", ""));
+            }
+            return worker.FactoryAsync();
         }
 
         PortWorker Find(string port)
