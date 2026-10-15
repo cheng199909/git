@@ -1,0 +1,221 @@
+<Window x:Class="WenduHost.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:WenduHost"
+        xmlns:scott="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
+        Title="温度上位机" Height="900" Width="1320"
+        WindowStartupLocation="CenterScreen" Closing="Window_Closing">
+    <Window.Resources>
+        <local:FeedbackBrushConverter x:Key="FbBrush"/>
+    </Window.Resources>
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Background="{StaticResource BgBar}" Padding="8,6">
+            <DockPanel>
+                <TextBlock x:Name="LblStatus" DockPanel.Dock="Right" Foreground="White"
+                           VerticalAlignment="Center" Margin="12,0" Text="未连接"/>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="温度" Foreground="White" FontSize="16" FontWeight="Bold"
+                               VerticalAlignment="Center" Margin="8,0,16,0"/>
+                    <TextBlock Text="多串口同时读  ·  R0 / A / B 修正后回读" Foreground="#B7C3CE"
+                               VerticalAlignment="Center"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <TabControl>
+            <TabItem Header="实时">
+                <DockPanel Margin="4">
+                    <WrapPanel DockPanel.Dock="Top">
+                        <Label Content="新口波特"/>
+                        <ComboBox x:Name="CmbBaud" Width="90"/>
+                        <Label Content="地址"/>
+                        <TextBox x:Name="TxtAddr" Width="48" Text="01"/>
+                        <Label Content="型号"/>
+                        <TextBox x:Name="TxtModel" Width="90" Text="PT100"/>
+                        <Button Content="添加未用串口" Style="{StaticResource OkBtn}" Click="BtnAddFree_Click"/>
+                        <TextBox x:Name="TxtManual" Width="80" ToolTip="手动输入串口名，例如 COM5"/>
+                        <Button Content="添加" Style="{StaticResource PrimaryBtn}" Click="BtnAdd_Click"/>
+                        <Button Content="删除选中" Style="{StaticResource DangerBtn}" Click="BtnDel_Click"/>
+                        <Button Content="连接全部" Style="{StaticResource PrimaryBtn}" Click="BtnConnAll_Click"/>
+                        <Button Content="断开全部" Style="{StaticResource DangerBtn}" Click="BtnDiscAll_Click"/>
+                        <Button Content="连接选中" Style="{StaticResource OkBtn}" Click="BtnConnSel_Click"/>
+                        <Button Content="断开选中" Style="{StaticResource NeutralBtn}" Click="BtnDiscSel_Click"/>
+                        <CheckBox x:Name="ChkStream" Content="连续上报" VerticalAlignment="Center" Margin="8,0,0,0"
+                                  ToolTip="勾选后发送 START，设备每 500ms 主动上报。不勾选则上位机发 READ。"
+                                  Checked="ChkStream_Changed" Unchecked="ChkStream_Changed"/>
+                        <CheckBox x:Name="ChkRts" Content="RTS" VerticalAlignment="Center" Margin="8,0,0,0"
+                                  ToolTip="USB-RS485 用 RTS 做发送使能时勾选。下次打开串口生效。"
+                                  Checked="ChkRts_Changed" Unchecked="ChkRts_Changed"/>
+                        <Button Content="清空曲线" Style="{StaticResource NeutralBtn}" Click="BtnClearChart_Click"/>
+                    </WrapPanel>
+                    <Border DockPanel.Dock="Top" Background="{StaticResource BgCard}" BorderBrush="{StaticResource Border}"
+                            BorderThickness="1" CornerRadius="4" Margin="4,6,4,4" Padding="12,8">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="TxtBig" Text="—" FontSize="42" FontWeight="Bold"
+                                       Foreground="{StaticResource Accent}" VerticalAlignment="Center"/>
+                            <TextBlock Text="℃" FontSize="18" Foreground="{StaticResource Muted}"
+                                       VerticalAlignment="Bottom" Margin="6,0,16,8"/>
+                            <TextBlock x:Name="LblBigMeta" VerticalAlignment="Center" Foreground="{StaticResource Text}"
+                                       Text="选中一路后，这里显示它的温度。"/>
+                        </StackPanel>
+                    </Border>
+                    <scott:WpfPlot x:Name="Plot" DockPanel.Dock="Bottom" Height="280" Margin="4"/>
+                    <DataGrid x:Name="GridPorts" IsReadOnly="False" Margin="4"
+                              SelectionChanged="GridPorts_SelectionChanged"
+                              BeginningEdit="GridPorts_BeginningEdit"
+                              CellEditEnding="GridPorts_CellEditEnding">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="串口" Binding="{Binding PortName}" Width="90" IsReadOnly="True"/>
+                            <DataGridTextColumn Header="地址" Binding="{Binding Addr}" Width="60"/>
+                            <DataGridTextColumn Header="型号" Binding="{Binding Model}" Width="90"/>
+                            <DataGridTextColumn Header="波特率" Binding="{Binding Baud}" Width="80"/>
+                            <DataGridTextColumn Header="状态" Binding="{Binding Status}" Width="90" IsReadOnly="True"/>
+                            <DataGridTextColumn Header="温度 ℃" Binding="{Binding TempText}" Width="90" IsReadOnly="True"/>
+                            <DataGridTextColumn Header="R" Binding="{Binding RText}" Width="90" IsReadOnly="True"/>
+                            <DataGridTextColumn Header="V" Binding="{Binding VText}" Width="80" IsReadOnly="True"/>
+                            <DataGridTextColumn Header="ADC" Binding="{Binding AdcText}" Width="80" IsReadOnly="True"/>
+                            <DataGridTextColumn Header="R0" Binding="{Binding R0Text}" Width="90" IsReadOnly="True"/>
+                            <DataGridTextColumn Header="A" Binding="{Binding AText}" Width="110" IsReadOnly="True"/>
+                            <DataGridTextColumn Header="B" Binding="{Binding BText}" Width="130" IsReadOnly="True"/>
+                            <DataGridTextColumn Header="反馈" Binding="{Binding Feedback}" Width="100" IsReadOnly="True">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{Binding Feedback, Converter={StaticResource FbBrush}}"/>
+                                        <Setter Property="VerticalAlignment" Value="Center"/>
+                                        <Setter Property="Margin" Value="4,0"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+            <TabItem Header="修正">
+                <Grid Margin="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource Border}" BorderThickness="1"
+                            CornerRadius="4" Padding="14" Margin="4">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+                                <TextBlock x:Name="LblCorrPort" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Text}" Text="未选择"/>
+                                <TextBlock x:Name="LblCorrMeta" Foreground="{StaticResource Muted}" Margin="0,4,0,0" Text="在实时页点选一路传感器"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="TxtCorrT" Text="—" FontSize="48" FontWeight="Bold" Foreground="{StaticResource Accent}"/>
+                                <TextBlock Text="℃" FontSize="18" Foreground="{StaticResource Muted}" VerticalAlignment="Bottom" Margin="6,0,0,10"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Grid.Row="1" Background="{StaticResource BgCard}" BorderBrush="{StaticResource Border}" BorderThickness="1"
+                            CornerRadius="4" Padding="14" Margin="4,8,4,4">
+                        <StackPanel>
+                            <TextBlock Text="修正系数" FontWeight="Bold" Foreground="{StaticResource Accent}" Margin="0,0,0,8"/>
+                            <WrapPanel>
+                                <Label Content="R0"/>
+                                <TextBox x:Name="TxtR0" Width="120"/>
+                                <Label Content="A"/>
+                                <TextBox x:Name="TxtA" Width="140"/>
+                                <Label Content="B"/>
+                                <TextBox x:Name="TxtB" Width="160"/>
+                                <Label Content="备注"/>
+                                <TextBox x:Name="TxtNote" Width="180"/>
+                            </WrapPanel>
+                            <WrapPanel Margin="0,8,0,0">
+                                <Button Content="读取系数" Style="{StaticResource NeutralBtn}" Click="BtnReadCoef_Click"/>
+                                <Button Content="填入 IEC 初值" Style="{StaticResource NeutralBtn}" Click="BtnIec_Click"
+                                        ToolTip="R0=100，A=0.0039083，B=-0.0000005775。只填进输入框，要点写入才会下发。"/>
+                                <Button Content="写入并回读" Style="{StaticResource OkBtn}" Click="BtnWrite_Click"
+                                        ToolTip="发送 SET_ALL，等待 OK，再 GET_COEF。回读与写入一致才记入可批发档案。"/>
+                            </WrapPanel>
+                            <TextBlock Margin="4,8,0,0" Foreground="{StaticResource Muted}" TextWrapping="Wrap"
+                                       Text="下发 地址 SET_ALL R0 A B。设备回复 OK 后立刻 GET_COEF。回读偏差允许 R0 0.001、A 1e-7、B 1e-10。"/>
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="BoxFb" Grid.Row="2" Background="#EEF3F6" CornerRadius="4" Padding="14" Margin="4,8,4,4">
+                        <StackPanel>
+                            <TextBlock x:Name="LblFeedback" Text="等待修正" FontSize="20" FontWeight="Bold" Foreground="{StaticResource Text}"/>
+                            <TextBlock x:Name="LblReply" Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{StaticResource Muted}"
+                                       Text="写入完成后，这里显示改前、写入值和回读值。"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </TabItem>
+            <TabItem Header="档案">
+                <Grid Margin="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="360"/>
+                    </Grid.ColumnDefinitions>
+                    <DockPanel Grid.Column="0" Margin="0,0,8,0">
+                        <WrapPanel DockPanel.Dock="Top">
+                            <Button Content="载入到修正" Style="{StaticResource PrimaryBtn}" Click="BtnLoadRec_Click"/>
+                            <Button Content="删除选中" Style="{StaticResource DangerBtn}" Click="BtnDelRec_Click"/>
+                            <Button Content="导出 CSV" Style="{StaticResource NeutralBtn}" Click="BtnExport_Click"/>
+                            <CheckBox x:Name="ChkOkOnly" Content="只看回读一致" VerticalAlignment="Center" Margin="8,0,0,0"
+                                      Checked="ChkOkOnly_Changed" Unchecked="ChkOkOnly_Changed"/>
+                        </WrapPanel>
+                        <DataGrid x:Name="GridRec" IsReadOnly="True" Margin="0,6,0,0"
+                                  SelectionChanged="GridRec_SelectionChanged" MouseDoubleClick="GridRec_MouseDoubleClick">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="时间" Binding="{Binding At}" Width="150"/>
+                                <DataGridTextColumn Header="型号" Binding="{Binding Model}" Width="80"/>
+                                <DataGridTextColumn Header="串口" Binding="{Binding Port}" Width="70"/>
+                                <DataGridTextColumn Header="地址" Binding="{Binding Addr}" Width="50"/>
+                                <DataGridTextColumn Header="结果" Binding="{Binding ResultText}" Width="90">
+                                    <DataGridTextColumn.ElementStyle>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{Binding Feedback, Converter={StaticResource FbBrush}}"/>
+                                            <Setter Property="VerticalAlignment" Value="Center"/>
+                                            <Setter Property="Margin" Value="4,0"/>
+                                        </Style>
+                                    </DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                                <DataGridTextColumn Header="写入 R0" Binding="{Binding R0Text}" Width="90"/>
+                                <DataGridTextColumn Header="写入 A" Binding="{Binding AText}" Width="110"/>
+                                <DataGridTextColumn Header="写入 B" Binding="{Binding BText}" Width="130"/>
+                                <DataGridTextColumn Header="回读 R0" Binding="{Binding BackR0Text}" Width="90"/>
+                                <DataGridTextColumn Header="回读 A" Binding="{Binding BackAText}" Width="110"/>
+                                <DataGridTextColumn Header="回读 B" Binding="{Binding BackBText}" Width="130"/>
+                                <DataGridTextColumn Header="备注" Binding="{Binding Note}" Width="140"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </DockPanel>
+                    <Border Grid.Column="1" Background="{StaticResource BgCard}" BorderBrush="{StaticResource Border}"
+                            BorderThickness="1" CornerRadius="4" Padding="10">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Top" Text="批发到同型号" FontWeight="Bold" FontSize="15"
+                                       Foreground="{StaticResource Accent}" Margin="0,0,0,6"/>
+                            <TextBlock x:Name="LblRecipe" DockPanel.Dock="Top" TextWrapping="Wrap" Foreground="{StaticResource Muted}"
+                                       Text="先在左边选一条回读一致的档案。" Margin="0,0,0,8"/>
+                            <WrapPanel DockPanel.Dock="Top">
+                                <Button Content="刷新目标" Style="{StaticResource NeutralBtn}" Click="BtnRefreshBatch_Click"/>
+                                <Button Content="写入勾选" Style="{StaticResource OkBtn}" Click="BtnBatch_Click"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="LblBatchSum" DockPanel.Dock="Bottom" TextWrapping="Wrap" Margin="0,8,0,0"
+                                       Foreground="{StaticResource Text}"/>
+                            <DataGrid x:Name="GridBatch" IsReadOnly="False" Margin="0,6,0,0">
+                                <DataGrid.Columns>
+                                    <DataGridCheckBoxColumn Header="写" Binding="{Binding Pick, UpdateSourceTrigger=PropertyChanged}" Width="40"/>
+                                    <DataGridTextColumn Header="串口" Binding="{Binding PortName}" Width="70" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="地址" Binding="{Binding Addr}" Width="50" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="状态" Binding="{Binding Status}" Width="90" IsReadOnly="True"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                    </Border>
+                </Grid>
+            </TabItem>
+            <TabItem Header="通信日志">
+                <DockPanel Margin="8">
+                    <Button DockPanel.Dock="Top" Content="清日志" HorizontalAlignment="Right"
+                            Style="{StaticResource NeutralBtn}" Click="BtnClrLog_Click"/>
+                    <TextBox x:Name="TxtLog" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                             VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="12"/>
+                </DockPanel>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>
