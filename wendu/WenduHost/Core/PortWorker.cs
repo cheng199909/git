@@ -227,7 +227,9 @@ namespace WenduHost
 
         void Poll()
         {
-            bool got;
+            Stopwatch sw;
+            int hit;
+            sw = Stopwatch.StartNew();
             if (_hub.UseStream)
             {
                 if (!_streamOn)
@@ -235,7 +237,7 @@ namespace WenduHost
                     Send("START");
                     _streamOn = true;
                 }
-                got = WaitSample(900);
+                hit = WaitSample(900);
             }
             else
             {
@@ -246,9 +248,10 @@ namespace WenduHost
                     Drain(150);
                 }
                 Send("READ");
-                got = WaitSample(900);
+                hit = WaitSample(900);
+                Pace(sw, 500);
             }
-            if (got)
+            if (hit > 0)
             {
                 lock (_vm.Gate)
                 {
@@ -259,6 +262,19 @@ namespace WenduHost
             else if (!_stop)
             {
                 BumpFail();
+            }
+        }
+
+        void Pace(Stopwatch sw, int periodMs)
+        {
+            int left;
+            int step;
+            left = periodMs - (int)sw.ElapsedMilliseconds;
+            while ((left > 0) && !_stop)
+            {
+                step = (left > 50) ? 50 : left;
+                Thread.Sleep(step);
+                left = periodMs - (int)sw.ElapsedMilliseconds;
             }
         }
 
@@ -691,12 +707,15 @@ namespace WenduHost
             return string.Join(" | ", all);
         }
 
-        bool WaitSample(int ms)
+        /* 0 超时，1 有效温度，2 只收到 ADC<0 的失败缓存。失败帧不进曲线，温度保持上一笔有效值。 */
+        int WaitSample(int ms)
         {
             Stopwatch sw;
             string line;
             t_Sample sample;
+            int stale;
             sw = Stopwatch.StartNew();
+            stale = 0;
             while ((sw.ElapsedMilliseconds < ms) && !_stop)
             {
                 if (!TryTakeLine(out line))
@@ -709,30 +728,39 @@ namespace WenduHost
                     continue;
                 }
                 LogRx(line);
-                if (Proto.TryParseSample(line, Addr(), out sample))
+                if (!Proto.TryParseSample(line, Addr(), out sample))
                 {
-                    lock (_vm.Gate)
-                    {
-                        _vm.HasSample = true;
-                        _vm.T = sample.T;
-                        _vm.R = sample.R;
-                        _vm.V = sample.V;
-                        _vm.Adc = sample.Adc;
-                        _vm.HasR = sample.HasR;
-                        _vm.HasV = sample.HasV;
-                        _vm.HasAdc = sample.HasAdc;
-                        _vm.Times.Add(DateTime.Now);
-                        _vm.Temps.Add(sample.T);
-                        while (_vm.Times.Count > Cap)
-                        {
-                            _vm.Times.RemoveAt(0);
-                            _vm.Temps.RemoveAt(0);
-                        }
-                    }
-                    return true;
+                    continue;
                 }
+                if (sample.HasAdc && (sample.Adc < 0))
+                {
+                    stale = 2;
+                    _hub.Log(_vm.PortName + "  丢弃无效帧 T="
+                        + sample.T.ToString("0.00", CultureInfo.InvariantCulture)
+                        + " ADC=" + sample.Adc.ToString(CultureInfo.InvariantCulture));
+                    return stale;
+                }
+                lock (_vm.Gate)
+                {
+                    _vm.HasSample = true;
+                    _vm.T = sample.T;
+                    _vm.R = sample.R;
+                    _vm.V = sample.V;
+                    _vm.Adc = sample.Adc;
+                    _vm.HasR = sample.HasR;
+                    _vm.HasV = sample.HasV;
+                    _vm.HasAdc = sample.HasAdc;
+                    _vm.Times.Add(DateTime.Now);
+                    _vm.Temps.Add(sample.T);
+                    while (_vm.Times.Count > Cap)
+                    {
+                        _vm.Times.RemoveAt(0);
+                        _vm.Temps.RemoveAt(0);
+                    }
+                }
+                return 1;
             }
-            return false;
+            return stale;
         }
 
         System.Collections.Generic.List<string> Collect(int ms, Func<string, bool> stop)
