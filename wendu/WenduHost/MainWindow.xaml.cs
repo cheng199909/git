@@ -238,10 +238,23 @@ namespace WenduHost
         {
             ScottPlot.Plot plt;
             int i;
+            int k;
             bool any;
+            double xmin;
+            double xmax;
+            double ymin;
+            double ymax;
+            double span;
+            double mid;
+            double half;
+            double xpad;
             plt = Plot.Plot;
             plt.Clear();
             any = false;
+            xmin = double.MaxValue;
+            xmax = double.MinValue;
+            ymin = double.MaxValue;
+            ymax = double.MinValue;
             for (i = 0; i < _ports.Count; i++)
             {
                 double[] xs;
@@ -251,6 +264,25 @@ namespace WenduHost
                 if (ys.Length == 0)
                 {
                     continue;
+                }
+                for (k = 0; k < ys.Length; k++)
+                {
+                    if (xs[k] < xmin)
+                    {
+                        xmin = xs[k];
+                    }
+                    if (xs[k] > xmax)
+                    {
+                        xmax = xs[k];
+                    }
+                    if (ys[k] < ymin)
+                    {
+                        ymin = ys[k];
+                    }
+                    if (ys[k] > ymax)
+                    {
+                        ymax = ys[k];
+                    }
                 }
                 sc = plt.Add.Scatter(xs, ys);
                 sc.LegendText = _ports[i].PortName;
@@ -263,7 +295,20 @@ namespace WenduHost
             plt.Axes.DateTimeTicksBottom();
             if (any)
             {
-                plt.Axes.AutoScale();
+                /* 温度只晃 0.0几度时，贴着最小最大缩放会把噪声拉满整张图。纵轴至少 2℃。 */
+                span = ymax - ymin;
+                mid = (ymin + ymax) * 0.5;
+                half = span * 0.6;
+                if (half < 1.0)
+                {
+                    half = 1.0;
+                }
+                if (xmax <= xmin)
+                {
+                    xmax = xmin + (1.0 / 86400.0);
+                }
+                xpad = (xmax - xmin) * 0.02;
+                plt.Axes.SetLimits(xmin - xpad, xmax + xpad, mid - half, mid + half);
                 plt.ShowLegend();
             }
             Plot.Refresh();
