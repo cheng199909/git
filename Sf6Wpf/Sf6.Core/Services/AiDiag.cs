@@ -259,7 +259,7 @@ namespace ModbusASCIIClient.Services
                         Math.Abs(x.Kal - x.Iir),
                         Math.Abs(x.Disp - x.Kal)
                     };
-                    lab = new[] { "物理→线性", "线性→中值", "中值→一阶", "一阶→卡尔曼", "卡尔曼→显示" };
+                    lab = new[] { "物理→线性", "线性→中值", "中值→一阶", "一阶→精密", "精密→显示" };
                     mx = 0;
                     for (i = 1; i < d.Length; i++)
                     {
@@ -275,7 +275,7 @@ namespace ModbusASCIIClient.Services
                     s = "718链路 HEX=0x" + x.Hex + " DEC=" + x.Dec
                         + " 物理=" + F(x.Phys) + " 线性=" + F(x.Lin)
                         + " 中值=" + F(x.Med) + " 一阶=" + F(x.Iir)
-                        + " 卡尔曼=" + F(x.Kal) + " 显示=" + F(x.Disp)
+                        + " 精密=" + F(x.Kal) + " 显示=" + F(x.Disp)
                         + " 窗=" + x.Win + " α=" + F(x.Alpha)
                         + " 最大落差=" + lab[mx] + "(" + F(d[mx]) + ")"
                         + ((d[mx] < 0.05) ? " 各级接近" : " 优先查这一级");

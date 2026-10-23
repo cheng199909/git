@@ -18,7 +18,7 @@ namespace Sf6.Wpf.Views
     }
 
     // ==================== 区域：718 数据链路页 ====================
-    /* 展示 HEX→物理→线性→中值→一阶→卡尔曼→屏显；窗表来自 t_PipeSnap。 */
+    /* 展示 HEX→物理→线性→中值→一阶→精密→屏显；窗表来自 t_PipeSnap。精密档已不是卡尔曼。 */
     public partial class PipeView : UserControl
     {
         #region 字段
@@ -130,7 +130,7 @@ namespace Sf6.Wpf.Views
             {
                 return;
             }
-            string[] names = { "HEX", "DEC", "物理", "线性", "中值", "一阶", "卡尔曼", "显示" };
+            string[] names = { "HEX", "DEC", "物理", "线性", "中值", "一阶", "精密", "显示" };
             string[] vals =
             {
                 "0x" + (Snap.Hex ?? "0000"),

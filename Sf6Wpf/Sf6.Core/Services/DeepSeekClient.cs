@@ -457,7 +457,7 @@ namespace ModbusASCIIClient.Services
                     s += " 当前是多传感器模式，对比各通道浓度/温度与串口占用，不要用 718 链路框架。";
                     break;
                 case 3:
-                    s += " 当前是 718 设备模式。链路为 HEX→DEC→×系数→线性→中值窗→一阶滞后→卡尔曼(备用)→屏显。"
+                    s += " 当前是 718 设备模式。链路为 HEX→DEC→×系数→线性→中值窗→一阶滞后→精密(一阶或快跟，不是卡尔曼)→屏显。"
                         + "分析链路落差时引用【机器预判】中的最大落差级。";
                     break;
                 default:
@@ -525,7 +525,7 @@ namespace ModbusASCIIClient.Services
                     sb.AppendLine("HEX=0x" + x.Hex + " DEC=" + x.Dec + " 系数=" + x.Fu.ToString("0.####"));
                     sb.AppendLine("物理=" + x.Phys.ToString("0.00") + " 线性=" + x.Lin.ToString("0.00")
                         + " 中值=" + x.Med.ToString("0.00") + " 一阶=" + x.Iir.ToString("0.00")
-                        + " 卡尔曼=" + x.Kal.ToString("0.00") + " 显示=" + x.Disp.ToString("0.00"));
+                        + " 精密=" + x.Kal.ToString("0.00") + " 显示=" + x.Disp.ToString("0.00"));
                     sb.AppendLine("模式=" + x.Mode + " 窗=" + x.Win + " α=" + x.Alpha.ToString("0.00")
                         + " 稳定=" + x.Stab);
                     sb.AppendLine("线性灌窗: " + JoinArr(x.ArrLin));
