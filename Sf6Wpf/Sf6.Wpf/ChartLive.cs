@@ -365,7 +365,9 @@ namespace Sf6.Wpf
                     NextDraw = now.AddMilliseconds((Cap > MaxDraw) ? 400 : 300);
                     try
                     {
+                        DropExtraRight(true);
                         ShowAmpAx();
+                        ShowRightAx();
                         View.Plot.Axes.AutoScale();
                         View.Refresh();
                     }
@@ -381,9 +383,9 @@ namespace Sf6.Wpf
             Map.Clear();
             VLine.Clear();
             NextDraw = DateTime.MinValue;
-            AmpAx = null;
             try
             {
+                DropExtraRight(false);
                 View.Plot.Clear();
                 ApplyAxis();
                 View.Refresh();
@@ -493,8 +495,8 @@ namespace Sf6.Wpf
                 View.Plot.Axes.Left.Label.Text = LeftName;
                 View.Plot.Axes.Right.Label.Text = RightName;
                 View.Plot.Axes.Bottom.Label.Text = (AxKind == 1) ? BotName : "时间";
-                View.Plot.Axes.Right.IsVisible = (AxKind == 0) && !string.IsNullOrEmpty(RightName);
                 EnsureAmpAx();
+                ShowRightAx();
                 switch (AxKind)
                 {
                     case 1:
@@ -634,6 +636,63 @@ namespace Sf6.Wpf
                     }
                     AmpAx.IsVisible = (on == 1);
                     AmpAx.Label.Text = "Δ count";
+                    break;
+            }
+        }
+
+        /* 温度或 FA 有曲线时才显示右侧 ℃ 轴 */
+        private void ShowRightAx()
+        {
+            int on;
+            on = 0;
+            switch ((AxKind != 0) || string.IsNullOrEmpty(RightName) ? 1 : 0)
+            {
+                case 1:
+                    View.Plot.Axes.Right.IsVisible = false;
+                    break;
+                default:
+                    foreach (t_Line line in Map.Values)
+                    {
+                        on = ((line != null) && (line.Axis == 1) && (line.Plot != null) && line.Plot.IsVisible) ? 1 : on;
+                    }
+                    View.Plot.Axes.Right.IsVisible = (on == 1);
+                    break;
+            }
+        }
+
+        /* keepAmp=false 时连当前 Δ 轴一起删掉，避免 Clear 后再 Add 叠出多根右轴 */
+        private void DropExtraRight(bool keepAmp)
+        {
+            List<IAxis> axes;
+            int i;
+            axes = new List<IAxis>();
+            foreach (IAxis ax in View.Plot.Axes.GetAxes(Edge.Right))
+            {
+                axes.Add(ax);
+            }
+            for (i = 0; i < axes.Count; i++)
+            {
+                switch ((axes[i] == View.Plot.Axes.Right) || (keepAmp && (axes[i] == AmpAx)) ? 1 : 0)
+                {
+                    case 1:
+                        break;
+                    default:
+                        try
+                        {
+                            View.Plot.Axes.Remove(axes[i]);
+                        }
+                        catch
+                        {
+                        }
+                        break;
+                }
+            }
+            switch (keepAmp ? 1 : 0)
+            {
+                case 0:
+                    AmpAx = null;
+                    break;
+                default:
                     break;
             }
         }
