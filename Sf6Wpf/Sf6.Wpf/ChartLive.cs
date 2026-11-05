@@ -401,7 +401,7 @@ namespace Sf6.Wpf
                 ApplyAxis();
                 if (BandOn)
                 {
-                    EnsureBand();
+                    RestoreBand();
                 }
                 View.Refresh();
             }
@@ -719,7 +719,7 @@ namespace Sf6.Wpf
 
         public void Ch_Band(bool on, int axis)
         {
-            switch (BandOn && on && (axis != BandAxis) ? 1 : 0)
+            switch (on && ((axis != BandAxis) || !BandOn) ? 1 : 0)
             {
                 case 1:
                     BandY1 = double.NaN;
@@ -736,9 +736,57 @@ namespace Sf6.Wpf
                     HideBand();
                     break;
                 default:
-                    EnsureBand();
+                    HideBand();
                     break;
             }
+            ShowAmpAx();
+            ShowRegAx();
+            ShowRightAx();
+            try
+            {
+                View.Refresh();
+            }
+            catch
+            {
+            }
+        }
+
+        public bool Ch_BandOn()
+        {
+            return BandOn;
+        }
+
+        public void Ch_BandClick(float px, float py)
+        {
+            double y;
+            int which;
+            switch (BandOn ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            switch (TryBandY(px, py, out y) ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            switch (double.IsNaN(BandY1) ? 1 : (double.IsNaN(BandY2) ? 2 : 0))
+            {
+                case 1:
+                    which = 1;
+                    break;
+                case 2:
+                    which = 2;
+                    break;
+                default:
+                    which = (BandDist(BandHi, py) <= BandDist(BandLo, py)) ? 1 : 2;
+                    break;
+            }
+            PutBand(which, y);
             ShowAmpAx();
             ShowRegAx();
             ShowRightAx();
@@ -757,16 +805,32 @@ namespace Sf6.Wpf
             double b;
             double d;
             IYAxis ax;
-            switch ((BandOn && (BandHi != null) && (BandLo != null)) ? 1 : 0)
+            switch (BandOn ? 1 : 0)
             {
                 case 0:
                     return "";
                 default:
-                    a = BandHi.Position;
-                    b = BandLo.Position;
+                    break;
+            }
+            switch (double.IsNaN(BandY1) && double.IsNaN(BandY2) ? 1 : 0)
+            {
+                case 1:
+                    return "单击放置蓝线";
+                default:
+                    break;
+            }
+            ax = BandY();
+            switch (double.IsNaN(BandY2) ? 1 : (double.IsNaN(BandY1) ? 2 : 0))
+            {
+                case 1:
+                    return FmtSpan(BandY1, ax) + "    再单击放置橙线";
+                case 2:
+                    return FmtSpan(BandY2, ax) + "    再单击放置蓝线";
+                default:
+                    a = BandY1;
+                    b = BandY2;
                     d = a - b;
                     d = (d < 0) ? -d : d;
-                    ax = BandY();
                     return FmtSpan(a, ax) + " / " + FmtSpan(b, ax) + "    Δ " + FmtSpan(d, ax);
             }
         }
@@ -850,11 +914,29 @@ namespace Sf6.Wpf
             }
         }
 
-        private void EnsureBand()
+        private void RestoreBand()
+        {
+            switch (double.IsNaN(BandY1) ? 1 : 0)
+            {
+                case 0:
+                    PutBand(1, BandY1);
+                    break;
+                default:
+                    break;
+            }
+            switch (double.IsNaN(BandY2) ? 1 : 0)
+            {
+                case 0:
+                    PutBand(2, BandY2);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void PutBand(int which, double y)
         {
             IYAxis ax;
-            double y1;
-            double y2;
             ax = BandY();
             switch (ax == null ? 1 : 0)
             {
@@ -863,50 +945,94 @@ namespace Sf6.Wpf
                 default:
                     break;
             }
-            SpanOf(ax, out y1, out y2);
-            switch (double.IsNaN(BandY1) ? 1 : 0)
+            switch (which)
             {
                 case 1:
-                    BandY1 = y1;
+                    BandY1 = y;
+                    switch (BandHi == null ? 1 : 0)
+                    {
+                        case 1:
+                            BandHi = View.Plot.Add.HorizontalLine(y);
+                            BandHi.LineColor = ScottPlot.Color.FromHex("#1565C0");
+                            BandHi.LineWidth = 2;
+                            break;
+                        default:
+                            break;
+                    }
+                    BandHi.Axes.YAxis = ax;
+                    BandHi.Position = y;
+                    BandHi.IsVisible = true;
                     break;
                 default:
+                    BandY2 = y;
+                    switch (BandLo == null ? 1 : 0)
+                    {
+                        case 1:
+                            BandLo = View.Plot.Add.HorizontalLine(y);
+                            BandLo.LineColor = ScottPlot.Color.FromHex("#EF6C00");
+                            BandLo.LineWidth = 2;
+                            break;
+                        default:
+                            break;
+                    }
+                    BandLo.Axes.YAxis = ax;
+                    BandLo.Position = y;
+                    BandLo.IsVisible = true;
                     break;
             }
-            switch (double.IsNaN(BandY2) ? 1 : 0)
-            {
-                case 1:
-                    BandY2 = y2;
-                    break;
-                default:
-                    break;
-            }
-            switch (BandHi == null ? 1 : 0)
-            {
-                case 1:
-                    BandHi = View.Plot.Add.HorizontalLine(BandY1);
-                    BandHi.LineColor = ScottPlot.Color.FromHex("#1565C0");
-                    BandHi.LineWidth = 2;
-                    break;
-                default:
-                    break;
-            }
-            switch (BandLo == null ? 1 : 0)
-            {
-                case 1:
-                    BandLo = View.Plot.Add.HorizontalLine(BandY2);
-                    BandLo.LineColor = ScottPlot.Color.FromHex("#EF6C00");
-                    BandLo.LineWidth = 2;
-                    break;
-                default:
-                    break;
-            }
-            BandHi.IsVisible = true;
-            BandLo.IsVisible = true;
-            BandHi.Axes.YAxis = ax;
-            BandLo.Axes.YAxis = ax;
-            BandHi.Position = BandY1;
-            BandLo.Position = BandY2;
             PaintBandText();
+        }
+
+        private bool TryBandY(float px, float py, out double y)
+        {
+            IYAxis ax;
+            Coordinates c;
+            y = double.NaN;
+            ax = BandY();
+            switch (ax == null ? 1 : 0)
+            {
+                case 1:
+                    return false;
+                default:
+                    try
+                    {
+                        c = View.Plot.GetCoordinates(new Pixel(px, py), View.Plot.Axes.Bottom, ax);
+                        y = c.Y;
+                        return !double.IsNaN(y);
+                    }
+                    catch
+                    {
+                        return false;
+                    }
+            }
+        }
+
+        private double BandDist(HorizontalLine h, float py)
+        {
+            Pixel pix;
+            IYAxis ax;
+            switch ((h == null) || !h.IsVisible ? 1 : 0)
+            {
+                case 1:
+                    return 1e300;
+                default:
+                    ax = BandY();
+                    switch (ax == null ? 1 : 0)
+                    {
+                        case 1:
+                            return 1e300;
+                        default:
+                            try
+                            {
+                                pix = View.Plot.GetPixel(new Coordinates(0, h.Position), View.Plot.Axes.Bottom, ax);
+                                return Math.Abs(pix.Y - py);
+                            }
+                            catch
+                            {
+                                return 1e300;
+                            }
+                    }
+            }
         }
 
         private void PaintBandText()
@@ -916,28 +1042,43 @@ namespace Sf6.Wpf
             double b;
             double d;
             string mark;
-            switch ((BandHi == null) || (BandLo == null) || !BandOn ? 1 : 0)
+            bool hi;
+            bool lo;
+            hi = (BandHi != null) && BandHi.IsVisible;
+            lo = (BandLo != null) && BandLo.IsVisible;
+            switch (BandOn && (hi || lo) ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            ax = BandY();
+            switch (hi && !lo ? 1 : (!hi && lo ? 2 : 0))
             {
                 case 1:
+                    BandHi.Text = FmtSpan(BandY1, ax);
+                    return;
+                case 2:
+                    BandLo.Text = FmtSpan(BandY2, ax);
+                    return;
+                default:
+                    break;
+            }
+            a = BandHi.Position;
+            b = BandLo.Position;
+            d = a - b;
+            d = (d < 0) ? -d : d;
+            mark = "Δ " + FmtSpan(d, ax);
+            switch (a >= b ? 1 : 0)
+            {
+                case 1:
+                    BandHi.Text = FmtSpan(a, ax) + "   " + mark;
+                    BandLo.Text = FmtSpan(b, ax);
                     break;
                 default:
-                    ax = BandY();
-                    a = BandHi.Position;
-                    b = BandLo.Position;
-                    d = a - b;
-                    d = (d < 0) ? -d : d;
-                    mark = "Δ " + FmtSpan(d, ax);
-                    switch (a >= b ? 1 : 0)
-                    {
-                        case 1:
-                            BandHi.Text = FmtSpan(a, ax) + "   " + mark;
-                            BandLo.Text = FmtSpan(b, ax);
-                            break;
-                        default:
-                            BandLo.Text = FmtSpan(b, ax) + "   " + mark;
-                            BandHi.Text = FmtSpan(a, ax);
-                            break;
-                    }
+                    BandLo.Text = FmtSpan(b, ax) + "   " + mark;
+                    BandHi.Text = FmtSpan(a, ax);
                     break;
             }
         }
@@ -984,35 +1125,6 @@ namespace Sf6.Wpf
                     return RegAx;
                 default:
                     return View.Plot.Axes.Left;
-            }
-        }
-
-        private static void SpanOf(IYAxis ax, out double y1, out double y2)
-        {
-            double min;
-            double max;
-            double span;
-            min = 0;
-            max = 1;
-            try
-            {
-                min = ax.Min;
-                max = ax.Max;
-            }
-            catch
-            {
-            }
-            span = max - min;
-            switch ((double.IsNaN(span) || double.IsInfinity(span) || (Math.Abs(span) < 1e-12)) ? 1 : 0)
-            {
-                case 1:
-                    y1 = 0;
-                    y2 = 1;
-                    break;
-                default:
-                    y1 = min + (span * 0.65);
-                    y2 = min + (span * 0.35);
-                    break;
             }
         }
 

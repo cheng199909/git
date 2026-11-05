@@ -225,7 +225,7 @@
                             <Button Content="寄存器" Style="{StaticResource NeutralBtn}" Click="BtnSetReg_Click"/>
                             <Button Content="浓度算法" Style="{StaticResource NeutralBtn}" Click="BtnSetConc_Click"/>
                             <Button Content="横线" Style="{StaticResource NeutralBtn}" Click="BtnBand_Click"
-                                    ToolTip="在当前纵轴上放两条横线，拖动后显示它们的差。"/>
+                                    ToolTip="打开后在图上单击：第一下放蓝线，第二下放橙线，之后单击移动更近的那条。"/>
                             <ComboBox x:Name="CmbBandAx" Width="90" SelectedIndex="0" SelectionChanged="CmbBandAx_Changed">
                                 <ComboBoxItem Content="ppm"/>
                                 <ComboBoxItem Content="℃"/>

@@ -142,6 +142,7 @@ namespace Sf6.Wpf
         private bool BeepOn;
         private int CropIdx = -1;
         private int BandDrag = 0;
+        private bool BandArm = false;
         private System.Windows.Point CropDown;
 
         #endregion
@@ -6784,22 +6785,21 @@ namespace Sf6.Wpf
 
         private void BtnBand_Click(object sender, RoutedEventArgs e)
         {
-            bool on;
             switch (TrendLive == null ? 1 : 0)
             {
                 case 1:
                     break;
                 default:
-                    on = LblBand.Text.Length == 0;
-                    TrendLive.Ch_Band(on, BandAxis());
-                    LblBand.Text = TrendLive.Ch_BandRead();
+                    BandArm = !BandArm;
+                    TrendLive.Ch_Band(BandArm, BandAxis());
+                    LblBand.Text = BandArm ? TrendLive.Ch_BandRead() : "";
                     break;
             }
         }
 
         private void CmbBandAx_Changed(object sender, SelectionChangedEventArgs e)
         {
-            switch ((TrendLive == null) || (LblBand == null) || (LblBand.Text.Length == 0) ? 1 : 0)
+            switch ((TrendLive == null) || !BandArm ? 1 : 0)
             {
                 case 1:
                     break;
@@ -6927,6 +6927,16 @@ namespace Sf6.Wpf
             }
             dx = p.X - CropDown.X;
             dy = p.Y - CropDown.Y;
+            switch ((BandArm && (TrendLive != null) && (((dx * dx) + (dy * dy)) <= 36)) ? 1 : 0)
+            {
+                case 1:
+                    TrendLive.Ch_BandClick((float)p.X, (float)p.Y);
+                    LblBand.Text = TrendLive.Ch_BandRead();
+                    e.Handled = true;
+                    return;
+                default:
+                    break;
+            }
             switch (((dx * dx) + (dy * dy)) > 36 ? 1 : 0)
             {
                 case 1:
