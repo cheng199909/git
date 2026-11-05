@@ -56,6 +56,15 @@ namespace Sf6.Wpf
         private bool BandOn;
         private double BandY1 = double.NaN;
         private double BandY2 = double.NaN;
+        private Marker MkA;
+        private Marker MkB;
+        private bool HasA;
+        private bool HasB;
+        private double PaX;
+        private double PaY;
+        private double PbX;
+        private double PbY;
+        private int PickAxis;
 
         #endregion
 
@@ -415,6 +424,8 @@ namespace Sf6.Wpf
             NextDraw = DateTime.MinValue;
             BandHi = null;
             BandLo = null;
+            MkA = null;
+            MkB = null;
             try
             {
                 DropExtraRight(false);
@@ -424,6 +435,8 @@ namespace Sf6.Wpf
                 {
                     RestoreBand();
                 }
+                RestorePicks();
+                View.Refresh();
                 View.Refresh();
             }
             catch
@@ -772,9 +785,99 @@ namespace Sf6.Wpf
             }
         }
 
-        public bool Ch_BandOn()
+        public void Ch_PickClear()
         {
-            return BandOn;
+            HasA = false;
+            HasB = false;
+            HidePick(MkA);
+            HidePick(MkB);
+            try
+            {
+                View.Refresh();
+            }
+            catch
+            {
+            }
+        }
+
+        public bool Ch_PickClick(float px, float py, int axis)
+        {
+            double oa;
+            double y;
+            switch (PickAt(px, py, axis, out oa, out y) ? 1 : 0)
+            {
+                case 0:
+                    return false;
+                default:
+                    break;
+            }
+            switch (axis != PickAxis ? 1 : 0)
+            {
+                case 1:
+                    HasA = false;
+                    HasB = false;
+                    PickAxis = axis;
+                    break;
+                default:
+                    break;
+            }
+            switch (HasA && HasB ? 1 : (HasA ? 2 : 0))
+            {
+                case 0:
+                    HasA = true;
+                    PaX = oa;
+                    PaY = y;
+                    break;
+                case 2:
+                    HasB = true;
+                    PbX = oa;
+                    PbY = y;
+                    break;
+                default:
+                    PbX = oa;
+                    PbY = y;
+                    break;
+            }
+            ShowPicks();
+            try
+            {
+                View.Refresh();
+            }
+            catch
+            {
+            }
+            return true;
+        }
+
+        public string Ch_PickRead()
+        {
+            IYAxis ax;
+            double d;
+            double dt;
+            string ta;
+            string tb;
+            switch (HasA ? 1 : 0)
+            {
+                case 0:
+                    return "单击曲线取第一个点";
+                default:
+                    break;
+            }
+            ax = AxisOf(PickAxis);
+            ta = FmtSpan(PaY, ax) + "  " + DateTime.FromOADate(PaX).ToString("HH:mm:ss");
+            switch (HasB ? 1 : 0)
+            {
+                case 0:
+                    return ta + "    再单击第二个点";
+                default:
+                    tb = FmtSpan(PbY, ax) + "  " + DateTime.FromOADate(PbX).ToString("HH:mm:ss");
+                    d = PaY - PbY;
+                    d = (d < 0) ? -d : d;
+                    dt = (PaX - PbX) * 86400.0;
+                    dt = (dt < 0) ? -dt : dt;
+                    return ta + "  /  " + tb + "    Δ " + FmtSpan(d, ax)
+                        + "    " + dt.ToString("0.0") + " s";
+            }
         }
 
         public void Ch_BandClick(float px, float py)
@@ -1132,9 +1235,194 @@ namespace Sf6.Wpf
             }
         }
 
+        private bool PickAt(float px, float py, int axis, out double oa, out double y)
+        {
+            IYAxis yax;
+            Coordinates c;
+            t_Line line;
+            int i;
+            int n;
+            int bestI;
+            double dx;
+            double bestDx;
+            double dy;
+            double bestDy;
+            double x;
+            double yy;
+            bool found;
+            oa = 0;
+            y = 0;
+            yax = AxisOf(axis);
+            found = false;
+            bestDx = 1e300;
+            bestDy = 1e300;
+            switch (yax == null ? 1 : 0)
+            {
+                case 1:
+                    return false;
+                default:
+                    break;
+            }
+            try
+            {
+                c = View.Plot.GetCoordinates(new Pixel(px, py), View.Plot.Axes.Bottom, yax);
+            }
+            catch
+            {
+                return false;
+            }
+            foreach (t_Line item in Map.Values)
+            {
+                line = item;
+                switch ((line == null) || (line.Plot == null) || !line.Plot.IsVisible || (line.Axis != axis) ? 1 : 0)
+                {
+                    case 1:
+                        continue;
+                    default:
+                        break;
+                }
+                n = line.Plot.MaxRenderIndex;
+                bestI = -1;
+                dx = 1e300;
+                for (i = 0; i <= n; i++)
+                {
+                    switch (double.IsNaN(line.Ys[i]) ? 1 : 0)
+                    {
+                        case 1:
+                            break;
+                        default:
+                            dy = line.Xs[i] - c.X;
+                            dy = (dy < 0) ? -dy : dy;
+                            switch (dy < dx ? 1 : 0)
+                            {
+                                case 1:
+                                    dx = dy;
+                                    bestI = i;
+                                    break;
+                                default:
+                                    break;
+                            }
+                            break;
+                    }
+                }
+                switch (bestI < 0 ? 1 : 0)
+                {
+                    case 1:
+                        continue;
+                    default:
+                        x = line.Xs[bestI];
+                        yy = line.Ys[bestI];
+                        try
+                        {
+                            dy = View.Plot.GetPixel(new Coordinates(x, yy), View.Plot.Axes.Bottom, yax).Y - py;
+                            dy = (dy < 0) ? -dy : dy;
+                        }
+                        catch
+                        {
+                            dy = 1e300;
+                        }
+                        switch ((!found) || (dx + 1e-9 < bestDx) || ((dx <= bestDx + (0.5 / 86400.0)) && (dy < bestDy)) ? 1 : 0)
+                        {
+                            case 1:
+                                found = true;
+                                bestDx = dx;
+                                bestDy = dy;
+                                oa = x;
+                                y = yy;
+                                break;
+                            default:
+                                break;
+                        }
+                        break;
+                }
+            }
+            return found;
+        }
+
+        private void ShowPicks()
+        {
+            IYAxis ax;
+            ax = AxisOf(PickAxis);
+            switch (ax == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            switch (HasA ? 1 : 0)
+            {
+                case 1:
+                    MkA = EnsureMark(MkA, PaX, PaY, "#1565C0", ax);
+                    break;
+                default:
+                    HidePick(MkA);
+                    break;
+            }
+            switch (HasB ? 1 : 0)
+            {
+                case 1:
+                    MkB = EnsureMark(MkB, PbX, PbY, "#EF6C00", ax);
+                    break;
+                default:
+                    HidePick(MkB);
+                    break;
+            }
+        }
+
+        private void RestorePicks()
+        {
+            MkA = null;
+            MkB = null;
+            ShowPicks();
+        }
+
+        private Marker EnsureMark(Marker m, double x, double y, string hex, IYAxis ax)
+        {
+            switch (m == null ? 1 : 0)
+            {
+                case 1:
+                    m = View.Plot.Add.Marker(x, y);
+                    m.Size = 12;
+                    m.Shape = MarkerShape.FilledCircle;
+                    break;
+                default:
+                    break;
+            }
+            m.X = x;
+            m.Y = y;
+            m.Axes.YAxis = ax;
+            m.IsVisible = true;
+            try
+            {
+                m.Color = ScottPlot.Color.FromHex(hex);
+            }
+            catch
+            {
+            }
+            return m;
+        }
+
+        private static void HidePick(Marker m)
+        {
+            switch (m == null ? 1 : 0)
+            {
+                case 0:
+                    m.IsVisible = false;
+                    break;
+                default:
+                    break;
+            }
+        }
+
         private IYAxis BandY()
         {
-            switch (BandAxis)
+            return AxisOf(BandAxis);
+        }
+
+        private IYAxis AxisOf(int axis)
+        {
+            switch (axis)
             {
                 case 1:
                     return View.Plot.Axes.Right;

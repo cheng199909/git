@@ -224,8 +224,8 @@
                             <Button Content="滤波设置" Style="{StaticResource NeutralBtn}" Click="BtnSetFlt_Click"/>
                             <Button Content="寄存器" Style="{StaticResource NeutralBtn}" Click="BtnSetReg_Click"/>
                             <Button Content="浓度算法" Style="{StaticResource NeutralBtn}" Click="BtnSetConc_Click"/>
-                            <Button Content="横线" Style="{StaticResource NeutralBtn}" Click="BtnBand_Click"
-                                    ToolTip="打开后在图上单击：第一下放蓝线，第二下放橙线，之后单击移动更近的那条。"/>
+                            <Button Content="取点" x:Name="BtnPick" Style="{StaticResource NeutralBtn}" Click="BtnPick_Click"
+                                    ToolTip="打开后单击曲线。第一下是起点，第二下是终点，再单击改终点。清除去掉两个点。"/>
                             <ComboBox x:Name="CmbBandAx" Width="90" SelectedIndex="0" SelectionChanged="CmbBandAx_Changed">
                                 <ComboBoxItem Content="ppm"/>
                                 <ComboBoxItem Content="℃"/>
@@ -234,11 +234,15 @@
                             </ComboBox>
                             <TextBlock x:Name="LblBand" Text="" VerticalAlignment="Center" Margin="6,0"
                                        Foreground="{StaticResource Muted}"/>
+                            <Button Content="清除" Style="{StaticResource NeutralBtn}" Click="BtnPickClear_Click"/>
                             <Button Content="重置缩放" Style="{StaticResource NeutralBtn}" Click="BtnZoomReset_Click"/>
+                            <Button Content="设切点" Style="{StaticResource NeutralBtn}" Click="BtnCropArm_Click"
+                                    ToolTip="再在图上单击一次，定下裁切时刻。"/>
+                            <Button Content="取消切点" Style="{StaticResource NeutralBtn}" Click="BtnCropClear_Click"/>
                             <Button Content="删此前" Style="{StaticResource NeutralBtn}" Click="BtnCropBefore_Click"
-                                    ToolTip="先在图上单击定位切点，再删掉该时刻之前的数据（拟合/通道一并裁切）。"/>
+                                    ToolTip="先设切点，再删掉该时刻之前的数据。"/>
                             <Button Content="删此后" Style="{StaticResource NeutralBtn}" Click="BtnCropAfter_Click"
-                                    ToolTip="先在图上单击定位切点，再删掉该时刻之后的数据。"/>
+                                    ToolTip="先设切点，再删掉该时刻之后的数据。"/>
                             <TextBlock x:Name="LblCrop" Text="" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="8,0"/>
                             <CheckBox x:Name="ChkBeep" Content="告警蜂鸣" VerticalAlignment="Center" Margin="8,0"/>
                             <TextBlock x:Name="LblDual" Text="" Foreground="#E67E22" VerticalAlignment="Center" Margin="8,0"/>

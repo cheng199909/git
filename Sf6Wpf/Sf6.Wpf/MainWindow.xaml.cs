@@ -141,8 +141,8 @@ namespace Sf6.Wpf
         private double LastTk = 0.1;
         private bool BeepOn;
         private int CropIdx = -1;
-        private int BandDrag = 0;
-        private bool BandArm = false;
+        private bool PickArm = false;
+        private bool CropArm = false;
         private System.Windows.Point CropDown;
 
         #endregion
@@ -4162,7 +4162,7 @@ namespace Sf6.Wpf
                     TrendLive.Ch_Refresh();
                     if (LblBand != null)
                     {
-                        LblBand.Text = TrendLive.Ch_BandRead();
+                        LblBand.Text = PickArm ? TrendLive.Ch_PickRead() : LblBand.Text;
                     }
                     break;
                 default:
@@ -6783,29 +6783,67 @@ namespace Sf6.Wpf
             PlotTrend.Refresh();
         }
 
-        private void BtnBand_Click(object sender, RoutedEventArgs e)
+        private void BtnPick_Click(object sender, RoutedEventArgs e)
         {
             switch (TrendLive == null ? 1 : 0)
             {
                 case 1:
                     break;
                 default:
-                    BandArm = !BandArm;
-                    TrendLive.Ch_Band(BandArm, BandAxis());
-                    LblBand.Text = BandArm ? TrendLive.Ch_BandRead() : "";
+                    PickArm = !PickArm;
+                    CropArm = false;
+                    BtnPick.Content = PickArm ? "取点中" : "取点";
+                    LblBand.Text = PickArm ? "单击曲线取第一个点" : "";
                     break;
             }
         }
 
-        private void CmbBandAx_Changed(object sender, SelectionChangedEventArgs e)
+        private void BtnPickClear_Click(object sender, RoutedEventArgs e)
         {
-            switch ((TrendLive == null) || !BandArm ? 1 : 0)
+            switch (TrendLive == null ? 1 : 0)
             {
                 case 1:
                     break;
                 default:
-                    TrendLive.Ch_Band(true, BandAxis());
-                    LblBand.Text = TrendLive.Ch_BandRead();
+                    TrendLive.Ch_PickClear();
+                    LblBand.Text = PickArm ? "单击曲线取第一个点" : "";
+                    break;
+            }
+        }
+
+        private void BtnCropArm_Click(object sender, RoutedEventArgs e)
+        {
+            CropArm = true;
+            PickArm = false;
+            if (BtnPick != null) { BtnPick.Content = "取点"; }
+            if (LblCrop != null) { LblCrop.Text = "单击图上确定切点"; }
+        }
+
+        private void BtnCropClear_Click(object sender, RoutedEventArgs e)
+        {
+            CropArm = false;
+            CropIdx = -1;
+            switch (TrendLive != null ? 1 : 0)
+            {
+                case 1:
+                    TrendLive.Ch_VLineHide("crop");
+                    TrendLive.Ch_Flush();
+                    break;
+                default:
+                    break;
+            }
+            if (LblCrop != null) { LblCrop.Text = ""; }
+        }
+
+        private void CmbBandAx_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            switch ((TrendLive == null) || !PickArm ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    TrendLive.Ch_PickClear();
+                    LblBand.Text = "单击曲线取第一个点";
                     break;
             }
         }
@@ -6830,16 +6868,6 @@ namespace Sf6.Wpf
             double fv;
             t_MonitorBuf m;
             p = e.GetPosition(PlotTrend);
-            switch ((BandDrag != 0) && (TrendLive != null) ? 1 : 0)
-            {
-                case 1:
-                    TrendLive.Ch_BandMove(BandDrag, (float)p.X, (float)p.Y);
-                    LblBand.Text = TrendLive.Ch_BandRead();
-                    e.Handled = true;
-                    return;
-                default:
-                    break;
-            }
             s = "";
             i = -1;
             corr = double.NaN;
@@ -6881,29 +6909,7 @@ namespace Sf6.Wpf
 
         private void PlotTrend_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
-            System.Windows.Point p;
-            int hit;
-            p = e.GetPosition(PlotTrend);
-            hit = 0;
-            switch (TrendLive != null ? 1 : 0)
-            {
-                case 1:
-                    hit = TrendLive.Ch_BandHit((float)p.X, (float)p.Y);
-                    break;
-                default:
-                    break;
-            }
-            switch (hit != 0 ? 1 : 0)
-            {
-                case 1:
-                    BandDrag = hit;
-                    PlotTrend.CaptureMouse();
-                    e.Handled = true;
-                    break;
-                default:
-                    CropDown = p;
-                    break;
-            }
+            CropDown = e.GetPosition(PlotTrend);
         }
 
         private void PlotTrend_MouseLeftButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -6915,33 +6921,38 @@ namespace Sf6.Wpf
             double dx;
             double dy;
             p = e.GetPosition(PlotTrend);
-            switch (BandDrag != 0 ? 1 : 0)
-            {
-                case 1:
-                    BandDrag = 0;
-                    PlotTrend.ReleaseMouseCapture();
-                    e.Handled = true;
-                    return;
-                default:
-                    break;
-            }
             dx = p.X - CropDown.X;
             dy = p.Y - CropDown.Y;
-            switch ((BandArm && (TrendLive != null) && (((dx * dx) + (dy * dy)) <= 36)) ? 1 : 0)
-            {
-                case 1:
-                    TrendLive.Ch_BandClick((float)p.X, (float)p.Y);
-                    LblBand.Text = TrendLive.Ch_BandRead();
-                    e.Handled = true;
-                    return;
-                default:
-                    break;
-            }
             switch (((dx * dx) + (dy * dy)) > 36 ? 1 : 0)
             {
                 case 1:
                     return;
                 default:
+                    break;
+            }
+            switch ((PickArm && (TrendLive != null)) ? 1 : 0)
+            {
+                case 1:
+                    switch (TrendLive.Ch_PickClick((float)p.X, (float)p.Y, BandAxis()) ? 1 : 0)
+                    {
+                        case 1:
+                            LblBand.Text = TrendLive.Ch_PickRead();
+                            break;
+                        default:
+                            LblBand.Text = "该轴上没有可取的点";
+                            break;
+                    }
+                    e.Handled = true;
+                    return;
+                default:
+                    break;
+            }
+            switch (CropArm ? 0 : 1)
+            {
+                case 1:
+                    return;
+                default:
+                    CropArm = false;
                     break;
             }
             m = Hub.State.Monitor;
