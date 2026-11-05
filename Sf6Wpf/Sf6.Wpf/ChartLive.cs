@@ -355,6 +355,27 @@ namespace Sf6.Wpf
             }
         }
 
+        public bool Ch_VLineHit(string id, float px, float py)
+        {
+            VerticalLine ln;
+            Pixel pix;
+            switch (VLine.TryGetValue(id, out ln) && (ln != null) && ln.IsVisible ? 1 : 0)
+            {
+                case 0:
+                    return false;
+                default:
+                    try
+                    {
+                        pix = View.Plot.GetPixel(new Coordinates(ln.Position, 0), View.Plot.Axes.Bottom, View.Plot.Axes.Left);
+                        return Math.Abs(pix.X - px) <= 8f;
+                    }
+                    catch
+                    {
+                        return false;
+                    }
+            }
+        }
+
         public void Ch_Flush()
         {
             NextDraw = DateTime.MinValue;

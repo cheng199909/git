@@ -6954,6 +6954,24 @@ namespace Sf6.Wpf
             catch
             {
             }
+            switch ((TrendLive != null) && TrendLive.Ch_VLineHit("crop", (float)p.X, (float)p.Y) ? 1 : 0)
+            {
+                case 1:
+                    TrendLive.Ch_VLineHide("crop");
+                    TrendLive.Ch_Flush();
+                    CropIdx = -1;
+                    switch (LblCrop != null ? 1 : 0)
+                    {
+                        case 1:
+                            LblCrop.Text = "";
+                            break;
+                        default:
+                            break;
+                    }
+                    return;
+                default:
+                    break;
+            }
             switch ((i >= 0) && (i < m.TimeStamps.Count) ? 1 : 0)
             {
                 case 1:
