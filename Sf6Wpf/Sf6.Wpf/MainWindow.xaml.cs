@@ -141,6 +141,7 @@ namespace Sf6.Wpf
         private double LastTk = 0.1;
         private bool BeepOn;
         private int CropIdx = -1;
+        private int BandDrag = 0;
         private System.Windows.Point CropDown;
 
         #endregion
@@ -4158,6 +4159,10 @@ namespace Sf6.Wpf
             {
                 case 1:
                     TrendLive.Ch_Refresh();
+                    if (LblBand != null)
+                    {
+                        LblBand.Text = TrendLive.Ch_BandRead();
+                    }
                     break;
                 default:
                     break;
@@ -4735,7 +4740,7 @@ namespace Sf6.Wpf
                 switch ((ch != null) && ChartOn(chks[i]) && (ch.Data.Count >= 2) ? 1 : 0)
                 {
                     case 1:
-                        TrendLive.Ch_Put(id, "自定义" + (i + 1), ch.TimeStamps, ch.Data, 0);
+                        TrendLive.Ch_Put(id, "A" + (i + 1), ch.TimeStamps, ch.Data, 3);
                         break;
                     default:
                         TrendLive.Ch_Show(id, false);
@@ -5279,6 +5284,10 @@ namespace Sf6.Wpf
                     try
                     {
                         Host = new Host718View(Log, Hub.Ports, Hub.Store, Hub.Alarms, Hub.Sess);
+                        if (CalPage != null)
+                        {
+                            Host.CalLive += s => CalPage.PushWireless(s);
+                        }
                         HostChart = new Host718ChartView();
                         HostCon = new Host718ConsoleView(Log, Hub.Ports, Hub.Store, Hub.Sess);
                         Host.Host_BindChart(HostChart);
@@ -6773,6 +6782,43 @@ namespace Sf6.Wpf
             PlotTrend.Refresh();
         }
 
+        private void BtnBand_Click(object sender, RoutedEventArgs e)
+        {
+            bool on;
+            switch (TrendLive == null ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    on = LblBand.Text.Length == 0;
+                    TrendLive.Ch_Band(on, BandAxis());
+                    LblBand.Text = TrendLive.Ch_BandRead();
+                    break;
+            }
+        }
+
+        private void CmbBandAx_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            switch ((TrendLive == null) || (LblBand == null) || (LblBand.Text.Length == 0) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    TrendLive.Ch_Band(true, BandAxis());
+                    LblBand.Text = TrendLive.Ch_BandRead();
+                    break;
+            }
+        }
+
+        private int BandAxis()
+        {
+            int i;
+            i = (CmbBandAx == null) ? 0 : CmbBandAx.SelectedIndex;
+            i = (i < 0) ? 0 : i;
+            i = (i > 3) ? 3 : i;
+            return i;
+        }
+
         private void PlotTrend_MouseMove(object sender, System.Windows.Input.MouseEventArgs e)
         {
             System.Windows.Point p;
@@ -6784,6 +6830,16 @@ namespace Sf6.Wpf
             double fv;
             t_MonitorBuf m;
             p = e.GetPosition(PlotTrend);
+            switch ((BandDrag != 0) && (TrendLive != null) ? 1 : 0)
+            {
+                case 1:
+                    TrendLive.Ch_BandMove(BandDrag, (float)p.X, (float)p.Y);
+                    LblBand.Text = TrendLive.Ch_BandRead();
+                    e.Handled = true;
+                    return;
+                default:
+                    break;
+            }
             s = "";
             i = -1;
             corr = double.NaN;
@@ -6825,7 +6881,29 @@ namespace Sf6.Wpf
 
         private void PlotTrend_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
-            CropDown = e.GetPosition(PlotTrend);
+            System.Windows.Point p;
+            int hit;
+            p = e.GetPosition(PlotTrend);
+            hit = 0;
+            switch (TrendLive != null ? 1 : 0)
+            {
+                case 1:
+                    hit = TrendLive.Ch_BandHit((float)p.X, (float)p.Y);
+                    break;
+                default:
+                    break;
+            }
+            switch (hit != 0 ? 1 : 0)
+            {
+                case 1:
+                    BandDrag = hit;
+                    PlotTrend.CaptureMouse();
+                    e.Handled = true;
+                    break;
+                default:
+                    CropDown = p;
+                    break;
+            }
         }
 
         private void PlotTrend_MouseLeftButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -6837,6 +6915,16 @@ namespace Sf6.Wpf
             double dx;
             double dy;
             p = e.GetPosition(PlotTrend);
+            switch (BandDrag != 0 ? 1 : 0)
+            {
+                case 1:
+                    BandDrag = 0;
+                    PlotTrend.ReleaseMouseCapture();
+                    e.Handled = true;
+                    return;
+                default:
+                    break;
+            }
             dx = p.X - CropDown.X;
             dy = p.Y - CropDown.Y;
             switch (((dx * dx) + (dy * dy)) > 36 ? 1 : 0)
