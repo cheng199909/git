@@ -6814,8 +6814,8 @@ namespace Sf6.Wpf
                 default:
                     PickArm = !PickArm;
                     CropArm = false;
-                    BtnPick.Content = PickArm ? "取点中" : "取点";
                     LblBand.Text = PickArm ? "单击曲线取第一个点" : "";
+                    PaintToolArm();
                     break;
             }
         }
@@ -6837,8 +6837,54 @@ namespace Sf6.Wpf
         {
             CropArm = true;
             PickArm = false;
-            if (BtnPick != null) { BtnPick.Content = "取点"; }
             if (LblCrop != null) { LblCrop.Text = "单击图上确定切点"; }
+            PaintToolArm();
+        }
+
+        private void PaintToolArm()
+        {
+            PaintArmBtn(BtnPick, PickArm);
+            PaintArmBtn(BtnCrop, CropArm);
+            switch (BtnPick == null ? 1 : 0)
+            {
+                case 0:
+                    BtnPick.Content = PickArm ? "取点中" : "取点";
+                    break;
+                default:
+                    break;
+            }
+            switch (BtnCrop == null ? 1 : 0)
+            {
+                case 0:
+                    BtnCrop.Content = CropArm ? "切点中" : "设切点";
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void PaintArmBtn(Button b, bool on)
+        {
+            switch (b == null ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    switch (on ? 1 : 0)
+                    {
+                        case 1:
+                            b.Background = (Brush)FindResource("Accent");
+                            b.Foreground = Brushes.White;
+                            b.BorderBrush = (Brush)FindResource("Accent");
+                            break;
+                        default:
+                            b.ClearValue(Button.BackgroundProperty);
+                            b.ClearValue(Button.ForegroundProperty);
+                            b.ClearValue(Button.BorderBrushProperty);
+                            break;
+                    }
+                    break;
+            }
         }
 
         private void BtnCropClear_Click(object sender, RoutedEventArgs e)
@@ -6855,6 +6901,7 @@ namespace Sf6.Wpf
                     break;
             }
             if (LblCrop != null) { LblCrop.Text = ""; }
+            PaintToolArm();
         }
 
         private void CmbBandAx_Changed(object sender, SelectionChangedEventArgs e)
@@ -6881,7 +6928,6 @@ namespace Sf6.Wpf
 
         private void PlotTrend_MouseMove(object sender, System.Windows.Input.MouseEventArgs e)
         {
-            System.Windows.Point p;
             ScottPlot.Coordinates xy;
             int i;
             string s;
@@ -6889,7 +6935,6 @@ namespace Sf6.Wpf
             double tmp;
             double fv;
             t_MonitorBuf m;
-            p = e.GetPosition(PlotTrend);
             s = "";
             i = -1;
             corr = double.NaN;
@@ -6898,7 +6943,9 @@ namespace Sf6.Wpf
             m = Hub.State.Monitor;
             try
             {
-                xy = PlotTrend.Plot.GetCoordinates((float)p.X, (float)p.Y);
+                ScottPlot.Pixel pix;
+                pix = PlotTrend.GetPlotPixelPosition(e);
+                xy = PlotTrend.Plot.GetCoordinates(pix.X, pix.Y);
                 i = ChartLive.Ch_Near(xy.X, m.TimeStamps);
             }
             catch
@@ -6942,9 +6989,11 @@ namespace Sf6.Wpf
             t_MonitorBuf m;
             double dx;
             double dy;
+            ScottPlot.Pixel pix;
             p = e.GetPosition(PlotTrend);
             dx = p.X - CropDown.X;
             dy = p.Y - CropDown.Y;
+            pix = PlotTrend.GetPlotPixelPosition(e);
             switch (((dx * dx) + (dy * dy)) > 36 ? 1 : 0)
             {
                 case 1:
@@ -6955,13 +7004,13 @@ namespace Sf6.Wpf
             switch ((PickArm && (TrendLive != null)) ? 1 : 0)
             {
                 case 1:
-                    switch (TrendLive.Ch_PickClick((float)p.X, (float)p.Y, BandAxis()) ? 1 : 0)
+                    switch (TrendLive.Ch_PickClick(pix.X, pix.Y, BandAxis()) ? 1 : 0)
                     {
                         case 1:
                             LblBand.Text = TrendLive.Ch_PickRead();
                             break;
                         default:
-                            LblBand.Text = "该轴上没有可取的点";
+                            LblBand.Text = "没点到该轴的曲线";
                             break;
                     }
                     e.Handled = true;
@@ -6981,13 +7030,13 @@ namespace Sf6.Wpf
             i = -1;
             try
             {
-                xy = PlotTrend.Plot.GetCoordinates((float)p.X, (float)p.Y);
+                xy = PlotTrend.Plot.GetCoordinates(pix.X, pix.Y);
                 i = ChartLive.Ch_Near(xy.X, m.TimeStamps);
             }
             catch
             {
             }
-            switch ((TrendLive != null) && TrendLive.Ch_VLineHit("crop", (float)p.X, (float)p.Y) ? 1 : 0)
+            switch ((TrendLive != null) && TrendLive.Ch_VLineHit("crop", pix.X, pix.Y) ? 1 : 0)
             {
                 case 1:
                     TrendLive.Ch_VLineHide("crop");

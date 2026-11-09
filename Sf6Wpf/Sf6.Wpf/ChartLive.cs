@@ -376,7 +376,7 @@ namespace Sf6.Wpf
                     try
                     {
                         pix = View.Plot.GetPixel(new Coordinates(ln.Position, 0), View.Plot.Axes.Bottom, View.Plot.Axes.Left);
-                        return Math.Abs(pix.X - px) <= 8f;
+                        return Math.Abs(pix.X - px) <= PickSlop();
                     }
                     catch
                     {
@@ -1235,42 +1235,38 @@ namespace Sf6.Wpf
             }
         }
 
+        /* 点击已是绘图像素。在所选轴的可见折线上找离鼠标最近的线段，读数落在这段线上。 */
         private bool PickAt(float px, float py, int axis, out double oa, out double y)
         {
-            IYAxis yax;
-            Coordinates c;
             t_Line line;
+            Pixel p0;
+            Pixel p1;
             int i;
             int n;
-            int bestI;
-            double dx;
-            double bestDx;
-            double dy;
-            double bestDy;
-            double x;
-            double yy;
+            double x0;
+            double y0;
+            double x1;
+            double y1;
+            double bestD;
+            double d;
+            double t;
+            double hitX;
+            double hitY;
+            float slop;
             bool found;
+            bool have0;
+            bool ok;
             oa = 0;
             y = 0;
-            yax = AxisOf(axis);
             found = false;
-            bestDx = 1e300;
-            bestDy = 1e300;
-            switch (yax == null ? 1 : 0)
-            {
-                case 1:
-                    return false;
-                default:
-                    break;
-            }
-            try
-            {
-                c = View.Plot.GetCoordinates(new Pixel(px, py), View.Plot.Axes.Bottom, yax);
-            }
-            catch
-            {
-                return false;
-            }
+            have0 = false;
+            bestD = 1e300;
+            hitX = 0;
+            hitY = 0;
+            p0 = default(Pixel);
+            x0 = 0;
+            y0 = 0;
+            slop = PickSlop();
             foreach (t_Line item in Map.Values)
             {
                 line = item;
@@ -1282,61 +1278,121 @@ namespace Sf6.Wpf
                         break;
                 }
                 n = line.Plot.MaxRenderIndex;
-                bestI = -1;
-                dx = 1e300;
+                have0 = false;
                 for (i = 0; i <= n; i++)
                 {
-                    switch (double.IsNaN(line.Ys[i]) ? 1 : 0)
+                    p1 = default(Pixel);
+                    ok = !double.IsNaN(line.Ys[i]) && TryPix(line, line.Xs[i], line.Ys[i], out p1);
+                    switch (ok ? 0 : 1)
                     {
                         case 1:
+                            have0 = false;
                             break;
                         default:
-                            dy = line.Xs[i] - c.X;
-                            dy = (dy < 0) ? -dy : dy;
-                            switch (dy < dx ? 1 : 0)
+                            x1 = line.Xs[i];
+                            y1 = line.Ys[i];
+                            switch (have0 ? 1 : 0)
                             {
                                 case 1:
-                                    dx = dy;
-                                    bestI = i;
+                                    d = SegD2(px, py, p0, p1, out t);
+                                    switch (d < bestD ? 1 : 0)
+                                    {
+                                        case 1:
+                                            found = true;
+                                            bestD = d;
+                                            hitX = x0 + (t * (x1 - x0));
+                                            hitY = y0 + (t * (y1 - y0));
+                                            break;
+                                        default:
+                                            break;
+                                    }
                                     break;
                                 default:
+                                    d = ((p1.X - px) * (p1.X - px)) + ((p1.Y - py) * (p1.Y - py));
+                                    switch (d < bestD ? 1 : 0)
+                                    {
+                                        case 1:
+                                            found = true;
+                                            bestD = d;
+                                            hitX = x1;
+                                            hitY = y1;
+                                            break;
+                                        default:
+                                            break;
+                                    }
                                     break;
                             }
+                            have0 = true;
+                            p0 = p1;
+                            x0 = x1;
+                            y0 = y1;
                             break;
                     }
                 }
-                switch (bestI < 0 ? 1 : 0)
-                {
-                    case 1:
-                        continue;
-                    default:
-                        x = line.Xs[bestI];
-                        yy = line.Ys[bestI];
-                        try
-                        {
-                            dy = View.Plot.GetPixel(new Coordinates(x, yy), View.Plot.Axes.Bottom, yax).Y - py;
-                            dy = (dy < 0) ? -dy : dy;
-                        }
-                        catch
-                        {
-                            dy = 1e300;
-                        }
-                        switch ((!found) || (dx + 1e-9 < bestDx) || ((dx <= bestDx + (0.5 / 86400.0)) && (dy < bestDy)) ? 1 : 0)
-                        {
-                            case 1:
-                                found = true;
-                                bestDx = dx;
-                                bestDy = dy;
-                                oa = x;
-                                y = yy;
-                                break;
-                            default:
-                                break;
-                        }
-                        break;
-                }
             }
-            return found;
+            switch (found && (bestD <= (slop * slop)) ? 1 : 0)
+            {
+                case 0:
+                    return false;
+                default:
+                    oa = hitX;
+                    y = hitY;
+                    return true;
+            }
+        }
+
+        private float PickSlop()
+        {
+            float s;
+            s = View.DisplayScale;
+            s = (s < 0.5f) ? 1f : s;
+            return 18f * s;
+        }
+
+        private bool TryPix(t_Line line, double x, double yy, out Pixel pix)
+        {
+            IYAxis ax;
+            pix = default(Pixel);
+            ax = AxisOf(line.Axis);
+            switch (ax == null ? 1 : 0)
+            {
+                case 1:
+                    return false;
+                default:
+                    try
+                    {
+                        pix = View.Plot.GetPixel(new Coordinates(x, yy), View.Plot.Axes.Bottom, ax);
+                        return true;
+                    }
+                    catch
+                    {
+                        return false;
+                    }
+            }
+        }
+
+        private static double SegD2(float px, float py, Pixel a, Pixel b, out double t)
+        {
+            double dx;
+            double dy;
+            double len2;
+            dx = b.X - a.X;
+            dy = b.Y - a.Y;
+            len2 = (dx * dx) + (dy * dy);
+            t = 0;
+            switch (len2 > 1e-8 ? 1 : 0)
+            {
+                case 1:
+                    t = (((px - a.X) * dx) + ((py - a.Y) * dy)) / len2;
+                    t = (t < 0) ? 0 : t;
+                    t = (t > 1) ? 1 : t;
+                    break;
+                default:
+                    break;
+            }
+            dx = (a.X + (t * (b.X - a.X))) - px;
+            dy = (a.Y + (t * (b.Y - a.Y))) - py;
+            return (dx * dx) + (dy * dy);
         }
 
         private void ShowPicks()
