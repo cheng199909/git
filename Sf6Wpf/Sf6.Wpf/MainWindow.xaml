@@ -942,7 +942,10 @@
                                                 <Button Content="清除" Style="{StaticResource NeutralBtn}" Click="BtnPickClear_Click" Margin="2,1" Padding="8,2" MinHeight="26"
                                                         ToolTip="去掉两个量差点。"/>
                                             </WrapPanel>
-                                            <TextBlock x:Name="LblBand" Text="" TextWrapping="Wrap" Margin="0,6,0,10" Foreground="{StaticResource Text}"/>
+                                            <TextBlock x:Name="LblBand" Text="" TextWrapping="Wrap" Margin="0,6,0,6" Foreground="{StaticResource Text}"/>
+            <CheckBox x:Name="ChkPickLn" Content="直线" IsEnabled="False" Margin="2,0,0,8"
+                      Checked="ChkPickLn_Changed" Unchecked="ChkPickLn_Changed"
+                      ToolTip="两个点都选好后，画出连接它们的直线。"/>
                                             <TextBlock Text="切点" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
                                             <WrapPanel>
                                                 <Button Content="设切点" x:Name="BtnCrop" Style="{StaticResource NeutralBtn}" Click="BtnCropArm_Click" Margin="2,1" Padding="8,2" MinHeight="26"

@@ -58,6 +58,10 @@ namespace Sf6.Wpf
         private double BandY2 = double.NaN;
         private Marker MkA;
         private Marker MkB;
+        private Scatter PickLn;
+        private readonly double[] LnX = new double[2];
+        private readonly double[] LnY = new double[2];
+        private bool ShowLn;
         private bool HasA;
         private bool HasB;
         private double PaX;
@@ -426,6 +430,7 @@ namespace Sf6.Wpf
             BandLo = null;
             MkA = null;
             MkB = null;
+            PickLn = null;
             try
             {
                 DropExtraRight(false);
@@ -791,6 +796,7 @@ namespace Sf6.Wpf
             HasB = false;
             HidePick(MkA);
             HidePick(MkB);
+            HidePickLine();
             try
             {
                 View.Refresh();
@@ -847,6 +853,25 @@ namespace Sf6.Wpf
             {
             }
             return true;
+        }
+
+        public bool Ch_PickPair()
+        {
+            return HasA && HasB;
+        }
+
+        /* 两个点都在时，按选择画出连接它们的直线。 */
+        public void Ch_PickLine(bool on)
+        {
+            ShowLn = on;
+            ShowPicks();
+            try
+            {
+                View.Refresh();
+            }
+            catch
+            {
+            }
         }
 
         public string Ch_PickRead()
@@ -1424,12 +1449,65 @@ namespace Sf6.Wpf
                     HidePick(MkB);
                     break;
             }
+            ShowPickLine(ax);
+        }
+
+        private void ShowPickLine(IYAxis ax)
+        {
+            switch (ShowLn && HasA && HasB && (ax != null) ? 1 : 0)
+            {
+                case 0:
+                    HidePickLine();
+                    break;
+                default:
+                    LnX[0] = PaX;
+                    LnY[0] = PaY;
+                    LnX[1] = PbX;
+                    LnY[1] = PbY;
+                    switch (PickLn == null ? 1 : 0)
+                    {
+                        case 1:
+                            PickLn = View.Plot.Add.Scatter(LnX, LnY);
+                            PickLn.LegendText = "";
+                            PickLn.LineWidth = 1.6f;
+                            PickLn.MarkerSize = 0;
+                            PickLn.Smooth = false;
+                            try
+                            {
+                                PickLn.Color = ScottPlot.Color.FromHex("#37474F");
+                                PickLn.LinePattern = LinePattern.Dashed;
+                            }
+                            catch
+                            {
+                            }
+                            break;
+                        default:
+                            break;
+                    }
+                    PickLn.Axes.YAxis = ax;
+                    PickLn.Axes.XAxis = View.Plot.Axes.Bottom;
+                    PickLn.IsVisible = true;
+                    break;
+            }
+        }
+
+        private void HidePickLine()
+        {
+            switch (PickLn == null ? 1 : 0)
+            {
+                case 0:
+                    PickLn.IsVisible = false;
+                    break;
+                default:
+                    break;
+            }
         }
 
         private void RestorePicks()
         {
             MkA = null;
             MkB = null;
+            PickLn = null;
             ShowPicks();
         }
 

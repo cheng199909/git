@@ -6829,6 +6829,34 @@ namespace Sf6.Wpf
                 default:
                     TrendLive.Ch_PickClear();
                     LblBand.Text = PickArm ? "单击曲线取第一个点" : "";
+                    SyncPickLine();
+                    break;
+            }
+        }
+
+        private void ChkPickLn_Changed(object sender, RoutedEventArgs e)
+        {
+            SyncPickLine();
+        }
+
+        private void SyncPickLine()
+        {
+            bool pair;
+            pair = (TrendLive != null) && TrendLive.Ch_PickPair();
+            switch (ChkPickLn == null ? 1 : 0)
+            {
+                case 0:
+                    ChkPickLn.IsEnabled = pair;
+                    break;
+                default:
+                    break;
+            }
+            switch (TrendLive == null ? 1 : 0)
+            {
+                case 0:
+                    TrendLive.Ch_PickLine(pair && (ChkPickLn != null) && (ChkPickLn.IsChecked == true));
+                    break;
+                default:
                     break;
             }
         }
@@ -6913,6 +6941,7 @@ namespace Sf6.Wpf
                 default:
                     TrendLive.Ch_PickClear();
                     LblBand.Text = "单击曲线取第一个点";
+                    SyncPickLine();
                     break;
             }
         }
@@ -7008,6 +7037,7 @@ namespace Sf6.Wpf
                     {
                         case 1:
                             LblBand.Text = TrendLive.Ch_PickRead();
+                            SyncPickLine();
                             break;
                         default:
                             LblBand.Text = "没点到该轴的曲线";
