@@ -785,7 +785,7 @@ namespace Sf6.Wpf
             bool ll;
             SyncFltChk();
             AbnTh = ParseDouble(TxtAbn.Text, 50);
-            BeepOn = ChkBeep.IsChecked == true;
+            BeepOn = false;
             Hub.Proto.SetUnit(ParseDouble(TxtConcK.Text, 0.01), ParseDouble(TxtTempK.Text, 0.1));
             ApplyUnit();
             en = ChkTempCorr.IsChecked == true;
@@ -7343,6 +7343,7 @@ namespace Sf6.Wpf
         private void BtnSetReg_Click(object sender, RoutedEventArgs e) { OpenSet(2); }
         private void BtnSetFlt_Click(object sender, RoutedEventArgs e) { OpenSet(3); }
         private void BtnSetConc_Click(object sender, RoutedEventArgs e) { OpenSet(4); }
+        private void BtnSetBand_Click(object sender, RoutedEventArgs e) { OpenSet(5); }
 
         private void BtnSetClose_Click(object sender, RoutedEventArgs e)
         {
@@ -7366,7 +7367,8 @@ namespace Sf6.Wpf
                     PanReg.Visibility = (p == 2) ? Visibility.Visible : Visibility.Collapsed;
                     PanFlt.Visibility = (p == 3) ? Visibility.Visible : Visibility.Collapsed;
                     PanConc.Visibility = (p == 4) ? Visibility.Visible : Visibility.Collapsed;
-                    BoxSet.Width = (p == 4) ? 420 : 360;
+                    PanBand.Visibility = (p == 5) ? Visibility.Visible : Visibility.Collapsed;
+                    BoxSet.Width = (p == 4) ? 420 : ((p == 5) ? 300 : 360);
                     LblSetTitle.Text = SetTitle(p);
                     switch (p)
                     {
@@ -7400,6 +7402,9 @@ namespace Sf6.Wpf
                     break;
                 case 4:
                     s = "浓度算法";
+                    break;
+                case 5:
+                    s = "标线";
                     break;
                 default:
                     break;
