@@ -421,21 +421,16 @@ namespace ModbusASCIIClient.Services
             return SuggestFileName(pack, null);
         }
 
-        /* 地址-序列号-日期-小时.json。同一目录同一小时已有文件时末尾加 -2 */
+        /* 地址-日期-小时.json。同一目录同一小时已有文件时末尾加 -2 */
         public static string SuggestFileName(t_ProbeCalPack pack, string folder)
         {
-            string sn;
             string name;
             string path;
             int adr;
             int n;
             adr = AddrOf(pack);
-            sn = (pack != null) ? (pack.Sn ?? "") : "";
-            sn = sn.Trim().Replace(" ", "");
-            sn = (sn.Length == 0) ? "SN" : sn;
-            sn = SafeName(sn);
             name = adr.ToString(CultureInfo.InvariantCulture)
-                + "-" + sn + "-"
+                + "-"
                 + DateTime.Now.ToString("yyyyMMdd-HH", CultureInfo.InvariantCulture);
             switch (string.IsNullOrEmpty(folder) || !Directory.Exists(folder) ? 1 : 0)
             {
@@ -489,19 +484,6 @@ namespace ModbusASCIIClient.Services
                     break;
             }
             return adr;
-        }
-
-        private static string SafeName(string s)
-        {
-            char[] bad;
-            int i;
-            bad = Path.GetInvalidFileNameChars();
-            for (i = 0; i < bad.Length; i++)
-            {
-                s = s.Replace(bad[i], '_');
-            }
-            s = s.Replace(' ', '_');
-            return s;
         }
 
         public static string Summary(t_ProbeCalPack pack)
