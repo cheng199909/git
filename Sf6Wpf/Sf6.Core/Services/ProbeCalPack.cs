@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Text;
 using ModbusASCIIClient.Models;
 using Newtonsoft.Json;
@@ -40,12 +41,14 @@ namespace ModbusASCIIClient.Services
         public int Fail;
         public int Mismatch;
         public int Skip;
+        /* 写成功的新探头地址；0 表示这次没改地址 */
+        public int NewAdr;
         public string Msg = "";
     }
 
     public static class ProbeCalPack
     {
-        public const string FileFilter = "探头标定包|*.probecal.json;*.json|JSON|*.json";
+        public const string FileFilter = "标定包|*.json;*.probecal.json|JSON|*.json";
 
         private sealed class t_Item
         {
@@ -57,6 +60,7 @@ namespace ModbusASCIIClient.Services
         private static readonly t_Item[] Items = new t_Item[]
         {
             new t_Item { Addr = ModbusRegisterMap.FullAddr, Name = "物理增益", Group = "B浓度" },
+            new t_Item { Addr = ModbusRegisterMap.PwmAddr, Name = "PWM", Group = "杂项" },
             new t_Item { Addr = ModbusRegisterMap.ConcFiltAddr, Name = "输出模式", Group = "杂项" },
             new t_Item { Addr = ModbusRegisterMap.LockinAddr, Name = "锁相周期", Group = "杂项" },
             new t_Item { Addr = ModbusRegisterMap.ConcModelAddr, Name = "浓度公式", Group = "B浓度" },
@@ -86,7 +90,9 @@ namespace ModbusASCIIClient.Services
             new t_Item { Addr = ModbusRegisterMap.ActTcAHAddr, Name = "测量a高", Group = "C通道" },
             new t_Item { Addr = ModbusRegisterMap.ActTcALAddr, Name = "测量a低", Group = "C通道" },
             new t_Item { Addr = ModbusRegisterMap.ActTcBHAddr, Name = "测量b高", Group = "C通道" },
-            new t_Item { Addr = ModbusRegisterMap.ActTcBLAddr, Name = "测量b低", Group = "C通道" }
+            new t_Item { Addr = ModbusRegisterMap.ActTcBLAddr, Name = "测量b低", Group = "C通道" },
+            /* 地址必须最后写：写完后从机号变了，后面的命令要用新地址 */
+            new t_Item { Addr = ModbusRegisterMap.AdrAddr, Name = "地址", Group = "地址" }
         };
 
         public static t_ProbeCalPack Read(ModbusASCIIProtocol proto, int slaveId)
@@ -102,7 +108,7 @@ namespace ModbusASCIIClient.Services
             pack = new t_ProbeCalPack();
             pack.At = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
             pack.SlaveId = slaveId;
-            pack.Note = "含 PTC、浓度公式/a/b/c/α/增益/T0、通道温补、零偏d、锁相与输出模式。不含 0047 光强零点与触发寄存器。旧固件无的寄存器（如 0075）读失败时记为 0。";
+            pack.Note = "含 PTC、浓度公式/a/b/c/α/增益/T0、通道温补、零偏d、锁相、输出模式、PWM、地址。不含 0047 光强零点与触发寄存器。旧固件无的寄存器读失败时记为 0。";
             pack.Regs = new List<t_ProbeCalReg>(Items.Length);
             pack.Miss = new List<string>();
             for (i = 0; i < Items.Length; i++)
@@ -157,9 +163,10 @@ namespace ModbusASCIIClient.Services
         {
             t_ProbeCalIo io;
             t_ProbeCalReg row;
+            t_ProbeCalReg adr;
             int i;
-            ushort got;
             io = new t_ProbeCalIo();
+            adr = null;
             switch ((proto == null) || (pack == null) || (pack.Regs == null) || (pack.Regs.Count == 0) ? 1 : 0)
             {
                 case 1:
@@ -171,58 +178,113 @@ namespace ModbusASCIIClient.Services
             for (i = 0; i < pack.Regs.Count; i++)
             {
                 row = pack.Regs[i];
-                switch (row == null ? 1 : 0)
+                switch ((row != null) && (row.Addr == ModbusRegisterMap.AdrAddr) ? 1 : 0)
                 {
                     case 1:
-                        io.Fail++;
+                        adr = row;
                         break;
                     default:
-                        /* 导出时因旧固件缺省为 0 的项，写回旧固件再跳过，避免超时 */
-                        switch ((row.Def != 0) && (row.Val == 0) ? 1 : 0)
-                        {
-                            case 1:
-                                io.Skip++;
-                                break;
-                            default:
-                                try
-                                {
-                                    proto.WriteSingleRegister(row.Addr, row.Val);
-                                    switch (verify ? 1 : 0)
-                                    {
-                                        case 1:
-                                            got = (ushort)proto.ReadHoldingRegister(row.Addr);
-                                            switch (got == row.Val ? 1 : 0)
-                                            {
-                                                case 1:
-                                                    io.Ok++;
-                                                    break;
-                                                default:
-                                                    io.Mismatch++;
-                                                    break;
-                                            }
-                                            break;
-                                        default:
-                                            io.Ok++;
-                                            break;
-                                    }
-                                }
-                                catch
-                                {
-                                    /* 目标板不支持该寄存器时跳过，不当作整包失败 */
-                                    io.Skip++;
-                                }
-                                break;
-                        }
+                        WriteOne(proto, row, verify, io, false);
                         break;
                 }
             }
+            WriteOne(proto, adr, verify, io, true);
             io.Msg = "写入成功 " + io.Ok.ToString(CultureInfo.InvariantCulture)
                 + "，跳过 " + io.Skip.ToString(CultureInfo.InvariantCulture)
                 + "，失败 " + io.Fail.ToString(CultureInfo.InvariantCulture)
                 + (verify
                     ? ("，回读不符 " + io.Mismatch.ToString(CultureInfo.InvariantCulture))
                     : "");
+            switch (io.NewAdr > 0 ? 1 : 0)
+            {
+                case 1:
+                    io.Msg = io.Msg + "，地址 " + io.NewAdr.ToString(CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
             return io;
+        }
+
+        private static void WriteOne(ModbusASCIIProtocol proto, t_ProbeCalReg row, bool verify, t_ProbeCalIo io, bool isAdr)
+        {
+            ushort got;
+            switch (row == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            /* 缺省占位 0 不写。地址为 0 也不写，避免探头失联 */
+            switch (((row.Def != 0) && (row.Val == 0)) || (isAdr && (row.Val == 0)) ? 1 : 0)
+            {
+                case 1:
+                    io.Skip++;
+                    return;
+                default:
+                    break;
+            }
+            try
+            {
+                int oldId;
+                oldId = proto.SlaveId;
+                proto.WriteSingleRegister(row.Addr, row.Val);
+                switch (isAdr ? 1 : 0)
+                {
+                    case 1:
+                        proto.SetSlaveId(row.Val);
+                        break;
+                    default:
+                        break;
+                }
+                switch (verify ? 1 : 0)
+                {
+                    case 1:
+                        got = (ushort)proto.ReadHoldingRegister(row.Addr);
+                        switch (got == row.Val ? 1 : 0)
+                        {
+                            case 1:
+                                io.Ok++;
+                                switch (isAdr ? 1 : 0)
+                                {
+                                    case 1:
+                                        io.NewAdr = row.Val;
+                                        break;
+                                    default:
+                                        break;
+                                }
+                                break;
+                            default:
+                                io.Mismatch++;
+                                switch (isAdr ? 1 : 0)
+                                {
+                                    case 1:
+                                        proto.SetSlaveId(oldId);
+                                        break;
+                                    default:
+                                        break;
+                                }
+                                break;
+                        }
+                        break;
+                    default:
+                        io.Ok++;
+                        switch (isAdr ? 1 : 0)
+                        {
+                            case 1:
+                                io.NewAdr = row.Val;
+                                break;
+                            default:
+                                break;
+                        }
+                        break;
+                }
+            }
+            catch
+            {
+                io.Skip++;
+            }
         }
 
         public static string ToJson(t_ProbeCalPack pack)
@@ -251,23 +313,195 @@ namespace ModbusASCIIClient.Services
             return pack;
         }
 
+        public static t_ProbeCalPack FromReads(IList<t_CalRegRead> rows)
+        {
+            t_ProbeCalPack pack;
+            t_ProbeCalReg reg;
+            t_CalRegRead hit;
+            int i;
+            int j;
+            pack = new t_ProbeCalPack();
+            pack.At = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+            pack.Note = "经 718 无线 H1|RG|ALL 读出。";
+            pack.Regs = new List<t_ProbeCalReg>(Items.Length);
+            pack.Miss = new List<string>();
+            for (i = 0; i < Items.Length; i++)
+            {
+                reg = new t_ProbeCalReg();
+                reg.Addr = Items[i].Addr;
+                reg.Name = Items[i].Name;
+                reg.Group = Items[i].Group;
+                hit = null;
+                if (rows != null)
+                {
+                    for (j = 0; j < rows.Count; j++)
+                    {
+                        if (rows[j].Addr == Items[i].Addr)
+                        {
+                            hit = rows[j];
+                            break;
+                        }
+                    }
+                }
+                switch ((hit == null) || hit.Miss ? 1 : 0)
+                {
+                    case 1:
+                        reg.Val = 0;
+                        reg.Def = 1;
+                        pack.Miss.Add("0x" + Items[i].Addr.ToString("X4", CultureInfo.InvariantCulture)
+                            + " " + Items[i].Name);
+                        break;
+                    default:
+                        reg.Val = hit.Val;
+                        reg.Def = 0;
+                        break;
+                }
+                reg.Hex = "0x" + reg.Val.ToString("X4", CultureInfo.InvariantCulture);
+                pack.Regs.Add(reg);
+            }
+            FillHead(pack, rows);
+            return pack;
+        }
+
+        private static void FillHead(t_ProbeCalPack pack, IList<t_CalRegRead> rows)
+        {
+            t_CalRegRead ym;
+            t_CalRegRead day;
+            t_CalRegRead hi;
+            t_CalRegRead lo;
+            t_CalRegRead adr;
+            ym = FindRead(rows, ModbusRegisterMap.SnYmAddr);
+            day = FindRead(rows, ModbusRegisterMap.SnDayAddr);
+            hi = FindRead(rows, ModbusRegisterMap.SnHiAddr);
+            lo = FindRead(rows, ModbusRegisterMap.SnLoAddr);
+            switch ((ym != null) && (day != null) && (hi != null) && (lo != null) ? 1 : 0)
+            {
+                case 1:
+                    pack.Sn = ProbeReg.Pr_Sn(ym.Val, day.Val, hi.Val, lo.Val);
+                    break;
+                default:
+                    break;
+            }
+            adr = FindRead(rows, ModbusRegisterMap.AdrAddr);
+            switch ((adr != null) && (adr.Val > 0) ? 1 : 0)
+            {
+                case 1:
+                    pack.SlaveId = adr.Val;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private static t_CalRegRead FindRead(IList<t_CalRegRead> rows, ushort addr)
+        {
+            int i;
+            switch (rows == null ? 1 : 0)
+            {
+                case 1:
+                    return null;
+                default:
+                    break;
+            }
+            for (i = 0; i < rows.Count; i++)
+            {
+                switch ((rows[i] != null) && (rows[i].Addr == addr) && !rows[i].Miss ? 1 : 0)
+                {
+                    case 1:
+                        return rows[i];
+                    default:
+                        break;
+                }
+            }
+            return null;
+        }
+
         public static string SuggestFileName(t_ProbeCalPack pack)
         {
+            return SuggestFileName(pack, null);
+        }
+
+        /* 地址-序列号-日期-小时.json。同一目录同一小时已有文件时末尾加 -2 */
+        public static string SuggestFileName(t_ProbeCalPack pack, string folder)
+        {
             string sn;
-            string at;
-            StringBuilder sb;
+            string name;
+            string path;
+            int adr;
+            int n;
+            adr = AddrOf(pack);
             sn = (pack != null) ? (pack.Sn ?? "") : "";
-            sn = sn.Trim();
-            sn = (sn.Length == 0) ? "probe" : sn;
-            sn = sn.Replace('\\', '_').Replace('/', '_').Replace(':', '_').Replace(' ', '_');
-            at = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-            sb = new StringBuilder();
-            sb.Append("cal-");
-            sb.Append(sn);
-            sb.Append('-');
-            sb.Append(at);
-            sb.Append(".probecal.json");
-            return sb.ToString();
+            sn = sn.Trim().Replace(" ", "");
+            sn = (sn.Length == 0) ? "SN" : sn;
+            sn = SafeName(sn);
+            name = adr.ToString(CultureInfo.InvariantCulture)
+                + "-" + sn + "-"
+                + DateTime.Now.ToString("yyyyMMdd-HH", CultureInfo.InvariantCulture);
+            switch (string.IsNullOrEmpty(folder) || !Directory.Exists(folder) ? 1 : 0)
+            {
+                case 1:
+                    return name + ".json";
+                default:
+                    break;
+            }
+            n = 2;
+            path = Path.Combine(folder, name + ".json");
+            while (File.Exists(path))
+            {
+                path = Path.Combine(folder, name + "-" + n.ToString(CultureInfo.InvariantCulture) + ".json");
+                n++;
+            }
+            return Path.GetFileName(path);
+        }
+
+        private static int AddrOf(t_ProbeCalPack pack)
+        {
+            int i;
+            int adr;
+            adr = (pack != null) ? pack.SlaveId : 0;
+            switch ((pack == null) || (pack.Regs == null) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    for (i = 0; i < pack.Regs.Count; i++)
+                    {
+                        switch ((pack.Regs[i] != null)
+                            && (pack.Regs[i].Addr == ModbusRegisterMap.AdrAddr)
+                            && (pack.Regs[i].Def == 0)
+                            && (pack.Regs[i].Val > 0) ? 1 : 0)
+                        {
+                            case 1:
+                                adr = pack.Regs[i].Val;
+                                break;
+                            default:
+                                break;
+                        }
+                    }
+                    break;
+            }
+            switch (adr > 0 ? 1 : 0)
+            {
+                case 0:
+                    adr = 248;
+                    break;
+                default:
+                    break;
+            }
+            return adr;
+        }
+
+        private static string SafeName(string s)
+        {
+            char[] bad;
+            int i;
+            bad = Path.GetInvalidFileNameChars();
+            for (i = 0; i < bad.Length; i++)
+            {
+                s = s.Replace(bad[i], '_');
+            }
+            s = s.Replace(' ', '_');
+            return s;
         }
 
         public static string Summary(t_ProbeCalPack pack)

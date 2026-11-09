@@ -108,6 +108,17 @@ namespace ModbusASCIIClient
             }
         }
 
+        public int SlaveId
+        {
+            get
+            {
+                lock (_lockObject)
+                {
+                    return _slaveId;
+                }
+            }
+        }
+
         public void SetSlaveId(int slaveId)
         {
             lock (_lockObject)

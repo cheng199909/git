@@ -5669,7 +5669,7 @@ namespace Sf6.Wpf
                 dlg = new SaveFileDialog
                 {
                     Filter = ProbeCalPack.FileFilter,
-                    FileName = ProbeCalPack.SuggestFileName(pack)
+                    FileName = ProbeCalPack.SuggestFileName(pack, Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory))
                 };
                 switch (dlg.ShowDialog() == true ? 1 : 0)
                 {
@@ -5738,6 +5738,7 @@ namespace Sf6.Wpf
             try
             {
                 io = await Task.Run(() => ProbeCalPack.Write(Hub.Proto, pack, true));
+                ApplyPackAdr(io);
                 Log("标定包导入 " + dlg.FileName + " " + io.Msg);
                 Hub.Hub_RecOp("标定包", "导入写回", CurTab());
                 Tip(io.Msg);
@@ -5746,6 +5747,27 @@ namespace Sf6.Wpf
             catch (Exception ex)
             {
                 Tip("写回失败: " + ex.Message);
+            }
+        }
+
+        private void ApplyPackAdr(t_ProbeCalIo io)
+        {
+            switch ((io == null) || (io.NewAdr <= 0) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    Hub.Proto.SetSlaveId(io.NewAdr);
+                    TxtSlave.Text = io.NewAdr.ToString(CultureInfo.InvariantCulture);
+                    switch ((Hub.Cfg != null) && (Hub.Cfg.Comm != null) ? 1 : 0)
+                    {
+                        case 1:
+                            Hub.Cfg.Comm.SlaveId = io.NewAdr;
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
             }
         }
 
