@@ -151,11 +151,6 @@
                                     <TextBox x:Name="TxtCEps" Text="0.2"/>
                                 </DockPanel>
                                 <DockPanel>
-                                    <Label Content="停热 ℃" Width="100"/>
-                                    <TextBox x:Name="TxtCoast1" Text="0.4"
-                                             ToolTip="接近目标后按目标保温，不再把设定降到当前温度以下。"/>
-                                </DockPanel>
-                                <DockPanel>
                                     <Label Content="补热 ℃" Width="100"/>
                                     <TextBox x:Name="TxtCoast2" Text="0.5"
                                              ToolTip="过温关闭 TEC 后，温度低于目标减去此值再打开，并继续按目标控温。"/>
