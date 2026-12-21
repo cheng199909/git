@@ -23,6 +23,7 @@ namespace Sf6.Wpf.Views
         private readonly Action<double, double, double> FillPtcUi;
         private readonly Action<double, double, double> FillPolyUi;
         private readonly Action<double, double, double, double, double, double, double> FillChUi;
+        public Action<string, string, string> ConcDo;
 
         private readonly DispatcherTimer Tick = new DispatcherTimer();
         private readonly StringBuilder LogBuf = new StringBuilder();
@@ -42,6 +43,12 @@ namespace Sf6.Wpf.Views
             C_Next = 21,
             C_Wait = 22,
             C_Fit = 23,
+            C_Fall = 24,
+            C_Blank = 25,
+            D_Gas = 30,
+            D_Next = 31,
+            D_Wait = 32,
+            D_Fit = 33,
             Done = 90,
             Fail = 99
         }
@@ -55,6 +62,23 @@ namespace Sf6.Wpf.Views
         private int RunA;
         private int RunB;
         private int RunC;
+        private int RunD;
+        private int StepMute;
+        private int CoolOn;
+        private int Descending;
+        private int Joint;
+        private int IrFixOk;
+        private double IrFixK;
+        private double IrFixB;
+        private double IrFixWorst;
+        private double Noise95;
+        private double Step100;
+        private DateTime StepArm;
+        private readonly List<double> FixIrs = new List<double>();
+        private readonly List<double> FixTecs = new List<double>();
+        private readonly List<double> HoldIr = new List<double>();
+        private readonly List<double> HoldTec = new List<double>();
+        private readonly List<double> BlankCs = new List<double>();
         private double[] TempsA;
         private double[] TempsC;
         private double[] Gases;
@@ -74,6 +98,12 @@ namespace Sf6.Wpf.Views
         private double CurHold;
         private double CurEps;
         private int WriteOn;
+        private string CalSent = "";
+        private DateTime CalFlip = DateTime.MinValue;
+        private double WantC = double.NaN;
+        private double StepTgt = double.NaN;
+        private static CalWizardView LiveWiz;
+        private int TecCut;
 
         private readonly Dictionary<int, t_Bin> Bins = new Dictionary<int, t_Bin>();
         private readonly List<t_FaFitPt> FitPts = new List<t_FaFitPt>();
@@ -107,10 +137,12 @@ namespace Sf6.Wpf.Views
             FillPtcUi = fillPtc;
             FillPolyUi = fillPoly;
             FillChUi = fillCh;
+            LiveWiz = this;
             InitializeComponent();
             Tick.Interval = TimeSpan.FromMilliseconds(400);
             Tick.Tick += OnTick;
             SyncAutoUi();
+            InitResult();
         }
 
         private void ChkAuto_Changed(object sender, RoutedEventArgs e)
@@ -120,6 +152,41 @@ namespace Sf6.Wpf.Views
 
         private void ChkStep_Changed(object sender, RoutedEventArgs e)
         {
+            CheckBox box;
+            switch (StepMute)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            box = sender as CheckBox;
+            switch ((box == null) || (ChkRunA == null) || (ChkRunC == null) || (ChkRunD == null) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            StepMute = 1;
+            switch ((box == ChkRunD) && (ChkRunD.IsChecked == true) ? 1 : 0)
+            {
+                case 1:
+                    ChkRunA.IsChecked = false;
+                    ChkRunC.IsChecked = false;
+                    break;
+                default:
+                    switch (((box == ChkRunA) || (box == ChkRunC)) && (box.IsChecked == true) ? 1 : 0)
+                    {
+                        case 1:
+                            ChkRunD.IsChecked = false;
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
+            StepMute = 0;
             SyncStepBoxes();
         }
 
@@ -137,6 +204,14 @@ namespace Sf6.Wpf.Views
                     BoxA.IsEnabled = ChkRunA.IsChecked == true;
                     BoxB.IsEnabled = ChkRunB.IsChecked == true;
                     BoxC.IsEnabled = ChkRunC.IsChecked == true;
+                    switch (BoxD != null ? 1 : 0)
+                    {
+                        case 1:
+                            BoxD.IsEnabled = ChkRunD.IsChecked == true;
+                            break;
+                        default:
+                            break;
+                    }
                     break;
                 default:
                     break;
@@ -150,6 +225,7 @@ namespace Sf6.Wpf.Views
                 + " A=" + ((ChkRunA.IsChecked == true) ? "1" : "0")
                 + " B=" + ((ChkRunB.IsChecked == true) ? "1" : "0")
                 + " C=" + ((ChkRunC.IsChecked == true) ? "1" : "0")
+                + " D=" + ((ChkRunD.IsChecked == true) ? "1" : "0")
                 + " 暂停=" + PauseOn
                 + " 待换气=" + GasNeed
                 + " 台阶Idx=" + Idx
@@ -185,7 +261,8 @@ namespace Sf6.Wpf.Views
                 case "cal_start_a":
                     return StartByAi(1, 0, 0, out msg);
                 case "cal_start_b":
-                    return StartByAi(0, 1, 0, out msg);
+                    msg = "a/b/c 在数据趋势的浓度算法里拟合";
+                    return false;
                 case "cal_start_c":
                     return StartByAi(0, 0, 1, out msg);
                 default:
@@ -207,7 +284,7 @@ namespace Sf6.Wpf.Views
             }
             ChkAuto.IsChecked = true;
             ChkRunA.IsChecked = (a == 1);
-            ChkRunB.IsChecked = (b == 1);
+            ChkRunB.IsChecked = false;
             ChkRunC.IsChecked = (c == 1);
             SyncAutoUi();
             switch (BeginRun() ? 1 : 0)
@@ -251,6 +328,19 @@ namespace Sf6.Wpf.Views
             SaveFileDialog dlg;
             t_ProbeCalPack pack;
             int slave;
+            DeviceHostClient link;
+            link = null;
+            if (UseWireless())
+            {
+                link = WirelessLink();
+                if (link == null)
+                {
+                    Tip("请先连接 718 无线");
+                    return;
+                }
+            }
+            else
+            {
             switch ((Hub != null) && (Hub.Proto != null) && Hub.Proto.IsConnected ? 1 : 0)
             {
                 case 0:
@@ -259,15 +349,25 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
+            }
             slave = (Hub.Cfg != null) && (Hub.Cfg.Comm != null) ? Hub.Cfg.Comm.SlaveId : 248;
             TipBusy("正在读取标定寄存器…");
             try
             {
+                if (link != null)
+                {
+                    pack = ProbeCalPack.FromReads(await Task.Run(() => link.ReadCalAll()));
+                    ResumeCalAfterRead();
+                }
+                else
+                {
                 pack = await Task.Run(() => ProbeCalPack.Read(Hub.Proto, slave));
+                }
+                ShowRegs(pack);
                 dlg = new SaveFileDialog
                 {
                     Filter = ProbeCalPack.FileFilter,
-                    FileName = ProbeCalPack.SuggestFileName(pack)
+                    FileName = ProbeCalPack.SuggestFileName(pack, Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory))
                 };
                 switch (dlg.ShowDialog() == true ? 1 : 0)
                 {
@@ -275,14 +375,17 @@ namespace Sf6.Wpf.Views
                         FileAtom.Write(dlg.FileName, ProbeCalPack.ToJson(pack));
                         Note("已导出标定包 " + ProbeCalPack.Summary(pack));
                         AppLog("标定包导出 " + dlg.FileName);
+                        TipBusy("已导出标定包");
                         Tip("已导出\n" + ProbeCalPack.Summary(pack) + "\n" + dlg.FileName);
                         break;
                     default:
+                        TipBusy("已取消导出");
                         break;
                 }
             }
             catch (Exception ex)
             {
+                TipBusy("导出失败");
                 Tip("导出失败: " + ex.Message);
                 Note("导出失败: " + ex.Message);
             }
@@ -295,14 +398,12 @@ namespace Sf6.Wpf.Views
             t_ProbeCalIo io;
             string json;
             bool go;
-            switch ((Hub != null) && (Hub.Proto != null) && Hub.Proto.IsConnected ? 1 : 0)
-            {
-                case 0:
-                    Tip("请先连接探头串口");
-                    return;
-                default:
-                    break;
-            }
+            DeviceHostClient link;
+            List<KeyValuePair<ushort, ushort>> regs;
+            int i;
+            bool wrote;
+            bool fitPack;
+            link = UseWireless() ? WirelessLink() : null;
             dlg = new OpenFileDialog { Filter = ProbeCalPack.FileFilter };
             switch (dlg.ShowDialog() == true ? 1 : 0)
             {
@@ -315,14 +416,40 @@ namespace Sf6.Wpf.Views
             {
                 json = File.ReadAllText(dlg.FileName, Encoding.UTF8);
                 pack = ProbeCalPack.FromJson(json);
+                ShowRegs(pack);
             }
             catch (Exception ex)
             {
                 Tip("打开标定包失败: " + ex.Message);
                 return;
             }
+            fitPack = (pack.Note != null) && pack.Note.StartsWith("拟合结果", StringComparison.Ordinal);
+            if (fitPack)
+            {
+                link = null;
+                if ((Hub == null) || (Hub.Proto == null) || !Hub.Proto.IsConnected)
+                {
+                    Tip("这是拟合结果，请先连接单探头串口，不要经无线写入。");
+                    return;
+                }
+            }
+            else if (UseWireless())
+            {
+                if (link == null)
+                {
+                    Tip("请先连接 718 无线");
+                    return;
+                }
+            }
+            else if ((Hub == null) || (Hub.Proto == null) || !Hub.Proto.IsConnected)
+            {
+                Tip("请先连接探头串口");
+                return;
+            }
             go = MessageBox.Show(
-                "将把下列标定写回当前探头（回读校验）：\n"
+                ((fitPack)
+                    ? "将用单探头串口写回拟合系数（回读校验）：\n"
+                    : "将把下列标定写回当前探头（回读校验）：\n")
                 + ProbeCalPack.Summary(pack) + "\n\n"
                 + "文件: " + Path.GetFileName(dlg.FileName) + "\n确认写入？",
                 "导入标定包", MessageBoxButton.YesNo) == MessageBoxResult.Yes;
@@ -336,15 +463,71 @@ namespace Sf6.Wpf.Views
             TipBusy("正在写回标定寄存器…");
             try
             {
+                if (fitPack)
+                {
+                    link = null;
+                }
+                if (link != null)
+                {
+                    regs = new List<KeyValuePair<ushort, ushort>>();
+                    if (pack.Regs != null)
+                    {
+                        for (i = 0; i < pack.Regs.Count; i++)
+                        {
+                            if ((pack.Regs[i] == null) || ((pack.Regs[i].Def != 0) && (pack.Regs[i].Val == 0)))
+                            {
+                                continue;
+                            }
+                            regs.Add(new KeyValuePair<ushort, ushort>(pack.Regs[i].Addr, pack.Regs[i].Val));
+                        }
+                    }
+                    wrote = await Task.Run(() => link.WriteCalRegs(regs));
+                    io = new t_ProbeCalIo();
+                    io.Ok = wrote ? regs.Count : 0;
+                    io.Fail = wrote ? 0 : regs.Count;
+                    io.Msg = wrote
+                        ? ("无线写回 " + regs.Count.ToString(CultureInfo.InvariantCulture) + " 个寄存器")
+                        : "无线写回失败";
+                    if (wrote)
+                    {
+                        ReadBackAsync();
+                    }
+                }
+                else
+                {
                 io = await Task.Run(() => ProbeCalPack.Write(Hub.Proto, pack, true));
+                ApplyPackAdr(io);
+                }
                 Note("写回 " + io.Msg);
                 AppLog("标定包导入 " + dlg.FileName + " " + io.Msg);
+                TipBusy(io.Msg);
                 Tip(io.Msg);
             }
             catch (Exception ex)
             {
+                TipBusy("写回失败");
                 Tip("写回失败: " + ex.Message);
                 Note("写回失败: " + ex.Message);
+            }
+        }
+
+        private void ApplyPackAdr(t_ProbeCalIo io)
+        {
+            switch ((io == null) || (io.NewAdr <= 0) || (Hub == null) || (Hub.Proto == null) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    Hub.Proto.SetSlaveId(io.NewAdr);
+                    switch ((Hub.Cfg != null) && (Hub.Cfg.Comm != null) ? 1 : 0)
+                    {
+                        case 1:
+                            Hub.Cfg.Comm.SlaveId = io.NewAdr;
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
             }
         }
 
@@ -399,30 +582,237 @@ namespace Sf6.Wpf.Views
             Fail("用户中止");
         }
 
+        private void BtnDropStep_Click(object sender, RoutedEventArgs e)
+        {
+            DropCStep();
+        }
+
+        private void BtnDropFirst_Click(object sender, RoutedEventArgs e)
+        {
+            DropFirstSaved();
+        }
+
+        private void BtnFitNow_Click(object sender, RoutedEventArgs e)
+        {
+            switch ((RunD == 1) || (DriftPts.Count > 0) ? 1 : 0)
+            {
+                case 1:
+                    FitDriftClose(0);
+                    return;
+                default:
+                    break;
+            }
+            FitCEarly();
+        }
+
+        private void BtnSaveDrift_Click(object sender, RoutedEventArgs e)
+        {
+            SaveDriftCsv();
+        }
+
+        private bool UseWireless()
+        {
+            if (WirelessLink() != null)
+            {
+                if ((Chk718 != null) && (Chk718.IsChecked != true))
+                {
+                    Chk718.IsChecked = true;
+                }
+                return true;
+            }
+            return (Chk718 != null) && (Chk718.IsChecked == true);
+        }
+
+        private DeviceHostClient WirelessLink()
+        {
+            Host718View view;
+            view = Host718View.Active;
+            if ((view == null) || (view.Link == null) || !view.Link.IsConnected)
+            {
+                return null;
+            }
+            return view.Link;
+        }
+
+        private bool SetTemp(double c, out string err)
+        {
+            DeviceHostClient link;
+            int x10;
+            err = "";
+            if (!UseWireless())
+            {
+                return Hub.Tec.TrySetTemp(c, out err);
+            }
+            link = WirelessLink();
+            if (link == null)
+            {
+                err = "718 未连接";
+                return false;
+            }
+            x10 = (int)Math.Round(c * 10.0);
+            if (!link.CmdSetTecX10(x10))
+            {
+                err = "无线设温失败";
+                return false;
+            }
+            WantC = c;
+            return true;
+        }
+
+        private void SyncCal()
+        {
+            string kind;
+            DeviceHostClient link;
+            if (!UseWireless())
+            {
+                return;
+            }
+            kind = "OFF";
+            switch (Ph)
+            {
+                case t_Ph.A_Next:
+                case t_Ph.C_Next:
+                case t_Ph.C_Gas:
+                    kind = "T";
+                    break;
+                case t_Ph.A_Wait:
+                case t_Ph.A_Fit:
+                    kind = "A";
+                    break;
+                case t_Ph.B_T0:
+                case t_Ph.B_Gas:
+                case t_Ph.B_Hold:
+                case t_Ph.B_Samp:
+                case t_Ph.B_Fit:
+                    kind = "C";
+                    break;
+                case t_Ph.C_Wait:
+                    kind = "C";
+                    break;
+                case t_Ph.C_Fit:
+                    kind = "C";
+                    break;
+                default:
+                    kind = "OFF";
+                    break;
+            }
+            if (kind == CalSent)
+            {
+                return;
+            }
+            link = WirelessLink();
+            if (link == null)
+            {
+                return;
+            }
+            if (kind == "OFF")
+            {
+                link.CmdCalOff();
+            }
+            else if (!link.CmdCal(kind, 1000))
+            {
+                Note("切换采样 " + kind + " 失败");
+                return;
+            }
+            CalSent = kind;
+        }
+
+        /* 读寄存器会先停采样。扫温还没结束时再把采样开回去。 */
+        private void ResumeCalAfterRead()
+        {
+            CalSent = "";
+            SyncCal();
+        }
+
+        public void PushWireless(t_CalUc s)
+        {
+            short? ptc;
+            bool amp;
+            short ax;
+            short ay;
+            short raw;
+            short tmod;
+            if ((s == null) || !UseWireless())
+            {
+                return;
+            }
+            if (!double.IsNaN(WantC))
+            {
+                bool nearWant = Math.Abs(s.SetC - WantC) <= 0.15;
+                bool nearStep = !double.IsNaN(StepTgt) && (Math.Abs(s.SetC - StepTgt) <= 0.55);
+                if (!nearWant && !nearStep)
+                {
+                    return;
+                }
+            }
+            ptc = null;
+            amp = false;
+            ax = 0;
+            ay = 0;
+            if (s.HasPtc && (s.Ptc >= 0))
+            {
+                ptc = (short)s.Ptc;
+            }
+            else if ((s.Kind == "A") && !s.MissA)
+            {
+                ptc = (short)s.A;
+            }
+            if (((s.Kind == "C") || ((s.Kind == "T") && s.HasPtc)) && !s.MissA && !s.MissB)
+            {
+                ay = (short)s.A;
+                ax = (short)s.B;
+                amp = true;
+            }
+            raw = (short)Math.Round(s.RawPpm * 100.0);
+            tmod = (short)Math.Round(s.TmodC * 100.0);
+            MonitorService.ApplyCalSample(Hub.State, s.RawPpm, s.TmodC, raw, tmod, ptc, s.ActC, amp, ax, ay);
+        }
+
         private bool BeginRun()
         {
             string err;
             string plan;
-            switch (Hub.Monitor.Mon_IsRunning ? 1 : 0)
+            if (UseWireless())
             {
-                case 0:
-                    Tip("请先在通信页开始监控");
+                if (WirelessLink() == null)
+                {
+                    Tip("请先在 718 设备页连接手持机");
                     return false;
-                default:
-                    break;
+                }
             }
-            RunA = (ChkRunA.IsChecked == true) ? 1 : 0;
-            RunB = (ChkRunB.IsChecked == true) ? 1 : 0;
-            RunC = (ChkRunC.IsChecked == true) ? 1 : 0;
-            switch (((RunA | RunB | RunC) == 0) ? 1 : 0)
+            else
+            {
+                switch (Hub.Monitor.Mon_IsRunning ? 1 : 0)
+                {
+                    case 0:
+                        Tip("718 未连接。请先在 718 设备页连接手持机；直连探头时才需要在通信页开始监控。");
+                        return false;
+                    default:
+                        break;
+                }
+            }
+            RunD = (ChkRunD.IsChecked == true) ? 1 : 0;
+            RunB = 0;
+            switch (RunD)
             {
                 case 1:
-                    Tip("请至少勾选一步（A / B / C）");
+                    RunA = 0;
+                    RunC = 0;
+                    break;
+                default:
+                    RunA = (ChkRunA.IsChecked == true) ? 1 : 0;
+                    RunC = (ChkRunC.IsChecked == true) ? 1 : 0;
+                    break;
+            }
+            switch (((RunA | RunC | RunD) == 0) ? 1 : 0)
+            {
+                case 1:
+                    Tip("请勾选 PTC、通道扫温或温漂试验");
                     return false;
                 default:
                     break;
             }
-            switch (((RunA | RunB | RunC) != 0) && (Hub.Tec.IsConnected == false) ? 1 : 0)
+            switch (((RunA | RunB | RunC | RunD) != 0) && !UseWireless() && (Hub.Tec.IsConnected == false) ? 1 : 0)
             {
                 case 1:
                     Tip("请先连接 TEC");
@@ -430,7 +820,7 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
-            WriteOn = (ChkWrite.IsChecked == true) ? 1 : 0;
+            WriteOn = 0;
             switch (LoadParams(out err) ? 1 : 0)
             {
                 case 0:
@@ -441,38 +831,58 @@ namespace Sf6.Wpf.Views
             }
             Bins.Clear();
             FitPts.Clear();
+            ClearResult();
+            DriftClear();
+            CalSent = "";
+            WantC = double.NaN;
+            StepTgt = double.NaN;
             Idx = 0;
             GasIdx = -1;
             PauseOn = 0;
             GasNeed = 0;
             GasAck = 0;
             BtnPause.Content = "暂停";
-            lock (Hub.State.DataLock)
+            switch (RunD)
             {
-                switch (RunB)
-                {
-                    case 1:
-                        Hub.State.Monitor.ChT0 = T0B;
-                        break;
-                    default:
-                        break;
-                }
-                switch (RunC)
-                {
-                    case 1:
-                        Hub.State.Monitor.ChT0 = T0C;
-                        break;
-                    default:
-                        break;
-                }
-                Hub.State.Monitor.FaCmode = MonitorService.FaModeFit;
-                Hub.State.Monitor.ChNeedRebuild = true;
+                case 1:
+                    break;
+                default:
+                    lock (Hub.State.DataLock)
+                    {
+                        switch (RunB)
+                        {
+                            case 1:
+                                Hub.State.Monitor.ChT0 = T0B;
+                                break;
+                            default:
+                                break;
+                        }
+                        switch (RunC)
+                        {
+                            case 1:
+                                Hub.State.Monitor.ChT0 = T0C;
+                                break;
+                            default:
+                                break;
+                        }
+                        Hub.State.Monitor.FaCmode = MonitorService.FaModeFit;
+                        Hub.State.Monitor.ChNeedRebuild = true;
+                    }
+                    break;
             }
             plan = "";
-            plan += (RunA == 1) ? "A" : "";
-            plan += (RunB == 1) ? ((plan.Length > 0) ? "+B" : "B") : "";
-            plan += (RunC == 1) ? ((plan.Length > 0) ? "+C" : "C") : "";
-            Note("自动标定开始：步骤 " + plan);
+            plan += (RunA == 1) ? "PTC" : "";
+            plan += (RunC == 1) ? ((plan.Length > 0) ? "+通道" : "通道") : "";
+            plan += (RunD == 1) ? "温漂" : "";
+            switch (RunD)
+            {
+                case 1:
+                    Note("温漂试验开始。不改通道系数，不改 R0，不写探头。");
+                    break;
+                default:
+                    Note("自动标定开始：步骤 " + plan);
+                    break;
+            }
             AskGas(0, "");
             switch (EnterFirst() ? 1 : 0)
             {
@@ -494,20 +904,20 @@ namespace Sf6.Wpf.Views
             switch (RunA)
             {
                 case 1:
-                    HoldA = ParseD(TxtAHold.Text, 90);
+                    HoldA = ParseD(TxtAHold.Text, 240);
                     EpsA = ParseD(TxtAEps.Text, 0.2);
                     BinNeedA = ParseI(TxtABin.Text, 40);
                     HoldA = (HoldA < 10) ? 10 : HoldA;
                     EpsA = (EpsA < 0.05) ? 0.05 : EpsA;
                     BinNeedA = (BinNeedA < 10) ? 10 : BinNeedA;
-                    n = ParseI(TxtASteps.Text, 10);
+                    n = ParseI(TxtASteps.Text, 11);
                     n = (n < 4) ? 4 : n;
                     n = (n > 30) ? 30 : n;
                     TempsA = BuildTemps(ParseD(TxtALo.Text, 25), ParseD(TxtAHi.Text, 45), n);
                     switch ((TempsA == null) || (TempsA.Length < 4) ? 1 : 0)
                     {
                         case 1:
-                            err = "A 温度台阶无效";
+                            err = "PTC 温度台阶无效";
                             return false;
                         default:
                             break;
@@ -545,18 +955,18 @@ namespace Sf6.Wpf.Views
             {
                 case 1:
                     T0C = ParseD(TxtCT0.Text, 25);
-                    HoldC = ParseD(TxtCHold.Text, 90);
+                    HoldC = ParseD(TxtCHold.Text, 240);
                     EpsC = ParseD(TxtCEps.Text, 0.2);
                     HoldC = (HoldC < 10) ? 10 : HoldC;
                     EpsC = (EpsC < 0.05) ? 0.05 : EpsC;
-                    n = ParseI(TxtCSteps.Text, 10);
+                    n = ParseI(TxtCSteps.Text, 11);
                     n = (n < 4) ? 4 : n;
                     n = (n > 30) ? 30 : n;
                     TempsC = BuildTemps(ParseD(TxtCLo.Text, 25), ParseD(TxtCHi.Text, 45), n);
                     switch ((TempsC == null) || (TempsC.Length < 4) ? 1 : 0)
                     {
                         case 1:
-                            err = "C 温度台阶无效";
+                            err = "通道温度台阶无效";
                             return false;
                         default:
                             break;
@@ -572,6 +982,37 @@ namespace Sf6.Wpf.Views
         {
             string err;
             err = "";
+            Joint = ((RunA == 1) && (RunC == 1)) ? 1 : 0;
+            CoolOn = (ChkCool != null) && (ChkCool.IsChecked == true) ? 1 : 0;
+            Descending = 0;
+            switch (RunD)
+            {
+                case 1:
+                    switch (EnterD(out err) ? 1 : 0)
+                    {
+                        case 0:
+                            Tip(err);
+                            return false;
+                        default:
+                            return true;
+                    }
+                default:
+                    break;
+            }
+            switch (RunC)
+            {
+                case 1:
+                    switch (EnterC(out err) ? 1 : 0)
+                    {
+                        case 0:
+                            Tip(err);
+                            return false;
+                        default:
+                            return true;
+                    }
+                default:
+                    break;
+            }
             switch (RunA)
             {
                 case 1:
@@ -600,20 +1041,6 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
-            switch (RunC)
-            {
-                case 1:
-                    switch (EnterC(out err) ? 1 : 0)
-                    {
-                        case 0:
-                            Tip(err);
-                            return false;
-                        default:
-                            return true;
-                    }
-                default:
-                    break;
-            }
             Tip("无可用步骤");
             return false;
         }
@@ -625,10 +1052,10 @@ namespace Sf6.Wpf.Views
             CurEps = EpsA;
             Idx = 0;
             Bins.Clear();
-            switch (Hub.Tec.TrySetTemp(TempsA[0], out err) ? 1 : 0)
+            switch (SetTemp(TempsA[0], out err) ? 1 : 0)
             {
                 case 0:
-                    err = "TEC 设温失败: " + err;
+                    err = "TEC设温失败: " + err;
                     return false;
                 default:
                     break;
@@ -636,8 +1063,8 @@ namespace Sf6.Wpf.Views
             Ph = t_Ph.A_Wait;
             StableSince = DateTime.MinValue;
             HoldUntil = DateTime.MinValue;
-            SetPhase("A PTC：目标 " + TempsA[0].ToString("0.##", CultureInfo.InvariantCulture) + " ℃，等待稳定…");
-            Note("进入 A：台阶 " + TempsA.Length.ToString(CultureInfo.InvariantCulture)
+            SetPhase("PTC：目标 " + TempsA[0].ToString("0.##", CultureInfo.InvariantCulture) + " ℃，等待稳定…");
+            Note("进入 PTC：台阶 " + TempsA.Length.ToString(CultureInfo.InvariantCulture)
                 + " 点，停留 " + HoldA.ToString("0", CultureInfo.InvariantCulture)
                 + " s，判稳 " + EpsA.ToString("0.##", CultureInfo.InvariantCulture) + " ℃");
             return true;
@@ -650,7 +1077,7 @@ namespace Sf6.Wpf.Views
             CurEps = EpsB;
             GasIdx = -1;
             FitPts.Clear();
-            switch (Hub.Tec.TrySetTemp(T0B, out err) ? 1 : 0)
+            switch (SetTemp(T0B, out err) ? 1 : 0)
             {
                 case 0:
                     err = "TEC→T0 失败: " + err;
@@ -675,13 +1102,13 @@ namespace Sf6.Wpf.Views
             CurHold = HoldC;
             CurEps = EpsC;
             Idx = 0;
+            IrFixOk = 0;
+            FixIrs.Clear();
+            FixTecs.Clear();
             Ph = t_Ph.C_Gas;
-            AskGas(1, "N2（通道扫温）");
-            SetPhase("C 请保持 N2，点「已通气」后开始扫温");
-            Note("进入 C：台阶 " + TempsC.Length.ToString(CultureInfo.InvariantCulture)
-                + " 点，T0=" + T0C.ToString("0.##", CultureInfo.InvariantCulture)
-                + " 停留 " + HoldC.ToString("0", CultureInfo.InvariantCulture)
-                + " s，判稳 " + EpsC.ToString("0.##", CultureInfo.InvariantCulture) + " ℃");
+            AskGas(1, "N2");
+            SetPhase("请保持 N2，点「已通气」后一次采齐");
+            Note("一趟采齐：先拟合 PTC 对 TEC，再按红外拟合通道并抓零点。红外对 TEC 的修正每次都给出。");
             return true;
         }
 
@@ -701,54 +1128,25 @@ namespace Sf6.Wpf.Views
                     }
                     return;
                 default:
+                    FinishDone();
                     break;
             }
-            switch (RunC)
-            {
-                case 1:
-                    switch (EnterC(out err) ? 1 : 0)
-                    {
-                        case 0:
-                            Fail(err);
-                            break;
-                        default:
-                            break;
-                    }
-                    return;
-                default:
-                    break;
-            }
-            FinishDone();
         }
 
         private void AfterB()
         {
-            string err;
-            switch (RunC)
-            {
-                case 1:
-                    switch (EnterC(out err) ? 1 : 0)
-                    {
-                        case 0:
-                            Fail(err);
-                            break;
-                        default:
-                            break;
-                    }
-                    return;
-                default:
-                    break;
-            }
             FinishDone();
         }
 
         private void FinishDone()
         {
+            RestoreDriftQuad();
             Ph = t_Ph.Done;
             Tick.Stop();
             AskGas(0, "");
             SetPhase("全部完成。手动页仍可复查；写探头请确认寄存器。");
             Note("=== 标定流程结束 ===");
+            SyncCal();
         }
 
         private void OnTick(object sender, EventArgs e)
@@ -760,6 +1158,7 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
+            SyncCal();
             switch (Ph)
             {
                 case t_Ph.A_Wait:
@@ -795,13 +1194,32 @@ namespace Sf6.Wpf.Views
                 case t_Ph.C_Next:
                     StepCNext();
                     break;
+                case t_Ph.C_Fall:
+                    StepCFall();
+                    break;
                 case t_Ph.C_Fit:
                     StepCFit();
+                    break;
+                case t_Ph.C_Blank:
+                    StepCBlank();
+                    break;
+                case t_Ph.D_Gas:
+                    StepDGas();
+                    break;
+                case t_Ph.D_Next:
+                    StepDNext();
+                    break;
+                case t_Ph.D_Wait:
+                    StepDWait();
+                    break;
+                case t_Ph.D_Fit:
+                    StepDFit();
                     break;
                 default:
                     break;
             }
             PaintProg();
+            RefreshCalUi(0);
         }
 
         private void StepAWait()
@@ -812,21 +1230,31 @@ namespace Sf6.Wpf.Views
             switch (StableAt(TempsA[Idx], out t) ? 1 : 0)
             {
                 case 0:
-                    SetPhase("A PTC：" + TempsA[Idx].ToString("0.##", CultureInfo.InvariantCulture)
+                    SetPhase("PTC：" + TempsA[Idx].ToString("0.##", CultureInfo.InvariantCulture)
                         + " ℃  实际 " + t.ToString("0.00", CultureInfo.InvariantCulture) + " ℃");
                     break;
                 default:
-                    IngestBin();
-                    switch (DateTime.Now >= HoldUntil ? 1 : 0)
+                    switch ((HoldUntil == DateTime.MinValue) && !TailFlat(0) ? 1 : 0)
                     {
                         case 1:
-                            Note("A 点完成 T=" + TempsA[Idx].ToString("0.##", CultureInfo.InvariantCulture));
-                            Idx++;
-                            Ph = t_Ph.A_Next;
+                            SetPhase("PTC 等走平 " + TempsA[Idx].ToString("0.##", CultureInfo.InvariantCulture)
+                                + " 红外 " + IrNow().ToString("0.00", CultureInfo.InvariantCulture));
                             break;
                         default:
-                            SetPhase("A PTC：稳定停留中… "
-                                + ((HoldUntil - DateTime.Now).TotalSeconds).ToString("0", CultureInfo.InvariantCulture) + " s");
+                            ArmHold();
+                            IngestBin();
+                            switch (DateTime.Now >= HoldUntil ? 1 : 0)
+                            {
+                                case 1:
+                                    Note("PTC 点完成 T=" + TempsA[Idx].ToString("0.##", CultureInfo.InvariantCulture));
+                                    Idx++;
+                                    Ph = t_Ph.A_Next;
+                                    break;
+                                default:
+                                    SetPhase("PTC 保温… "
+                                        + ((HoldUntil - DateTime.Now).TotalSeconds).ToString("0", CultureInfo.InvariantCulture) + " s");
+                                    break;
+                            }
                             break;
                     }
                     break;
@@ -842,16 +1270,16 @@ namespace Sf6.Wpf.Views
                     Ph = t_Ph.A_Fit;
                     break;
                 default:
-                    switch (Hub.Tec.TrySetTemp(TempsA[Idx], out err) ? 1 : 0)
+                    switch (SetTemp(TempsA[Idx], out err) ? 1 : 0)
                     {
                         case 0:
-                            Fail("TEC 设温失败: " + err);
+                            Fail("TEC设温失败: " + err);
                             break;
                         default:
                             StableSince = DateTime.MinValue;
                             HoldUntil = DateTime.MinValue;
                             Ph = t_Ph.A_Wait;
-                            SetPhase("A PTC：前往 " + TempsA[Idx].ToString("0.##", CultureInfo.InvariantCulture) + " ℃");
+                            SetPhase("PTC：前往 " + TempsA[Idx].ToString("0.##", CultureInfo.InvariantCulture) + " ℃");
                             break;
                     }
                     break;
@@ -873,7 +1301,8 @@ namespace Sf6.Wpf.Views
                     Fail("PTC 拟合失败: " + ans.Msg);
                     break;
                 default:
-                    Note("A 拟合 OK " + ans.Msg);
+                    Note("PTC 拟合 OK " + ans.Msg);
+                    KeepFitA(ans);
                     switch (FillPtcUi != null ? 1 : 0)
                     {
                         case 1:
@@ -888,7 +1317,7 @@ namespace Sf6.Wpf.Views
                             WritePtc(ans.K1, ans.K2, ans.K3);
                             break;
                         default:
-                            Note("A 已填 PTC 框（未写探头）");
+                            Note("PTC 已填 PTC 框（未写探头）");
                             break;
                     }
                     AfterA();
@@ -907,6 +1336,7 @@ namespace Sf6.Wpf.Views
                     SetPhase("B 等待 T0 稳定 实际 " + t.ToString("0.00", CultureInfo.InvariantCulture));
                     break;
                 default:
+                    ArmHold();
                     switch (DateTime.Now >= HoldUntil ? 1 : 0)
                     {
                         case 1:
@@ -1059,6 +1489,7 @@ namespace Sf6.Wpf.Views
                         default:
                             break;
                     }
+                    KeepFitB(ans);
                     Note("B 拟合 OK a=" + ans.A.ToString("G5", CultureInfo.InvariantCulture)
                         + " b=" + ans.B.ToString("G5", CultureInfo.InvariantCulture)
                         + " c=" + ans.C.ToString("G5", CultureInfo.InvariantCulture));
@@ -1088,17 +1519,21 @@ namespace Sf6.Wpf.Views
                     AskGas(0, "");
                     CurHold = HoldC;
                     CurEps = EpsC;
-                    switch (Hub.Tec.TrySetTemp(TempsC[0], out err) ? 1 : 0)
+                    switch (HeatTo(TempsC[0], out err) ? 1 : 0)
                     {
                         case 0:
-                            Fail("C 设温失败: " + err);
+                            Fail("设温失败: " + err);
                             break;
                         default:
                             Idx = 0;
+                            Descending = 0;
+                            CoastReset();
                             StableSince = DateTime.MinValue;
                             HoldUntil = DateTime.MinValue;
+                            StepArm = DateTime.Now;
+                            ChReset();
                             Ph = t_Ph.C_Wait;
-                            SetPhase("C 通道扫温：目标 " + TempsC[0].ToString("0.##", CultureInfo.InvariantCulture));
+                            SetPhase("通道扫温：目标 " + TempsC[0].ToString("0.##", CultureInfo.InvariantCulture));
                             break;
                     }
                     break;
@@ -1108,27 +1543,93 @@ namespace Sf6.Wpf.Views
         private void StepCWait()
         {
             double t;
+            string coast;
+            TouchStep();
             CurHold = HoldC;
             CurEps = EpsC;
-            switch (StableAt(TempsC[Idx], out t) ? 1 : 0)
+            OverTempCut();
+            coast = CoastApproach();
+            switch ((DateTime.Now - StepArm).TotalMinutes > 15.0 ? 1 : 0)
             {
-                case 0:
-                    SetPhase("C 扫温 " + TempsC[Idx].ToString("0.##", CultureInfo.InvariantCulture)
-                        + " 实际 " + t.ToString("0.00", CultureInfo.InvariantCulture));
-                    break;
-                default:
-                    switch (DateTime.Now >= HoldUntil ? 1 : 0)
+                case 1:
+                    switch (KeepWirelessStep("无线本档未走平，按已有点记入 " + TempsC[Idx].ToString("0.##", CultureInfo.InvariantCulture)) ? 1 : 0)
                     {
                         case 1:
-                            Note("C 点完成 T=" + TempsC[Idx].ToString("0.##", CultureInfo.InvariantCulture));
-                            Idx++;
-                            Ph = t_Ph.C_Next;
-                            break;
+                            return;
                         default:
-                            SetPhase("C 稳定停留… "
-                                + ((HoldUntil - DateTime.Now).TotalSeconds).ToString("0", CultureInfo.InvariantCulture) + " s");
+                            SkipCStep("通道扫温超时未走平，跳过 " + TempsC[Idx].ToString("0.##", CultureInfo.InvariantCulture));
+                            return;
+                    }
+                default:
+                    break;
+            }
+            switch ((UseWireless() && (HoldUntil != DateTime.MinValue)) ? 1 : 0)
+            {
+                case 1:
+                    t = Hub.State.Monitor.PendingTecTemp;
+                    break;
+                default:
+                    switch (StableAt(TempsC[Idx], out t) ? 1 : 0)
+                    {
+                        case 0:
+                            ChReset();
+                            SetPhase("升温 目标 " + TempsC[Idx].ToString("0.##", CultureInfo.InvariantCulture)
+                                + " 红外 " + IrNow().ToString("0.00", CultureInfo.InvariantCulture)
+                                + " TEC " + t.ToString("0.00", CultureInfo.InvariantCulture)
+                                + coast);
+                            return;
+                        default:
                             break;
                     }
+                    break;
+            }
+            switch (UseWireless() ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    switch (TailFlat(1) ? 1 : 0)
+                    {
+                        case 0:
+                            switch (HoldUntil == DateTime.MinValue ? 1 : 0)
+                            {
+                                case 1:
+                                    ChReset();
+                                    SetPhase("等走平 目标 " + TempsC[Idx].ToString("0.##", CultureInfo.InvariantCulture)
+                                        + " 红外 " + IrNow().ToString("0.00", CultureInfo.InvariantCulture)
+                                        + coast);
+                                    return;
+                                default:
+                                    break;
+                            }
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
+            AccPlateau();
+            ArmHold();
+            switch (DateTime.Now >= HoldUntil ? 1 : 0)
+            {
+                case 1:
+                    FlushPlateau(t);
+                    switch (Descending)
+                    {
+                        case 1:
+                            Idx--;
+                            break;
+                        default:
+                            Idx++;
+                            break;
+                    }
+                    Ph = t_Ph.C_Next;
+                    break;
+                default:
+                    SetPhase("保温… "
+                        + ((HoldUntil - DateTime.Now).TotalSeconds).ToString("0", CultureInfo.InvariantCulture) + " s"
+                        + " 红外 " + IrNow().ToString("0.00", CultureInfo.InvariantCulture)
+                        + coast);
                     break;
             }
         }
@@ -1136,25 +1637,787 @@ namespace Sf6.Wpf.Views
         private void StepCNext()
         {
             string err;
+            TouchStep();
+            switch (Descending)
+            {
+                case 1:
+                    switch (Idx < 0 ? 1 : 0)
+                    {
+                        case 1:
+                            EndCSweep();
+                            return;
+                        default:
+                            switch (TecSwitch(false, out err) ? 1 : 0)
+                            {
+                                case 0:
+                                    Note("关 TEC 失败，跳过降温: " + err);
+                                    EndCSweep();
+                                    return;
+                                default:
+                                    StepArm = DateTime.Now;
+                                    Ph = t_Ph.C_Fall;
+                                    SetPhase("关 TEC 降温，目标 " + TempsC[Idx].ToString("0.##", CultureInfo.InvariantCulture));
+                                    return;
+                            }
+                    }
+                default:
+                    break;
+            }
             switch (Idx >= TempsC.Length ? 1 : 0)
             {
                 case 1:
-                    Ph = t_Ph.C_Fit;
+                    switch ((CoolOn == 1) && (TempsC.Length > 1) ? 1 : 0)
+                    {
+                        case 1:
+                            Descending = 1;
+                            Idx = TempsC.Length - 2;
+                            switch (TecSwitch(false, out err) ? 1 : 0)
+                            {
+                                case 0:
+                                    Note("关 TEC 失败，只保留升温: " + err);
+                                    EndCSweep();
+                                    return;
+                                default:
+                                    StepArm = DateTime.Now;
+                                    Ph = t_Ph.C_Fall;
+                                    SetPhase("升温结束，关 TEC 降温到 " + TempsC[Idx].ToString("0.##", CultureInfo.InvariantCulture));
+                                    return;
+                            }
+                        default:
+                            EndCSweep();
+                            return;
+                    }
+                default:
+                    break;
+            }
+            switch (HeatTo(TempsC[Idx], out err) ? 1 : 0)
+            {
+                case 0:
+                    Fail("设温失败: " + err);
                     break;
                 default:
-                    switch (Hub.Tec.TrySetTemp(TempsC[Idx], out err) ? 1 : 0)
+                    StableSince = DateTime.MinValue;
+                    HoldUntil = DateTime.MinValue;
+                    StepArm = DateTime.Now;
+                    ChReset();
+                    if (Descending == 0)
+                    {
+                        CoastReset();
+                    }
+                    Ph = t_Ph.C_Wait;
+                    break;
+            }
+        }
+
+        private void StepCFall()
+        {
+            string err;
+            double t;
+            TouchStep();
+            t = Hub.State.Monitor.PendingTecTemp;
+            switch (double.IsNaN(t) ? 1 : 0)
+            {
+                case 1:
+                    t = IrNow();
+                    break;
+                default:
+                    break;
+            }
+            switch ((DateTime.Now - StepArm).TotalMinutes > 20.0 ? 1 : 0)
+            {
+                case 1:
+                    Note("降温超时，跳过 " + TempsC[Idx].ToString("0.##", CultureInfo.InvariantCulture));
+                    Idx--;
+                    Ph = t_Ph.C_Next;
+                    return;
+                default:
+                    break;
+            }
+            switch (t <= (TempsC[Idx] + EpsC) ? 1 : 0)
+            {
+                case 1:
+                    switch (HeatTo(TempsC[Idx], out err) ? 1 : 0)
                     {
                         case 0:
-                            Fail("C 设温失败: " + err);
-                            break;
+                            Fail("降温后保温失败: " + err);
+                            return;
                         default:
                             StableSince = DateTime.MinValue;
                             HoldUntil = DateTime.MinValue;
+                            StepArm = DateTime.Now;
+                            ChReset();
                             Ph = t_Ph.C_Wait;
+                            SetPhase("降到 " + TempsC[Idx].ToString("0.##", CultureInfo.InvariantCulture) + "，开始保温");
                             break;
                     }
                     break;
+                default:
+                    SetPhase("降温中 目标 " + TempsC[Idx].ToString("0.##", CultureInfo.InvariantCulture)
+                        + " 当前 " + t.ToString("0.00", CultureInfo.InvariantCulture));
+                    break;
             }
+        }
+
+        private int PlateauNeed()
+        {
+            return UseWireless() ? 1 : 3;
+        }
+
+        /* 无线不要求走平。没有累计点时先抓当前这一拍，有温度或两个通道就记成一档。 */
+        private bool KeepWirelessStep(string why)
+        {
+            double tec;
+            if (!UseWireless())
+            {
+                return false;
+            }
+            if ((ChTs.Count < 1) && (HoldIr.Count < 1))
+            {
+                AccPlateau();
+            }
+            if ((ChTs.Count < 1) && (HoldIr.Count < 1))
+            {
+                return false;
+            }
+            tec = Hub.State.Monitor.PendingTecTemp;
+            if (double.IsNaN(tec))
+            {
+                tec = 0;
+            }
+            Note(why);
+            FlushPlateau(tec);
+            switch (Descending)
+            {
+                case 1:
+                    Idx--;
+                    break;
+                default:
+                    Idx++;
+                    break;
+            }
+            Ph = t_Ph.C_Next;
+            return true;
+        }
+
+        private void SkipCStep(string why)
+        {
+            Note(why);
+            ChReset();
+            switch (Descending)
+            {
+                case 1:
+                    Idx--;
+                    break;
+                default:
+                    Idx++;
+                    break;
+            }
+            Ph = t_Ph.C_Next;
+        }
+
+        private void EndCSweep()
+        {
+            EndCSweep("最后一档已走平，停在这一档拟合，不再降回 T0。");
+        }
+
+        private void EndCSweep(string why)
+        {
+            FitIrTec();
+            Note(why);
+            StepTgt = double.NaN;
+            WantC = double.NaN;
+            BlankCs.Clear();
+            ChSeen = DateTime.MinValue;
+            StepArm = DateTime.Now;
+            Ph = t_Ph.C_Fit;
+        }
+
+        private void AccPlateau()
+        {
+            t_MonitorBuf m;
+            DateTime ts;
+            double tec;
+            m = Hub.State.Monitor;
+            lock (Hub.State.DataLock)
+            {
+                if (double.IsNaN(m.PendingTemp))
+                {
+                    return;
+                }
+                ts = (m.TimeStamps.Count > 0) ? m.TimeStamps[m.TimeStamps.Count - 1] : DateTime.MinValue;
+                if ((ts != DateTime.MinValue) && (ts == ChSeen))
+                {
+                    return;
+                }
+                ChSeen = ts;
+                tec = m.PendingTecTemp;
+                if (!double.IsNaN(tec))
+                {
+                    HoldIr.Add(m.PendingTemp);
+                    HoldTec.Add(tec);
+                }
+                if (!double.IsNaN(m.PendingPa0) && !double.IsNaN(m.PendingPa1))
+                {
+                    ChTs.Add(m.PendingTemp);
+                    ChYs.Add(m.PendingPa0);
+                    ChXs.Add(m.PendingPa1);
+                    ChCs.Add(m.PendingConc);
+                }
+            }
+            if (RunA == 1)
+            {
+                IngestBin();
+            }
+        }
+
+        private void FlushPlateau(double tecNow)
+        {
+            if (HoldIr.Count >= PlateauNeed())
+            {
+                FixIrs.Add(MedMean(HoldIr));
+                FixTecs.Add(MedMean(HoldTec));
+            }
+            else
+            {
+                Note("红外温度档有效点不足");
+            }
+            HoldIr.Clear();
+            HoldTec.Clear();
+            FlushCh();
+            Note("温段完成 目标 " + TempsC[Idx].ToString("0.##", CultureInfo.InvariantCulture)
+                + " 红外 " + IrNow().ToString("0.00", CultureInfo.InvariantCulture)
+                + " TEC " + tecNow.ToString("0.00", CultureInfo.InvariantCulture)
+                + " 浓度档 " + ChPts.Count.ToString(CultureInfo.InvariantCulture));
+        }
+
+        private void AccFix()
+        {
+            t_MonitorBuf m;
+            DateTime ts;
+            double tec;
+            m = Hub.State.Monitor;
+            lock (Hub.State.DataLock)
+            {
+                tec = m.PendingTecTemp;
+                if (double.IsNaN(m.PendingTemp) || double.IsNaN(tec))
+                {
+                    return;
+                }
+                ts = (m.TimeStamps.Count > 0) ? m.TimeStamps[m.TimeStamps.Count - 1] : DateTime.MinValue;
+                if ((ts != DateTime.MinValue) && (ts == ChSeen))
+                {
+                    return;
+                }
+                ChSeen = ts;
+                ChTs.Add(m.PendingTemp);
+                ChYs.Add(tec);
+            }
+        }
+
+        private void FlushFix()
+        {
+            switch (ChTs.Count < 3 ? 1 : 0)
+            {
+                case 1:
+                    Note("温度档有效点不足");
+                    ChReset();
+                    return;
+                default:
+                    FixIrs.Add(MedMean(ChTs));
+                    FixTecs.Add(MedMean(ChYs));
+                    ChReset();
+                    break;
+            }
+        }
+
+        /* 红外对 TEC。每次都拟合。不改通道温度，也不因偏差停掉后面的拟合。 */
+        private void FitIrTec()
+        {
+            int n;
+            int i;
+            double sir;
+            double stec;
+            double sir2;
+            double sc;
+            double den;
+            double k;
+            double b;
+            double e;
+            double worst;
+            n = FixIrs.Count;
+            IrFixOk = 0;
+            switch ((n < 4) || (n != FixTecs.Count) ? 1 : 0)
+            {
+                case 1:
+                    Note("红外–TEC 点不足，温度修正未拟合");
+                    ShowRegs(null);
+                    return;
+                default:
+                    break;
+            }
+            sir = 0;
+            stec = 0;
+            sir2 = 0;
+            sc = 0;
+            for (i = 0; i < n; i++)
+            {
+                sir += FixIrs[i];
+                stec += FixTecs[i];
+                sir2 += FixIrs[i] * FixIrs[i];
+                sc += FixIrs[i] * FixTecs[i];
+            }
+            den = (n * sir2) - (sir * sir);
+            switch (Math.Abs(den) < 1.0e-6 ? 1 : 0)
+            {
+                case 1:
+                    Note("红外温度没有拉开，温度修正未拟合");
+                    ShowRegs(null);
+                    return;
+                default:
+                    break;
+            }
+            k = ((n * sc) - (sir * stec)) / den;
+            b = (stec - (k * sir)) / n;
+            worst = 0;
+            for (i = 0; i < n; i++)
+            {
+                e = Math.Abs(((k * FixIrs[i]) + b) - FixTecs[i]);
+                worst = (e > worst) ? e : worst;
+            }
+            IrFixK = k;
+            IrFixB = b;
+            IrFixWorst = worst;
+            IrFixOk = 1;
+            Note("温度修正 TEC=" + k.ToString("0.0000", CultureInfo.InvariantCulture)
+                + "*红外+" + b.ToString("0.00", CultureInfo.InvariantCulture)
+                + "℃，最大偏差 " + worst.ToString("0.00", CultureInfo.InvariantCulture)
+                + "℃。通道仍用红外。");
+            PushIrHist();
+            ShowRegs(null);
+        }
+
+        private bool HeatTo(double c, out string err)
+        {
+            switch (TecSwitch(true, out err) ? 1 : 0)
+            {
+                case 0:
+                    return false;
+                default:
+                    switch (SetTemp(c, out err) ? 1 : 0)
+                    {
+                        case 0:
+                            return false;
+                        default:
+                            TecCut = 0;
+                            return true;
+                    }
+            }
+        }
+
+        private bool TecSwitch(bool on, out string err)
+        {
+            DeviceHostClient link;
+            err = "";
+            switch (UseWireless() ? 1 : 0)
+            {
+                case 1:
+                    link = WirelessLink();
+                    switch (link == null ? 1 : 0)
+                    {
+                        case 1:
+                            err = "718 未连接";
+                            return false;
+                        default:
+                            break;
+                    }
+                    switch (link.CmdSetTecSw(on) ? 1 : 0)
+                    {
+                        case 0:
+                            err = on ? "无线开 TEC 失败" : "无线关 TEC 失败";
+                            return false;
+                        default:
+                            return true;
+                    }
+                default:
+                    return Hub.Tec.TrySwitch(on, out err);
+            }
+        }
+
+        private bool TailFlat(int needAmp)
+        {
+            t_MonitorBuf m;
+            int n;
+            int i0;
+            int i;
+            double t0;
+            double t1;
+            double y0;
+            double y1;
+            double span;
+            m = Hub.State.Monitor;
+            lock (Hub.State.DataLock)
+            {
+                n = m.TimeStamps.Count;
+                switch ((n < 4) || (m.Temperature.Count < n) ? 1 : 0)
+                {
+                    case 1:
+                        return false;
+                    default:
+                        break;
+                }
+                switch ((needAmp == 1) && (m.Pa0.Count < n) ? 1 : 0)
+                {
+                    case 1:
+                        return false;
+                    default:
+                        break;
+                }
+                i = n - 1;
+                i0 = i;
+                while ((i0 > 0) && ((m.TimeStamps[i] - m.TimeStamps[i0]).TotalSeconds < 20.0))
+                {
+                    i0--;
+                }
+                switch ((m.TimeStamps[i] - m.TimeStamps[i0]).TotalSeconds < 15.0 ? 1 : 0)
+                {
+                    case 1:
+                        return false;
+                    default:
+                        break;
+                }
+                t0 = m.Temperature[i0];
+                t1 = m.Temperature[i];
+                switch (double.IsNaN(t0) || double.IsNaN(t1) ? 1 : 0)
+                {
+                    case 1:
+                        return false;
+                    default:
+                        break;
+                }
+                switch (needAmp)
+                {
+                    case 1:
+                        y0 = m.Pa0[i0];
+                        y1 = m.Pa0[i];
+                        switch (double.IsNaN(y0) || double.IsNaN(y1) ? 1 : 0)
+                        {
+                            case 1:
+                                return false;
+                            default:
+                                break;
+                        }
+                        span = Math.Abs(y1);
+                        span = (span < 1.0) ? 1.0 : span;
+                        return (Math.Abs(t1 - t0) <= 0.05) && (Math.Abs(y1 - y0) <= Math.Max(8.0, 0.003 * span));
+                    default:
+                        return Math.Abs(t1 - t0) <= 0.05;
+                }
+            }
+        }
+
+        private double IrNow()
+        {
+            double t;
+            t = Hub.State.Monitor.PendingTemp;
+            switch (double.IsNaN(t) ? 1 : 0)
+            {
+                case 1:
+                    t = Hub.State.Monitor.LastTemperature;
+                    break;
+                default:
+                    break;
+            }
+            return t;
+        }
+
+        private string ChIrAt(int i)
+        {
+            string s;
+            s = "—";
+            switch ((i >= 0) && (i < ChPts.Count) ? 1 : 0)
+            {
+                case 1:
+                    s = ChPts[i].T.ToString("0.00", CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
+            return s;
+        }
+
+        private void ZeroAtT0()
+        {
+            int i;
+            int best;
+            double d;
+            double bestD;
+            double yHat;
+            double yStar;
+            double xHat;
+            double xStar;
+            double ratio;
+            t_ChPt p;
+            best = -1;
+            bestD = 0;
+            for (i = 0; i < ChPts.Count; i++)
+            {
+                if (!ChPts[i].Use)
+                {
+                    continue;
+                }
+                d = Math.Abs(ChPts[i].T - T0C);
+                switch ((best < 0) || (d < bestD) ? 1 : 0)
+                {
+                    case 1:
+                        best = i;
+                        bestD = d;
+                        break;
+                    default:
+                        break;
+                }
+            }
+            switch ((best < 0) || ((FitYOk == 0) && (FitXOk == 0)) ? 1 : 0)
+            {
+                case 1:
+                    Note("没有靠近 T0 的通道点，未抓零点");
+                    return;
+                default:
+                    break;
+            }
+            p = ChPts[best];
+            yStar = p.Y;
+            xStar = p.X;
+            switch (FitYOk)
+            {
+                case 1:
+                    TempCorr.AmpEval(TempCorr.ModeRat, p.Y, p.T, T0C, FitY0, FitY1, FitY2, out yHat, out yStar);
+                    break;
+                default:
+                    break;
+            }
+            switch (FitXOk)
+            {
+                case 1:
+                    TempCorr.AmpEval(TempCorr.ModeRat, p.X, p.T, T0C, FitX0, FitX1, FitX2, out xHat, out xStar);
+                    break;
+                default:
+                    break;
+            }
+            switch ((Math.Abs(yStar) < 1.0e-9) || double.IsNaN(yStar) || double.IsNaN(xStar) ? 1 : 0)
+            {
+                case 1:
+                    Note("补偿后比值无效，未抓零点");
+                    return;
+                default:
+                    break;
+            }
+            ratio = xStar / yStar;
+            FitZeroOk = 1;
+            FitZero = ratio;
+            Hub.State.Monitor.FaRZero = ratio;
+            Note("零点 ZERO=" + ratio.ToString("G6", CultureInfo.InvariantCulture)
+                + "  红外 " + p.T.ToString("0.00", CultureInfo.InvariantCulture)
+                + "℃  距 T0 " + bestD.ToString("0.00", CultureInfo.InvariantCulture) + "℃");
+            PushZeroHist(p.T, ratio, xStar, yStar);
+            ShowRegs(null);
+        }
+
+        private void BtnConcZero_Click(object sender, RoutedEventArgs e)
+        {
+            RunConc("zero");
+        }
+
+        private void BtnConcAdd_Click(object sender, RoutedEventArgs e)
+        {
+            RunConc("add");
+        }
+
+        private void BtnConcFit_Click(object sender, RoutedEventArgs e)
+        {
+            t_MonitorBuf m;
+            RunConc("fit");
+            m = Hub.State.Monitor;
+            switch ((Math.Abs(m.FaFitA) + Math.Abs(m.FaFitB) + Math.Abs(m.FaK0)) > 0 ? 1 : 0)
+            {
+                case 1:
+                    FitBOk = 1;
+                    FitBA = m.FaFitA;
+                    FitBB = m.FaFitB;
+                    FitBC = m.FaK0;
+                    ShowRegs(null);
+                    break;
+                default:
+                    break;
+            }
+            PaintConc();
+        }
+
+        private void BtnConcClr_Click(object sender, RoutedEventArgs e)
+        {
+            RunConc("clr");
+        }
+
+        private void RunConc(string op)
+        {
+            string gas;
+            string sec;
+            gas = (TxtConcGas == null) ? "" : (TxtConcGas.Text ?? "");
+            sec = (TxtConcSec == null) ? "" : (TxtConcSec.Text ?? "");
+            switch (ConcDo == null ? 1 : 0)
+            {
+                case 1:
+                    Note("浓度操作未接上");
+                    return;
+                default:
+                    ConcDo(op, gas, sec);
+                    PaintConc();
+                    break;
+            }
+        }
+
+        private void PaintConc()
+        {
+            t_MonitorBuf m;
+            int n;
+            m = Hub.State.Monitor;
+            n = (m.FaFitPts == null) ? 0 : m.FaFitPts.Count;
+            switch (LblConc == null ? 1 : 0)
+            {
+                case 0:
+                    LblConc.Text = "R0=" + m.FaRZero.ToString("G6", CultureInfo.InvariantCulture)
+                        + "  采点 " + n.ToString(CultureInfo.InvariantCulture)
+                        + "  a=" + m.FaFitA.ToString("G4", CultureInfo.InvariantCulture)
+                        + "  b=" + m.FaFitB.ToString("G4", CultureInfo.InvariantCulture)
+                        + "  c=" + m.FaK0.ToString("G4", CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void RefitKept()
+        {
+            double[] y;
+            double[] x;
+            double[] ty;
+            double[] tx;
+            int n;
+            int i;
+            int k;
+            t_FitAns yAns;
+            t_FitAns xAns;
+            t_MonitorBuf m;
+            n = 0;
+            for (i = 0; i < ChPts.Count; i++)
+            {
+                if (ChPts[i].Use)
+                {
+                    n++;
+                }
+            }
+            if (n < 4)
+            {
+                Note("参加拟合 " + n.ToString(CultureInfo.InvariantCulture) + " 档，还不到 4 档");
+                DrawCal();
+                return;
+            }
+            y = new double[n];
+            x = new double[n];
+            ty = new double[n];
+            tx = new double[n];
+            k = 0;
+            for (i = 0; i < ChPts.Count; i++)
+            {
+                if (!ChPts[i].Use)
+                {
+                    continue;
+                }
+                y[k] = ChPts[i].Y;
+                x[k] = ChPts[i].X;
+                ty[k] = ChPts[i].T;
+                tx[k] = ChPts[i].T;
+                k++;
+            }
+            yAns = TempCorr.Fit(TempCorr.ModeRat, T0C, y, ty, n);
+            xAns = TempCorr.Fit(TempCorr.ModeRat, T0C, x, tx, n);
+            if ((yAns.Ok != 1) && (xAns.Ok != 1))
+            {
+                Note("重新拟合未完成: " + yAns.Msg + " | " + xAns.Msg);
+                DrawCal();
+                return;
+            }
+            m = Hub.State.Monitor;
+            lock (Hub.State.DataLock)
+            {
+                m.ChMode = TempCorr.ModeRat;
+                m.ChT0 = T0C;
+                m.ChEn = true;
+                m.ChToFa = true;
+                if (yAns.Ok == 1)
+                {
+                    m.Pa0Y0 = yAns.Y0;
+                    m.Pa0K1 = yAns.K1;
+                    m.Pa0K2 = yAns.K2;
+                }
+                if (xAns.Ok == 1)
+                {
+                    m.Pa1X0 = xAns.Y0;
+                    switch (SweepIsZero())
+                    {
+                        case 1:
+                            m.Pa1K1 = xAns.K1;
+                            break;
+                        default:
+                            break;
+                    }
+                    m.Pa1K2 = xAns.K2;
+                }
+                m.ChNeedRebuild = true;
+            }
+            if (FillChUi != null)
+            {
+                FillChUi(T0C, m.Pa0Y0, m.Pa0K1, m.Pa0K2, m.Pa1X0, m.Pa1K1, m.Pa1K2);
+            }
+            KeepFitC(yAns, xAns, 0);
+            Note("已按勾选重新拟合，参加 " + n.ToString(CultureInfo.InvariantCulture) + " 档");
+            switch (SweepIsZero())
+            {
+                case 0:
+                    Note("本趟浓度不是零气，测量通道 a 保持原值，不写入 00E4–00EF 的 a。");
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        /* 参加拟合的浓度中值大于 5 ppm 时，测量通道 a 只属于零气，不采用这次拟合。 */
+        private int SweepIsZero()
+        {
+            List<double> cs;
+            int i;
+            int n;
+            cs = new List<double>();
+            for (i = 0; i < ChPts.Count; i++)
+            {
+                switch ((!ChPts[i].Use) || double.IsNaN(ChPts[i].C) ? 1 : 0)
+                {
+                    case 1:
+                        break;
+                    default:
+                        cs.Add(ChPts[i].C);
+                        break;
+                }
+            }
+            n = cs.Count;
+            switch (n < 1 ? 1 : 0)
+            {
+                case 1:
+                    return 1;
+                default:
+                    break;
+            }
+            cs.Sort();
+            return (cs[n / 2] <= 5.0) ? 1 : 0;
         }
 
         private void StepCFit()
@@ -1164,22 +2427,72 @@ namespace Sf6.Wpf.Views
             double[] x;
             double[] ty;
             double[] tx;
-            int ny;
-            int nx;
+            int n;
+            int i;
+            double wasY0;
+            double wasY1;
+            double wasY2;
+            double wasX0;
+            double wasX1;
+            double wasX2;
             t_FitAns yAns;
             t_FitAns xAns;
             m = Hub.State.Monitor;
-            lock (Hub.State.DataLock)
+            wasY0 = m.Pa0Y0;
+            wasY1 = m.Pa0K1;
+            wasY2 = m.Pa0K2;
+            wasX0 = m.Pa1X0;
+            wasX1 = m.Pa1K1;
+            wasX2 = m.Pa1K2;
+            switch (Joint)
             {
-                ny = CopyAmpT(m.Pa0, m.Temperature, out y, out ty);
-                nx = CopyAmpT(m.Pa1, m.Temperature, out x, out tx);
+                case 1:
+                    FitJointA();
+                    break;
+                default:
+                    break;
             }
-            yAns = TempCorr.Fit(TempCorr.ModeRat, T0C, y, ty, ny);
-            xAns = TempCorr.Fit(TempCorr.ModeRat, T0C, x, tx, nx);
+            n = 0;
+            for (i = 0; i < ChPts.Count; i++)
+            {
+                if (ChPts[i].Use)
+                {
+                    n++;
+                }
+            }
+            if (n < 4)
+            {
+                Note("参加拟合 " + n.ToString(CultureInfo.InvariantCulture)
+                    + " 档，共 " + ChPts.Count.ToString(CultureInfo.InvariantCulture)
+                    + " 档。单点档默认不参加，勾上后会重新拟合。二阶至少 4 档。");
+                ShowPtGrid();
+                AfterC();
+                return;
+            }
+            y = new double[n];
+            x = new double[n];
+            ty = new double[n];
+            tx = new double[n];
+            n = 0;
+            for (i = 0; i < ChPts.Count; i++)
+            {
+                if (!ChPts[i].Use)
+                {
+                    continue;
+                }
+                y[n] = ChPts[i].Y;
+                x[n] = ChPts[i].X;
+                ty[n] = ChPts[i].T;
+                tx[n] = ChPts[i].T;
+                n++;
+            }
+            yAns = TempCorr.Fit(TempCorr.ModeRat, T0C, y, ty, n);
+            xAns = TempCorr.Fit(TempCorr.ModeRat, T0C, x, tx, n);
             switch (((yAns.Ok == 1) || (xAns.Ok == 1)) ? 1 : 0)
             {
                 case 0:
-                    Fail("通道拟合失败: " + yAns.Msg + " | " + xAns.Msg);
+                    Note("通道拟合未完成: " + yAns.Msg + " | " + xAns.Msg);
+                    AfterC();
                     break;
                 default:
                     lock (Hub.State.DataLock)
@@ -1202,7 +2515,14 @@ namespace Sf6.Wpf.Views
                         {
                             case 1:
                                 m.Pa1X0 = xAns.Y0;
-                                m.Pa1K1 = xAns.K1;
+                                switch (SweepIsZero())
+                                {
+                                    case 1:
+                                        m.Pa1K1 = xAns.K1;
+                                        break;
+                                    default:
+                                        break;
+                                }
                                 m.Pa1K2 = xAns.K2;
                                 break;
                             default:
@@ -1218,26 +2538,325 @@ namespace Sf6.Wpf.Views
                         default:
                             break;
                     }
-                    Note("C 通道拟合完成 " + yAns.Msg + " | " + xAns.Msg);
-                    switch (WriteOn)
+                    KeepFitC(yAns, xAns, 1);
+                    switch (SweepIsZero())
                     {
                         case 1:
-                            WriteCh(m);
+                            ZeroAtT0();
                             break;
                         default:
-                            Note("C 已填通道框（未写探头）；建议再抓一次零点");
+                            Note("本趟浓度不是零气，R0 不重抓。");
                             break;
                     }
-                    FinishDone();
+                    Note("通道拟合完成 " + yAns.Msg + " | " + xAns.Msg);
+                    switch (SweepIsZero())
+                    {
+                        case 0:
+                            Note("本趟浓度不是零气，测量通道 a 保持原值，不写入 00E4–00EF 的 a。");
+                            break;
+                        default:
+                            break;
+                    }
+                    Note("对比 本次 Y25=" + m.Pa0Y0.ToString("0.0", CultureInfo.InvariantCulture)
+                        + " 拟合前 " + wasY0.ToString("0.0", CultureInfo.InvariantCulture)
+                        + "  m " + m.Pa0K1.ToString("G6", CultureInfo.InvariantCulture)
+                        + " / " + wasY1.ToString("G6", CultureInfo.InvariantCulture)
+                        + "  n " + m.Pa0K2.ToString("G6", CultureInfo.InvariantCulture)
+                        + " / " + wasY2.ToString("G6", CultureInfo.InvariantCulture)
+                        + "  X25=" + m.Pa1X0.ToString("0.0", CultureInfo.InvariantCulture)
+                        + " 拟合前 " + wasX0.ToString("0.0", CultureInfo.InvariantCulture)
+                        + "  a " + m.Pa1K1.ToString("G6", CultureInfo.InvariantCulture)
+                        + " / " + wasX1.ToString("G6", CultureInfo.InvariantCulture)
+                        + "  b " + m.Pa1K2.ToString("G6", CultureInfo.InvariantCulture)
+                        + " / " + wasX2.ToString("G6", CultureInfo.InvariantCulture));
+                    Note(ChConcBand());
+                    Note("未写入。确认比较表后点「写入探头」。单点档可在表里勾上再拟合。");
+                    AfterC();
+                    ReadBackAsync();
                     break;
+            }
+        }
+
+        private void StepCBlank()
+        {
+            t_MonitorBuf m;
+            DateTime ts;
+            double c;
+            m = Hub.State.Monitor;
+            SetPhase("空跑 T0，剩余 "
+                + Math.Max(0, HoldC - (DateTime.Now - StepArm).TotalSeconds).ToString("0", CultureInfo.InvariantCulture)
+                + " s");
+            switch ((DateTime.Now - StepArm).TotalSeconds >= HoldC ? 1 : 0)
+            {
+                case 1:
+                    JudgeBlank();
+                    AfterC();
+                    return;
+                default:
+                    break;
+            }
+            lock (Hub.State.DataLock)
+            {
+                c = m.PendingConc;
+                ts = (m.TimeStamps.Count > 0) ? m.TimeStamps[m.TimeStamps.Count - 1] : DateTime.MinValue;
+                switch (double.IsNaN(c) || ((ts != DateTime.MinValue) && (ts == ChSeen)) ? 1 : 0)
+                {
+                    case 1:
+                        return;
+                    default:
+                        ChSeen = ts;
+                        BlankCs.Add(c);
+                        break;
+                }
+            }
+        }
+
+        private void JudgeBlank()
+        {
+            double noise;
+            double span;
+            noise = BandWidth(BlankCs, 0.025, 0.975);
+            span = BandWidth(StepConc(), 0.0, 1.0);
+            Noise95 = noise;
+            Step100 = span;
+            switch ((BlankCs.Count < 5) || double.IsNaN(noise) || double.IsNaN(span) ? 1 : 0)
+            {
+                case 1:
+                    Note("空跑点不足，不能判断噪声");
+                    SaveRun();
+                    return;
+                default:
+                    break;
+            }
+            switch (span <= noise ? 1 : 0)
+            {
+                case 1:
+                    Note("各档浓度 100% 宽度 " + span.ToString("0.00", CultureInfo.InvariantCulture)
+                        + "，空跑 95% 宽度 " + noise.ToString("0.00", CultureInfo.InvariantCulture)
+                        + "。残留没有大于空跑。");
+                    break;
+                default:
+                    Note("各档浓度 100% 宽度 " + span.ToString("0.00", CultureInfo.InvariantCulture)
+                        + "，大于空跑 95% 宽度 " + noise.ToString("0.00", CultureInfo.InvariantCulture)
+                        + "。");
+                    break;
+            }
+            SaveRun();
+            NoteHist();
+        }
+
+        private List<double> StepConc()
+        {
+            List<double> xs;
+            int i;
+            xs = new List<double>();
+            for (i = 0; i < ChPts.Count; i++)
+            {
+                switch (double.IsNaN(ChPts[i].C) ? 1 : 0)
+                {
+                    case 0:
+                        xs.Add(ChPts[i].C);
+                        break;
+                    default:
+                        break;
+                }
+            }
+            return xs;
+        }
+
+        private static double BandWidth(List<double> src, double p0, double p1)
+        {
+            double[] b;
+            int n;
+            int i;
+            int k;
+            switch ((src == null) || (src.Count < 1) ? 1 : 0)
+            {
+                case 1:
+                    return double.NaN;
+                default:
+                    break;
+            }
+            b = new double[src.Count];
+            k = 0;
+            for (i = 0; i < src.Count; i++)
+            {
+                switch (double.IsNaN(src[i]) ? 1 : 0)
+                {
+                    case 0:
+                        b[k] = src[i];
+                        k++;
+                        break;
+                    default:
+                        break;
+                }
+            }
+            n = k;
+            switch (n < 2 ? 1 : 0)
+            {
+                case 1:
+                    return double.NaN;
+                default:
+                    Array.Resize(ref b, n);
+                    Array.Sort(b);
+                    return AtPct(b, p1) - AtPct(b, p0);
+            }
+        }
+
+        private void AfterC()
+        {
+            FinishDone();
+        }
+
+        private void FitJointA()
+        {
+            double[] r;
+            double[] t;
+            double[] w;
+            int n;
+            t_FitAns ans;
+            n = CollectBins(out r, out t, out w);
+            ans = TempCorr.FitRt(r, t, w, n);
+            switch (ans.Ok)
+            {
+                case 0:
+                    Note("PTC 拟合失败: " + ans.Msg);
+                    break;
+                default:
+                    Note("PTC 拟合 OK " + ans.Msg);
+                    KeepFitA(ans);
+                    switch (FillPtcUi != null ? 1 : 0)
+                    {
+                        case 1:
+                            FillPtcUi(ans.K1, ans.K2, ans.K3);
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        private string ChConcBand()
+        {
+            List<double> xs;
+            double[] b;
+            int i;
+            int n;
+            xs = new List<double>();
+            for (i = 0; i < ChPts.Count; i++)
+            {
+                switch (double.IsNaN(ChPts[i].C) ? 1 : 0)
+                {
+                    case 0:
+                        xs.Add(ChPts[i].C);
+                        break;
+                    default:
+                        break;
+                }
+            }
+            n = xs.Count;
+            switch (n < 1 ? 1 : 0)
+            {
+                case 1:
+                    return "浓度档不足，未算覆盖率";
+                default:
+                    b = xs.ToArray();
+                    Array.Sort(b);
+                    return "停稳浓度 中值 " + b[n / 2].ToString("0.00", CultureInfo.InvariantCulture)
+                        + "  100% " + (b[n - 1] - b[0]).ToString("0.00", CultureInfo.InvariantCulture)
+                        + "  95% " + (AtPct(b, 0.975) - AtPct(b, 0.025)).ToString("0.00", CultureInfo.InvariantCulture)
+                        + "  90% " + (AtPct(b, 0.95) - AtPct(b, 0.05)).ToString("0.00", CultureInfo.InvariantCulture)
+                        + "  50% " + (AtPct(b, 0.75) - AtPct(b, 0.25)).ToString("0.00", CultureInfo.InvariantCulture);
+            }
+        }
+
+        private static double AtPct(double[] b, double p)
+        {
+            int i;
+            i = (int)Math.Round((b.Length - 1) * p);
+            i = (i < 0) ? 0 : i;
+            i = (i >= b.Length) ? (b.Length - 1) : i;
+            return b[i];
+        }
+
+        private void SaveRun()
+        {
+            StringBuilder sb;
+            string dir;
+            string name;
+            int i;
+            int adr;
+            try
+            {
+                adr = Hub.Proto.SlaveId;
+                dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "SF6标定档案", adr.ToString(CultureInfo.InvariantCulture));
+                Directory.CreateDirectory(dir);
+                name = adr.ToString(CultureInfo.InvariantCulture) + "-" + DateTime.Now.ToString("yyyyMMdd-HH", CultureInfo.InvariantCulture) + ".json";
+                name = Path.Combine(dir, name);
+                switch (File.Exists(name) ? 1 : 0)
+                {
+                    case 1:
+                        name = Path.Combine(dir, adr.ToString(CultureInfo.InvariantCulture) + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".json");
+                        break;
+                    default:
+                        break;
+                }
+                sb = new StringBuilder();
+                sb.Append("{\"addr\":").Append(adr.ToString(CultureInfo.InvariantCulture));
+                sb.Append(",\"t0\":").Append(T0C.ToString("0.###", CultureInfo.InvariantCulture));
+                sb.Append(",\"cool\":").Append(CoolOn.ToString(CultureInfo.InvariantCulture));
+                sb.Append(",\"y25\":").Append(FitY0.ToString("0.###", CultureInfo.InvariantCulture));
+                sb.Append(",\"noise95\":").Append(Noise95.ToString("0.###", CultureInfo.InvariantCulture));
+                sb.Append(",\"step100\":").Append(Step100.ToString("0.###", CultureInfo.InvariantCulture));
+                sb.Append(",\"steps\":[");
+                for (i = 0; i < ChPts.Count; i++)
+                {
+                    switch (i > 0 ? 1 : 0)
+                    {
+                        case 1:
+                            sb.Append(',');
+                            break;
+                        default:
+                            break;
+                    }
+                    sb.Append("{\"t\":").Append(ChPts[i].T.ToString("0.###", CultureInfo.InvariantCulture));
+                    sb.Append(",\"y\":").Append(ChPts[i].Y.ToString("0.###", CultureInfo.InvariantCulture));
+                    sb.Append(",\"x\":").Append(ChPts[i].X.ToString("0.###", CultureInfo.InvariantCulture));
+                    sb.Append(",\"c\":").Append(ChPts[i].C.ToString("0.###", CultureInfo.InvariantCulture));
+                    sb.Append(",\"n\":").Append(ChPts[i].N.ToString(CultureInfo.InvariantCulture)).Append('}');
+                }
+                sb.Append("]}");
+                File.WriteAllText(name, sb.ToString());
+                Note("已留档 " + name);
+            }
+            catch (Exception ex)
+            {
+                Note("留档失败: " + ex.Message);
+            }
+        }
+
+        private void NoteHist()
+        {
+            string dir;
+            string[] files;
+            int n;
+            try
+            {
+                dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "SF6标定档案", Hub.Proto.SlaveId.ToString(CultureInfo.InvariantCulture));
+                files = Directory.GetFiles(dir, "*.json");
+                n = (files == null) ? 0 : files.Length;
+                Note("这支探头已留档 " + n.ToString(CultureInfo.InvariantCulture) + " 次。写入前的系数已在上面的对比里。");
+            }
+            catch
+            {
+                Note("还没有这支探头的历史档案");
             }
         }
 
         private bool StableAt(double sp, out double t)
         {
-            bool ok;
             t = double.NaN;
-            ok = false;
             switch ((Hub.State.Monitor.HasPendingTec && !double.IsNaN(Hub.State.Monitor.PendingTecTemp)) ? 1 : 0)
             {
                 case 1:
@@ -1245,27 +2864,30 @@ namespace Sf6.Wpf.Views
                     switch (Math.Abs(t - sp) <= CurEps ? 1 : 0)
                     {
                         case 1:
-                            switch (StableSince == DateTime.MinValue ? 1 : 0)
-                            {
-                                case 1:
-                                    StableSince = DateTime.Now;
-                                    HoldUntil = StableSince.AddSeconds(CurHold);
-                                    break;
-                                default:
-                                    break;
-                            }
-                            ok = true;
-                            break;
+                            return true;
                         default:
-                            StableSince = DateTime.MinValue;
-                            HoldUntil = DateTime.MinValue;
                             break;
                     }
                     break;
                 default:
                     break;
             }
-            return ok;
+            StableSince = DateTime.MinValue;
+            HoldUntil = DateTime.MinValue;
+            return false;
+        }
+
+        private void ArmHold()
+        {
+            switch (HoldUntil == DateTime.MinValue ? 1 : 0)
+            {
+                case 1:
+                    StableSince = DateTime.Now;
+                    HoldUntil = StableSince.AddSeconds(CurHold);
+                    break;
+                default:
+                    break;
+            }
         }
 
         private void IngestBin()
@@ -1453,11 +3075,21 @@ namespace Sf6.Wpf.Views
                 r = (r > 65535) ? 65535 : r;
                 a = TempCorr.PtcPackAlpha(alpha);
                 TempCorr.PtcPackBeta(beta, out hi, out lo);
-                Hub.Proto.WriteSingleRegister(ModbusRegisterMap.KtyR25Addr, (ushort)r);
-                Hub.Proto.WriteSingleRegister(ModbusRegisterMap.KtyAAddr, (ushort)(short)a);
-                Hub.Proto.WriteSingleRegister(ModbusRegisterMap.KtyBhAddr, (ushort)hi);
-                Hub.Proto.WriteSingleRegister(ModbusRegisterMap.KtyBlAddr, lo);
+                WritePack(new ushort[]
+                {
+                    ModbusRegisterMap.KtyR25Addr,
+                    ModbusRegisterMap.KtyAAddr,
+                    ModbusRegisterMap.KtyBhAddr,
+                    ModbusRegisterMap.KtyBlAddr
+                }, new ushort[]
+                {
+                    (ushort)r,
+                    (ushort)(short)a,
+                    (ushort)hi,
+                    lo
+                });
                 Note("已写 PTC 00E0–00E3");
+                ReadBackAsync();
             }
             catch (Exception ex)
             {
@@ -1472,13 +3104,312 @@ namespace Sf6.Wpf.Views
                 WriteI32(ModbusRegisterMap.PolyAHAddr, ModbusRegisterMap.PolyALAddr, a, ModbusRegisterMap.ConcTrimScale);
                 WriteI32(ModbusRegisterMap.PolyBHAddr, ModbusRegisterMap.PolyBLAddr, b, ModbusRegisterMap.ConcTrimScale);
                 WriteI32(ModbusRegisterMap.PolyCHAddr, ModbusRegisterMap.PolyCLAddr, c, ModbusRegisterMap.ConcTrimScale);
-                Hub.Proto.WriteSingleRegister(ModbusRegisterMap.ConcModelAddr, 1);
+                WritePack(new ushort[] { ModbusRegisterMap.ConcModelAddr }, new ushort[] { 1 });
                 Note("已写多项式 006C–0071，公式=多项式");
+                ReadBackAsync();
             }
             catch (Exception ex)
             {
                 Note("写 a/b/c 失败: " + ex.Message);
             }
+        }
+
+        private async void BtnWriteFit_Click(object sender, RoutedEventArgs e)
+        {
+            t_MonitorBuf m;
+            string ask;
+            switch (((Ph != t_Ph.Idle) && (Ph != t_Ph.Done) && (Ph != t_Ph.Fail)) ? 1 : 0)
+            {
+                case 1:
+                    Tip("向导正在运行，请先结束再写入");
+                    return;
+                default:
+                    break;
+            }
+            switch ((UseWireless() && (WirelessLink() == null)) ? 1 : 0)
+            {
+                case 1:
+                    Tip("请先在 718 设备页连接手持机");
+                    return;
+                default:
+                    break;
+            }
+            switch ((!UseWireless() && (Hub.Proto.IsConnected == false)) ? 1 : 0)
+            {
+                case 1:
+                    Tip("请先连接探头串口，或连接 718");
+                    return;
+                default:
+                    break;
+            }
+            m = Hub.State.Monitor;
+            ApplyHandCh(m);
+            switch (((FitAOk == 0) && (FitBOk == 0)
+                && (Math.Abs(m.Pa0Y0) < 1.0e-6) && (Math.Abs(m.Pa1X0) < 1.0e-6)) ? 1 : 0)
+            {
+                case 1:
+                    Tip("没有可写的拟合。请先完成标定，或在手填、浓度区输入参数");
+                    return;
+                default:
+                    break;
+            }
+            switch (T0C > 1.0 ? 1 : 0)
+            {
+                case 0:
+                    T0C = (m.ChT0 > 1.0) ? m.ChT0 : ParseD(TxtCT0.Text, 25);
+                    break;
+                default:
+                    break;
+            }
+            ask = (UseWireless() ? "经无线写入探头？\n" : "写入探头？\n");
+            ask = ask + "写入前会先把探头现在的寄存器存成标定包。\n";
+            switch ((Math.Abs(m.Pa0Y0) > 1.0e-6) || (Math.Abs(m.Pa1X0) > 1.0e-6) ? 1 : 0)
+            {
+                case 1:
+                    ask = ask + "通道 T0=" + T0C.ToString("0.00", CultureInfo.InvariantCulture)
+                        + "℃  Y25=" + m.Pa0Y0.ToString("0.0", CultureInfo.InvariantCulture)
+                        + "  X25=" + m.Pa1X0.ToString("0.0", CultureInfo.InvariantCulture) + "\n";
+                    break;
+                default:
+                    break;
+            }
+            switch (FitAOk)
+            {
+                case 1:
+                    ask = ask + "PTC R25=" + FitR25.ToString("0.0", CultureInfo.InvariantCulture)
+                        + "  α=" + FitAlpha.ToString("G6", CultureInfo.InvariantCulture)
+                        + "  β=" + FitBeta.ToString("G6", CultureInfo.InvariantCulture) + "\n";
+                    break;
+                default:
+                    break;
+            }
+            switch (FitBOk)
+            {
+                case 1:
+                    ask = ask + "浓度 a=" + FitBA.ToString("G6", CultureInfo.InvariantCulture)
+                        + "  b=" + FitBB.ToString("G6", CultureInfo.InvariantCulture)
+                        + "  c=" + FitBC.ToString("G6", CultureInfo.InvariantCulture) + "\n";
+                    break;
+                default:
+                    break;
+            }
+            switch (MessageBox.Show(ask, "写入探头", MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            try
+            {
+                Note("写入前的寄存器已存成标定包 " + await SaveBeforePackAsync());
+            }
+            catch (Exception ex)
+            {
+                Tip("没能留下写入前的标定包，已取消写入。\n" + ex.Message);
+                Note("取消写入: " + ex.Message);
+                return;
+            }
+            switch ((Math.Abs(m.Pa0Y0) > 1.0e-6) || (Math.Abs(m.Pa1X0) > 1.0e-6) ? 1 : 0)
+            {
+                case 1:
+                    WriteCh(m);
+                    break;
+                default:
+                    break;
+            }
+            switch (FitAOk)
+            {
+                case 1:
+                    WritePtc(FitR25, FitAlpha, FitBeta);
+                    break;
+                default:
+                    break;
+            }
+            switch (FitBOk)
+            {
+                case 1:
+                    WritePoly(FitBA, FitBB, FitBC);
+                    break;
+                default:
+                    break;
+            }
+            await ReadBackAfterWriteAsync();
+        }
+
+        private async Task<string> SaveBeforePackAsync()
+        {
+            t_ProbeCalPack pack;
+            DeviceHostClient link;
+            int slave;
+            int adr;
+            string dir;
+            string path;
+            link = UseWireless() ? WirelessLink() : null;
+            if (link != null)
+            {
+                pack = ProbeCalPack.FromReads(await Task.Run(() => link.ReadCalAll()));
+                ResumeCalAfterRead();
+            }
+            else
+            {
+                slave = (Hub.Cfg != null) && (Hub.Cfg.Comm != null) ? Hub.Cfg.Comm.SlaveId : 248;
+                pack = await Task.Run(() => ProbeCalPack.Read(Hub.Proto, slave));
+            }
+            if ((pack == null) || (pack.Regs == null) || (pack.Regs.Count < 1))
+            {
+                throw new InvalidOperationException("没有读到寄存器");
+            }
+            if ((pack.Miss != null) && (pack.Miss.Count == pack.Regs.Count))
+            {
+                throw new InvalidOperationException("探头没有应答，不能把 0 当成旧值");
+            }
+            pack.Note = "写入新值之前的探头寄存器";
+            BeforePack = pack;
+            adr = ProbeAdrNow();
+            dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "SF6标定档案", adr.ToString(CultureInfo.InvariantCulture));
+            Directory.CreateDirectory(dir);
+            path = Path.Combine(dir, adr.ToString(CultureInfo.InvariantCulture)
+                + "-写入前-"
+                + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)
+                + ".json");
+            FileAtom.Write(path, ProbeCalPack.ToJson(pack));
+            ShowRegs(LastPack);
+            return path;
+        }
+
+        private async Task ReadBackAfterWriteAsync()
+        {
+            t_ProbeCalPack pack;
+            DeviceHostClient link;
+            int slave;
+            try
+            {
+                link = UseWireless() ? WirelessLink() : null;
+                if (link != null)
+                {
+                    pack = ProbeCalPack.FromReads(await Task.Run(() => link.ReadCalAll()));
+                    ResumeCalAfterRead();
+                }
+                else
+                {
+                    slave = (Hub.Cfg != null) && (Hub.Cfg.Comm != null) ? Hub.Cfg.Comm.SlaveId : 248;
+                    pack = await Task.Run(() => ProbeCalPack.Read(Hub.Proto, slave));
+                }
+                ShowRegs(pack);
+                Note("写入后回读 " + ReadText(pack));
+            }
+            catch (Exception ex)
+            {
+                ShowRegs(LastPack);
+                Note("写入后回读失败，写入前的数仍在表里和标定包中: " + ex.Message);
+            }
+        }
+
+        private void ApplyHandCh(t_MonitorBuf m)
+        {
+            double v;
+            v = HandOr(TxtManT0, double.NaN);
+            switch ((!double.IsNaN(v) && (v > 1.0)) ? 1 : 0)
+            {
+                case 1:
+                    T0C = v;
+                    m.ChT0 = v;
+                    break;
+                default:
+                    break;
+            }
+            v = HandOr(TxtManY25, double.NaN);
+            switch (double.IsNaN(v) ? 1 : 0)
+            {
+                case 0:
+                    m.Pa0Y0 = v;
+                    break;
+                default:
+                    break;
+            }
+            v = HandOr(TxtManM, double.NaN);
+            switch (double.IsNaN(v) ? 1 : 0)
+            {
+                case 0:
+                    m.Pa0K1 = v;
+                    break;
+                default:
+                    break;
+            }
+            v = HandOr(TxtManN, double.NaN);
+            switch (double.IsNaN(v) ? 1 : 0)
+            {
+                case 0:
+                    m.Pa0K2 = v;
+                    break;
+                default:
+                    break;
+            }
+            v = HandOr(TxtManX25, double.NaN);
+            switch (double.IsNaN(v) ? 1 : 0)
+            {
+                case 0:
+                    m.Pa1X0 = v;
+                    break;
+                default:
+                    break;
+            }
+            v = HandOr(TxtManA, double.NaN);
+            switch (double.IsNaN(v) ? 1 : 0)
+            {
+                case 0:
+                    m.Pa1K1 = v;
+                    break;
+                default:
+                    break;
+            }
+            v = HandOr(TxtManB, double.NaN);
+            switch (double.IsNaN(v) ? 1 : 0)
+            {
+                case 0:
+                    m.Pa1K2 = v;
+                    break;
+                default:
+                    break;
+            }
+            m.ChMode = TempCorr.ModeRat;
+            m.ChEn = true;
+            m.ChToFa = true;
+        }
+
+        private double HandOr(TextBox box, double fallback)
+        {
+            string s;
+            double v;
+            if ((box == null) || string.IsNullOrWhiteSpace(box.Text))
+            {
+                return fallback;
+            }
+            s = box.Text.Trim();
+            v = ParseD(s, double.NaN);
+            return double.IsNaN(v) ? fallback : v;
+        }
+
+        private void ShowHandFromMonitor()
+        {
+            t_MonitorBuf m;
+            m = Hub.State.Monitor;
+            if (TxtManT0 == null)
+            {
+                return;
+            }
+            TxtManT0.Text = ((m.ChT0 > 1.0) ? m.ChT0 : T0C).ToString("0.00", CultureInfo.InvariantCulture);
+            if ((Math.Abs(m.Pa0Y0) < 1.0e-6) && (Math.Abs(m.Pa1X0) < 1.0e-6))
+            {
+                return;
+            }
+            TxtManY25.Text = m.Pa0Y0.ToString("0.0", CultureInfo.InvariantCulture);
+            TxtManM.Text = m.Pa0K1.ToString("G8", CultureInfo.InvariantCulture);
+            TxtManN.Text = m.Pa0K2.ToString("G8", CultureInfo.InvariantCulture);
+            TxtManX25.Text = m.Pa1X0.ToString("0.0", CultureInfo.InvariantCulture);
+            TxtManA.Text = m.Pa1K1.ToString("G8", CultureInfo.InvariantCulture);
+            TxtManB.Text = m.Pa1K2.ToString("G8", CultureInfo.InvariantCulture);
         }
 
         private void WriteCh(t_MonitorBuf m)
@@ -1491,9 +3422,10 @@ namespace Sf6.Wpf.Views
                 WriteI32(ModbusRegisterMap.ActTcAmpHAddr, ModbusRegisterMap.ActTcAmpLAddr, m.Pa1X0, ModbusRegisterMap.OptAmpScale);
                 WriteI32(ModbusRegisterMap.ActTcAHAddr, ModbusRegisterMap.ActTcALAddr, m.Pa1K1, ModbusRegisterMap.OptAScale);
                 WriteI32(ModbusRegisterMap.ActTcBHAddr, ModbusRegisterMap.ActTcBLAddr, m.Pa1K2, ModbusRegisterMap.OptBScale);
-                Hub.Proto.WriteSingleRegister(ModbusRegisterMap.FitT0Addr,
-                    (ushort)Math.Max(0, Math.Min(65535, (int)Math.Round(T0C * ModbusRegisterMap.FitT0Scale))));
+                WritePack(new ushort[] { ModbusRegisterMap.FitT0Addr },
+                    new ushort[] { (ushort)Math.Max(0, Math.Min(65535, (int)Math.Round(T0C * ModbusRegisterMap.FitT0Scale))) });
                 Note("已写通道 00E4–00EF 与 T0@0074");
+                ReadBackAsync();
             }
             catch (Exception ex)
             {
@@ -1510,8 +3442,39 @@ namespace Sf6.Wpf.Views
             n = (n > int.MaxValue) ? int.MaxValue : n;
             n = (n < int.MinValue) ? int.MinValue : n;
             TempCorr.PtcSplitI32((int)n, out hi, out lo);
-            Hub.Proto.WriteSingleRegister(hiAddr, (ushort)hi);
-            Hub.Proto.WriteSingleRegister(loAddr, lo);
+            WritePack(new ushort[] { hiAddr, loAddr }, new ushort[] { (ushort)hi, lo });
+        }
+
+        private void WritePack(ushort[] addr, ushort[] val)
+        {
+            List<KeyValuePair<ushort, ushort>> regs;
+            DeviceHostClient link;
+            string err;
+            int i;
+            if (UseWireless())
+            {
+                link = WirelessLink();
+                if (link == null)
+                {
+                    throw new InvalidOperationException("718 未连接");
+                }
+                regs = new List<KeyValuePair<ushort, ushort>>();
+                for (i = 0; i < addr.Length; i++)
+                {
+                    regs.Add(new KeyValuePair<ushort, ushort>(addr[i], val[i]));
+                }
+                if (!link.WriteCalRegs(regs))
+                {
+                    err = (link.Stat != null) ? link.Stat.LastErr : "";
+                    throw new InvalidOperationException(
+                        (err != null && err.Length > 0) ? ("无线写寄存器失败: " + err) : "无线写寄存器失败");
+                }
+                return;
+            }
+            for (i = 0; i < addr.Length; i++)
+            {
+                Hub.Proto.WriteSingleRegister(addr[i], val[i]);
+            }
         }
 
         private void AskGas(int need, string name)
@@ -1522,14 +3485,37 @@ namespace Sf6.Wpf.Views
             LblPrompt.Text = (need != 0) ? ("请通入 " + name + "，稳定后点「已通气」") : "";
         }
 
+        private void RestoreDriftQuad()
+        {
+            switch (DriftQuadSaved)
+            {
+                case 1:
+                    Hub.State.Monitor.FaQuadOn = (DriftQuadBack != 0);
+                    DriftQuadSaved = 0;
+                    break;
+                default:
+                    break;
+            }
+        }
+
         private void Fail(string msg)
         {
+            RestoreDriftQuad();
+            switch (RunD)
+            {
+                case 1:
+                    FitDriftClose(0);
+                    break;
+                default:
+                    break;
+            }
             Ph = t_Ph.Fail;
             Tick.Stop();
             AskGas(0, "");
             SetPhase("失败: " + msg);
             Note("失败: " + msg);
             Tip(msg);
+            SyncCal();
         }
 
         private void SetPhase(string s)
@@ -1542,7 +3528,7 @@ namespace Sf6.Wpf.Views
             double p;
             double span;
             int parts;
-            parts = RunA + RunB + RunC;
+            parts = RunA + RunB + RunC + RunD;
             parts = (parts < 1) ? 1 : parts;
             span = 100.0 / parts;
             p = 0;
@@ -1570,6 +3556,12 @@ namespace Sf6.Wpf.Views
                     p = ((RunA + RunB) * span)
                         + (((TempsC != null) && (TempsC.Length > 0))
                             ? (Idx * span / TempsC.Length) : (span * 0.5));
+                    break;
+                case t_Ph.D_Gas:
+                case t_Ph.D_Wait:
+                case t_Ph.D_Next:
+                case t_Ph.D_Fit:
+                    p = DriftProg();
                     break;
                 case t_Ph.Done:
                     p = 100;
@@ -1650,6 +3642,392 @@ namespace Sf6.Wpf.Views
         {
             int v;
             return int.TryParse((s ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out v) ? v : def;
+        }
+
+        private void CoastReset()
+        {
+            TecCut = 0;
+        }
+
+        /* 当前保温档的目标温度。通道扫温和温漂试验共用。 */
+        private int ActiveTarget(out double target)
+        {
+            target = double.NaN;
+            switch ((Ph == t_Ph.D_Wait) && (TempsD != null) && (Idx >= 0) && (Idx < TempsD.Length) ? 1 : 0)
+            {
+                case 1:
+                    target = TempsD[Idx];
+                    return 1;
+                default:
+                    break;
+            }
+            switch ((Descending == 0) && (TempsC != null) && (Idx >= 0) && (Idx < TempsC.Length)
+                && (Ph == t_Ph.C_Wait) ? 1 : 0)
+            {
+                case 1:
+                    target = TempsC[Idx];
+                    return 1;
+                default:
+                    return 0;
+            }
+        }
+
+        /* 只有明显高于目标才关 TEC。到点后继续按目标控温，避免关开造成振荡。 */
+        private void OverTempCut()
+        {
+            double t;
+            double target;
+            double th2;
+            double over;
+            string err;
+            switch (ActiveTarget(out target))
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            switch (Hub.State.Monitor.HasPendingTec ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    t = Hub.State.Monitor.PendingTecTemp;
+                    break;
+            }
+            switch (double.IsNaN(t) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            th2 = ParseD((TxtCoast2 == null) ? "" : TxtCoast2.Text, 0.5);
+            switch (Ph == t_Ph.D_Wait ? 1 : 0)
+            {
+                case 1:
+                    over = ParseD((TxtDOver == null) ? "" : TxtDOver.Text, 0.8);
+                    th2 = ParseD((TxtDBack == null) ? "" : TxtDBack.Text, 0.5);
+                    break;
+                default:
+                    over = ParseD((TxtCOver == null) ? "" : TxtCOver.Text, 0.8);
+                    break;
+            }
+            switch (over < 0.5 ? 1 : 0)
+            {
+                case 1:
+                    over = 0.5;
+                    break;
+                default:
+                    break;
+            }
+            switch (over > 5.0 ? 1 : 0)
+            {
+                case 1:
+                    over = 5.0;
+                    break;
+                default:
+                    break;
+            }
+            switch (th2 < 0.05 ? 1 : 0)
+            {
+                case 1:
+                    th2 = 0.05;
+                    break;
+                default:
+                    break;
+            }
+            switch (t >= (target + over) ? 1 : 0)
+            {
+                case 1:
+                    switch (TecCut)
+                    {
+                        case 0:
+                            switch (TecSwitch(false, out err) ? 1 : 0)
+                            {
+                                case 0:
+                                    Note(err);
+                                    break;
+                                default:
+                                    TecCut = 1;
+                                    Note("过温 " + t.ToString("0.00", CultureInfo.InvariantCulture)
+                                        + "℃ ≥ 目标 " + (target + over).ToString("0.00", CultureInfo.InvariantCulture)
+                                        + "℃，关闭 TEC");
+                                    break;
+                            }
+                            break;
+                        default:
+                            break;
+                    }
+                    return;
+                default:
+                    break;
+            }
+            switch ((TecCut != 0) && (t < (target - th2)) ? 1 : 0)
+            {
+                case 1:
+                    switch (HeatTo(target, out err) ? 1 : 0)
+                    {
+                        case 0:
+                            Note(err);
+                            break;
+                        default:
+                            Note("低于目标 " + th2.ToString("0.00", CultureInfo.InvariantCulture)
+                                + "℃，打开 TEC");
+                            break;
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        /* 保温期间始终按目标控温。不再把设定降到当前温度以下，避免和过温关断叠成振荡。 */
+        private string CoastApproach()
+        {
+            double target;
+            string err;
+            target = 0;
+            switch ((Descending != 0) || (TecCut != 0) || (ActiveTarget(out target) == 0) ? 1 : 0)
+            {
+                case 1:
+                    return "";
+                default:
+                    break;
+            }
+            switch ((double.IsNaN(WantC) || (Math.Abs(WantC - target) > 0.05)) ? 1 : 0)
+            {
+                case 1:
+                    switch (SetTemp(target, out err) ? 1 : 0)
+                    {
+                        case 0:
+                            Note(err);
+                            break;
+                        default:
+                            WantC = target;
+                            break;
+                    }
+                    break;
+                default:
+                    break;
+            }
+            return "";
+        }
+
+        private bool InCSweep()
+        {
+            return (Ph == t_Ph.C_Wait) || (Ph == t_Ph.C_Next) || (Ph == t_Ph.C_Fall);
+        }
+
+        public static bool Cal_IsRunning()
+        {
+            CalWizardView w;
+            w = LiveWiz;
+            if (w == null)
+            {
+                return false;
+            }
+            return w.InCSweep();
+        }
+
+        private void TouchStep()
+        {
+            if ((TempsC != null) && (Idx >= 0) && (Idx < TempsC.Length))
+            {
+                StepTgt = TempsC[Idx];
+            }
+        }
+
+        private void DropCStep()
+        {
+            double binT;
+            switch (InDSweep() ? 1 : 0)
+            {
+                case 1:
+                    DropDStep();
+                    return;
+                default:
+                    break;
+            }
+            if (!InCSweep() || (TempsC == null) || (Idx < 0) || (Idx >= TempsC.Length))
+            {
+                Note("只有扫温时能丢掉一档");
+                return;
+            }
+            if ((ChTs.Count > 0) || (HoldIr.Count > 0) || (HoldUntil != DateTime.MinValue))
+            {
+                binT = TempsC[Idx];
+                ChReset();
+                HoldUntil = DateTime.MinValue;
+                StripBinsNear(binT);
+                SkipCStep("本档不记入，去下一档 " + binT.ToString("0.##", CultureInfo.InvariantCulture));
+                return;
+            }
+            if (ChPts.Count > 0)
+            {
+                DropLastSaved();
+                return;
+            }
+            binT = TempsC[Idx];
+            StripBinsNear(binT);
+            SkipCStep("跳过当前目标 " + binT.ToString("0.##", CultureInfo.InvariantCulture));
+        }
+
+        private void DropLastSaved()
+        {
+            double binT;
+            int ch;
+            int fx;
+            ch = ChPts.Count;
+            fx = FixIrs.Count;
+            binT = ChPts[ch - 1].T;
+            if ((FixTecs.Count > 0) && (fx >= ch))
+            {
+                binT = FixTecs[fx - 1];
+            }
+            ChPts.RemoveAt(ch - 1);
+            if ((fx > 0) && (fx >= ch))
+            {
+                FixIrs.RemoveAt(fx - 1);
+                if (FixTecs.Count >= fx)
+                {
+                    FixTecs.RemoveAt(fx - 1);
+                }
+            }
+            StripBinsNear(binT);
+            RefreshCalUi(1);
+            ShowPtGrid();
+            Note("已删除最后一档，还剩 " + ChPts.Count.ToString(CultureInfo.InvariantCulture) + " 档");
+        }
+
+        private void DropFirstSaved()
+        {
+            double binT;
+            double shown;
+            int ch;
+            int fx;
+            if (ChPts.Count < 1)
+            {
+                Note("还没有已记入的档");
+                return;
+            }
+            ch = ChPts.Count;
+            fx = FixIrs.Count;
+            shown = ChPts[0].T;
+            binT = shown;
+            if ((FixTecs.Count > 0) && (fx >= ch))
+            {
+                binT = FixTecs[0];
+            }
+            ChPts.RemoveAt(0);
+            if ((fx > 0) && (fx >= ch))
+            {
+                FixIrs.RemoveAt(0);
+                if (FixTecs.Count > 0)
+                {
+                    FixTecs.RemoveAt(0);
+                }
+            }
+            StripBinsNear(binT);
+            RefreshCalUi(1);
+            ShowPtGrid();
+            Note("已删除最早一档 红外 " + shown.ToString("0.00", CultureInfo.InvariantCulture)
+                + "℃，还剩 " + ChPts.Count.ToString(CultureInfo.InvariantCulture) + " 档");
+        }
+
+        private void StripBinsNear(double t)
+        {
+            List<int> kill;
+            int i;
+            double mean;
+            kill = new List<int>();
+            foreach (KeyValuePair<int, t_Bin> kv in Bins)
+            {
+                if (kv.Value.N < 1)
+                {
+                    continue;
+                }
+                mean = kv.Value.SumT / kv.Value.N;
+                if (Math.Abs(mean - t) <= 0.8)
+                {
+                    kill.Add(kv.Key);
+                }
+            }
+            for (i = 0; i < kill.Count; i++)
+            {
+                Bins.Remove(kill[i]);
+            }
+        }
+
+        private void FitCEarly()
+        {
+            double lo;
+            double hi;
+            int i;
+            bool live;
+            live = InCSweep();
+            if (!live && (ChPts.Count < 1))
+            {
+                Note("还没有档");
+                return;
+            }
+            if (live)
+            {
+                if ((ChTs.Count >= PlateauNeed()) || (HoldIr.Count >= PlateauNeed()))
+                {
+                    FlushPlateau(Hub.State.Monitor.PendingTecTemp);
+                }
+                else
+                {
+                    ChReset();
+                }
+            }
+            int kept;
+            kept = 0;
+            for (i = 0; i < ChPts.Count; i++)
+            {
+                if (ChPts[i].Use)
+                {
+                    kept++;
+                }
+            }
+            if (kept < 4)
+            {
+                Note("参加拟合 " + kept.ToString(CultureInfo.InvariantCulture)
+                    + " 档，共 " + ChPts.Count.ToString(CultureInfo.InvariantCulture)
+                    + " 档。单点档默认不参加。二阶至少 4 档。");
+                return;
+            }
+            lo = double.NaN;
+            hi = double.NaN;
+            for (i = 0; i < ChPts.Count; i++)
+            {
+                if (!ChPts[i].Use)
+                {
+                    continue;
+                }
+                if (double.IsNaN(lo) || (ChPts[i].T < lo))
+                {
+                    lo = ChPts[i].T;
+                }
+                if (double.IsNaN(hi) || (ChPts[i].T > hi))
+                {
+                    hi = ChPts[i].T;
+                }
+            }
+            if ((hi - lo) <= 1.0)
+            {
+                Note("温度只拉开 " + (hi - lo).ToString("0.00", CultureInfo.InvariantCulture) + "℃，需要大于 1℃");
+                return;
+            }
+            if (live)
+            {
+                EndCSweep("已用参加拟合的 " + kept.ToString(CultureInfo.InvariantCulture) + " 档提前拟合，不再升后面的温度。");
+                return;
+            }
+            FitIrTec();
+            Note("已用参加拟合的 " + kept.ToString(CultureInfo.InvariantCulture) + " 档重新拟合。");
+            StepCFit();
         }
 
         private static void Tip(string s)
