@@ -327,6 +327,7 @@ namespace Sf6.Wpf.Views
             CmbQuick.Items.Add("list_device");
             CmbQuick.Items.Add("ps");
             CmbQuick.Items.Add("free");
+            CmbQuick.Items.Add("set_params <model> <sn>");
             CmbQuick.Items.Add("show_sf6_full_debug_info");
             CmbQuick.Items.Add("close_sf6_full_debug_info");
             CmbQuick.Items.Add("show_50ppm_debug_info");
@@ -425,6 +426,56 @@ namespace Sf6.Wpf.Views
                     cfg.Host.ConsolePort = port ?? "";
                     cfg.Host.ConsoleBaud = baud.ToString();
                     Store.App_Save(cfg);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void BtnWriteId_Click(object sender, RoutedEventArgs e)
+        {
+            string model;
+            string sn;
+            string cmd;
+            bool crlf;
+            model = (TxtModel.Text ?? "").Trim();
+            sn = (TxtSn.Text ?? "").Trim();
+            switch (Client.IsConnected ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    MessageBox.Show("请先连接调试串口");
+                    return;
+            }
+            switch ((model.Length >= 1) && (model.Length <= 16)
+                    && (sn.Length >= 1) && (sn.Length <= 16)
+                    && (model.IndexOf(' ') < 0) && (sn.IndexOf(' ') < 0) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    MessageBox.Show("Model 和 Serial No 各为 1～16 个字符，不能含空格。");
+                    return;
+            }
+            switch (MessageBox.Show(
+                "写入 Model = " + model + "\nSerial No = " + sn + "\n设备会立刻保存。",
+                "确认",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question) == MessageBoxResult.Yes ? 1 : 0)
+            {
+                case 1:
+                    cmd = "set_params " + model + " " + sn;
+                    crlf = true;
+                    switch (Client.SendLine(cmd, crlf) ? 1 : 0)
+                    {
+                        case 1:
+                            AppendUi("> " + cmd);
+                            break;
+                        default:
+                            MessageBox.Show("发送失败");
+                            break;
+                    }
                     break;
                 default:
                     break;

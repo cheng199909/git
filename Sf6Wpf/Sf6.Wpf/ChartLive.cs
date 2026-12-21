@@ -69,6 +69,10 @@ namespace Sf6.Wpf
         private double PbX;
         private double PbY;
         private int PickAxis;
+        private int ZoomHold;
+        private int YSet;
+        /* 1：每次刷新横纵轴都按当前曲线撑满。0：纵轴保持，成片超出才慢慢撑开。 */
+        private int AutoY = 1;
 
         #endregion
 
@@ -389,6 +393,264 @@ namespace Sf6.Wpf
             }
         }
 
+        public void Ch_UserZoom()
+        {
+            switch (AutoY == 1 ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    ZoomHold = 1;
+                    break;
+            }
+        }
+
+        public void Ch_AutoY(int on)
+        {
+            AutoY = (on != 0) ? 1 : 0;
+            ZoomHold = 0;
+            switch (AutoY == 1 ? 1 : 0)
+            {
+                case 1:
+                    YSet = 0;
+                    break;
+                default:
+                    YSet = 1;
+                    break;
+            }
+            NextDraw = DateTime.MinValue;
+            Ch_Refresh();
+        }
+
+        public void Ch_ZoomReset()
+        {
+            ZoomHold = 0;
+            YSet = 0;
+            NextDraw = DateTime.MinValue;
+            Ch_Refresh();
+        }
+
+        /* 横轴跟着新数据。纵轴保持，只有成片数据超出时才缓慢撑开。手动缩放后不再改轴。 */
+        private void StickAxes()
+        {
+            switch (ZoomHold == 1 ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            switch (YSet == 0 ? 1 : 0)
+            {
+                case 1:
+                    View.Plot.Axes.AutoScale();
+                    YSet = 1;
+                    return;
+                default:
+                    break;
+            }
+            FollowX();
+            EaseY(View.Plot.Axes.Left, 0);
+            EaseY(View.Plot.Axes.Right, 1);
+            EaseY(AmpAx, 2);
+            EaseY(RegAx, 3);
+        }
+
+        private void FollowX()
+        {
+            double x0;
+            double x1;
+            int seen;
+            x0 = 0;
+            x1 = 0;
+            seen = SpanX(out x0, out x1);
+            switch (seen == 1 ? 1 : 0)
+            {
+                case 1:
+                    View.Plot.Axes.SetLimitsX(x0, x1);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private int SpanX(out double x0, out double x1)
+        {
+            int seen;
+            t_Line line;
+            int i;
+            int n;
+            double x;
+            x0 = 0;
+            x1 = 0;
+            seen = 0;
+            foreach (t_Line item in Map.Values)
+            {
+                line = item;
+                switch ((line == null) || (line.Plot == null) || !line.Plot.IsVisible ? 1 : 0)
+                {
+                    case 1:
+                        break;
+                    default:
+                        n = line.Plot.MaxRenderIndex + 1;
+                        n = (n > line.Xs.Length) ? line.Xs.Length : n;
+                        for (i = 0; i < n; i++)
+                        {
+                            x = line.Xs[i];
+                            switch (double.IsNaN(x) || double.IsInfinity(x) ? 1 : 0)
+                            {
+                                case 1:
+                                    break;
+                                default:
+                                    switch (seen == 0 ? 1 : 0)
+                                    {
+                                        case 1:
+                                            x0 = x;
+                                            x1 = x;
+                                            seen = 1;
+                                            break;
+                                        default:
+                                            x0 = (x < x0) ? x : x0;
+                                            x1 = (x > x1) ? x : x1;
+                                            break;
+                                    }
+                                    break;
+                            }
+                        }
+                        break;
+                }
+            }
+            switch ((seen == 1) && (x1 <= x0) ? 1 : 0)
+            {
+                case 1:
+                    x1 = x0 + (1.0 / 86400.0);
+                    break;
+                default:
+                    break;
+            }
+            return seen;
+        }
+
+        private void EaseY(IYAxis ax, int axis)
+        {
+            double lo;
+            double hi;
+            double pad;
+            double c0;
+            double c1;
+            switch ((ax == null) || !ax.IsVisible ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            switch (RobustY(axis, out lo, out hi) == 1 ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            pad = (hi - lo) * 0.08;
+            pad = (pad < 1.0e-9) ? (Math.Abs(hi) * 0.02 + 0.01) : pad;
+            lo = lo - pad;
+            hi = hi + pad;
+            c0 = ax.Min;
+            c1 = ax.Max;
+            switch (double.IsNaN(c0) || double.IsNaN(c1) || (c1 <= c0) ? 1 : 0)
+            {
+                case 1:
+                    ax.Min = lo;
+                    ax.Max = hi;
+                    return;
+                default:
+                    break;
+            }
+            switch (lo < c0 ? 1 : 0)
+            {
+                case 1:
+                    c0 = c0 + (0.35 * (lo - c0));
+                    break;
+                default:
+                    break;
+            }
+            switch (hi > c1 ? 1 : 0)
+            {
+                case 1:
+                    c1 = c1 + (0.35 * (hi - c1));
+                    break;
+                default:
+                    break;
+            }
+            ax.Min = c0;
+            ax.Max = c1;
+        }
+
+        /* 用 2%～98%，单个废点不撑开纵轴。 */
+        private int RobustY(int axis, out double lo, out double hi)
+        {
+            List<double> ys;
+            t_Line line;
+            int i;
+            int n;
+            int a;
+            int b;
+            double y;
+            lo = 0;
+            hi = 0;
+            ys = new List<double>();
+            foreach (t_Line item in Map.Values)
+            {
+                line = item;
+                switch ((line == null) || (line.Axis != axis) || (line.Plot == null) || !line.Plot.IsVisible ? 1 : 0)
+                {
+                    case 1:
+                        break;
+                    default:
+                        n = line.Plot.MaxRenderIndex + 1;
+                        n = (n > line.Ys.Length) ? line.Ys.Length : n;
+                        for (i = 0; i < n; i++)
+                        {
+                            y = line.Ys[i];
+                            switch (double.IsNaN(y) || double.IsInfinity(y) ? 1 : 0)
+                            {
+                                case 0:
+                                    ys.Add(y);
+                                    break;
+                                default:
+                                    break;
+                            }
+                        }
+                        break;
+                }
+            }
+            switch (ys.Count < 2 ? 1 : 0)
+            {
+                case 1:
+                    return 0;
+                default:
+                    break;
+            }
+            ys.Sort();
+            a = (int)Math.Round((ys.Count - 1) * 0.02);
+            b = (int)Math.Round((ys.Count - 1) * 0.98);
+            a = (a < 0) ? 0 : a;
+            b = (b >= ys.Count) ? (ys.Count - 1) : b;
+            b = (b < a) ? a : b;
+            lo = ys[a];
+            hi = ys[b];
+            switch (hi < lo ? 1 : 0)
+            {
+                case 1:
+                    hi = lo;
+                    break;
+                default:
+                    break;
+            }
+            return 1;
+        }
+
         public void Ch_Flush()
         {
             NextDraw = DateTime.MinValue;
@@ -411,7 +673,15 @@ namespace Sf6.Wpf
                         ShowRegAx();
                         ShowRightAx();
                         PaintBandText();
-                        View.Plot.Axes.AutoScale();
+                        switch (AutoY == 1 ? 1 : 0)
+                        {
+                            case 1:
+                                View.Plot.Axes.AutoScale();
+                                break;
+                            default:
+                                StickAxes();
+                                break;
+                        }
                         View.Refresh();
                     }
                     catch
@@ -426,6 +696,8 @@ namespace Sf6.Wpf
             Map.Clear();
             VLine.Clear();
             NextDraw = DateTime.MinValue;
+            ZoomHold = 0;
+            YSet = 0;
             BandHi = null;
             BandLo = null;
             MkA = null;

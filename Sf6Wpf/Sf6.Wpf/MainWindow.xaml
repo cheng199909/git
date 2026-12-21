@@ -13,6 +13,18 @@
                     <Button Content="切换模式" Style="{StaticResource NeutralBtn}" Click="BtnModePick_Click"/>
                     <Button Content="保存数据" Style="{StaticResource PrimaryBtn}" Click="BtnSaveData_Click"/>
                     <Button Content="清空图表" Style="{StaticResource NeutralBtn}" Click="BtnClearCharts_Click"/>
+                    <TextBlock Text="日志保留" Foreground="White" VerticalAlignment="Center" Margin="8,0,4,0"/>
+                    <ComboBox x:Name="CmbLogKeep" Width="88" VerticalAlignment="Center" Margin="0,0,6,0"
+                              SelectionChanged="CmbLogKeep_Changed"
+                              ToolTip="通信日志只留这段时间。不在日志页时不刷文本框。选“不限制”时最多留 8000 行，避免卡死。">
+                        <ComboBoxItem Content="1 分钟" Tag="1"/>
+                        <ComboBoxItem Content="5 分钟" Tag="5"/>
+                        <ComboBoxItem Content="10 分钟" Tag="10" IsSelected="True"/>
+                        <ComboBoxItem Content="30 分钟" Tag="30"/>
+                        <ComboBoxItem Content="1 小时" Tag="60"/>
+                        <ComboBoxItem Content="4 小时" Tag="240"/>
+                        <ComboBoxItem Content="不限制" Tag="0"/>
+                    </ComboBox>
                     <Button Content="清空日志" Style="{StaticResource NeutralBtn}" Click="BtnClearLog_Click"/>
                     <Button Content="分析记录" Style="{StaticResource PrimaryBtn}" Click="BtnAskLog_Click"/>
                     <Menu Background="Transparent" VerticalAlignment="Center">
@@ -174,7 +186,7 @@
                             <StackPanel>
                                 <DockPanel LastChildFill="False">
                                     <Label Content="十进制" Width="70"/>
-                                    <TextBox x:Name="TxtFullDec" IsReadOnly="True" Width="120"/>
+                                    <TextBox x:Name="TxtFullDec" Width="120" ToolTip="0054 满量程增益。可手填后点写入增益。"/>
                                 </DockPanel>
                                 <DockPanel LastChildFill="False">
                                     <Label Content="HEX" Width="70"/>
@@ -187,6 +199,7 @@
                                 <WrapPanel>
                                     <Button Content="读取满量程" Style="{StaticResource OkBtn}" Click="BtnReadFull_Click"/>
                                     <Button Content="满量程校准" Style="{StaticResource OkBtn}" Click="BtnCalFull_Click"/>
+                                    <Button Content="写入增益" Style="{StaticResource OkBtn}" Click="BtnWriteFull_Click"/>
                                 </WrapPanel>
                             </StackPanel>
                         </GroupBox>
@@ -207,33 +220,99 @@
                                 <Button Content="滤波设置" Style="{StaticResource NeutralBtn}" Click="BtnSetFlt_Click" Margin="2,1" Padding="8,2" MinHeight="26"/>
                                 <Button Content="寄存器" Style="{StaticResource NeutralBtn}" Click="BtnSetReg_Click" Margin="2,1" Padding="8,2" MinHeight="26"/>
                                 <Button Content="浓度算法" Style="{StaticResource NeutralBtn}" Click="BtnSetConc_Click" Margin="2,1" Padding="8,2" MinHeight="26"/>
+                                <CheckBox x:Name="ChkNoise" Content="噪声" VerticalAlignment="Center" Margin="6,0,2,0"
+                                          Checked="ChkNoise_Changed" Unchecked="ChkNoise_Changed"
+                                          ToolTip="显示当前浓度曲线的覆盖范围。"/>
+                                <ComboBox x:Name="CmbNoise" Width="72" Visibility="Collapsed" IsEditable="True" SelectedIndex="5"
+                                          SelectionChanged="CmbNoise_Changed" LostFocus="CmbNoise_LostFocus"
+                                          PreviewKeyDown="CmbNoise_Key" Margin="2,1"
+                                          ToolTip="可选 100、99、98、97、95、90，也可直接输入百分比。">
+                                    <ComboBoxItem Content="100%"/>
+                                    <ComboBoxItem Content="99%"/>
+                                    <ComboBoxItem Content="98%"/>
+                                    <ComboBoxItem Content="97%"/>
+                                    <ComboBoxItem Content="95%"/>
+                                    <ComboBoxItem Content="90%"/>
+                                </ComboBox>
+                                <TextBlock x:Name="LblNoise" Text="" Visibility="Collapsed" VerticalAlignment="Center" Margin="4,0"
+                                           Foreground="{StaticResource Muted}"/>
+                                <Button Content="保存图表" Style="{StaticResource NeutralBtn}" Click="BtnSaveChart_Click" Margin="2,1" Padding="8,2" MinHeight="26"
+                                        ToolTip="保存当前趋势图。温度走平才写噪声；温度变化按幅度和用时写滞后。"/>
                                 <Button Content="标线" Style="{StaticResource NeutralBtn}" Click="BtnSetBand_Click" Margin="2,1" Padding="8,2" MinHeight="26"/>
                                 <CheckBox x:Name="ChkTempCorr" Content="温度修正" VerticalAlignment="Center" Margin="6,0,2,0"/>
                             </StackPanel>
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Label Content="浓度" Margin="2,0"/>
-                                <TextBox x:Name="TxtConc2" Width="58" IsReadOnly="True" Margin="0" Padding="3,1"/>
-                                <Label Content="修正" Margin="2,0"/>
-                                <TextBox x:Name="TxtCorr2" Width="58" IsReadOnly="True" Text="—" Margin="0" Padding="3,1"/>
-                                <Label Content="PTC" Margin="2,0"/>
-                                <TextBox x:Name="TxtPtc2" Width="58" IsReadOnly="True" Text="—" Margin="0" Padding="3,1"
-                                         ToolTip="探头 PTC 电阻原始值，与温度对照便于修正电阻-温度关系。监控时随浓度一起刷新。"/>
-                                <Label Content="温度" Margin="2,0"/>
-                                <TextBox x:Name="TxtTemp2" Width="52" IsReadOnly="True" Margin="0" Padding="3,1"/>
-                                <Label Content="FA" Margin="2,0"/>
-                                <TextBox x:Name="TxtFa" Width="72" IsReadOnly="True" Text="—" Margin="0" Padding="3,1"
-                                         ToolTip="FA = 1 − (X/Y) / ZERO。X=0068 测量 PA1，Y=0067 参考 PA0。"/>
-                                <Label Content="C" Margin="2,0"/>
-                                <TextBox x:Name="TxtFaC" Width="52" IsReadOnly="True" Text="—" Margin="0" Padding="3,1"
-                                         ToolTip="C = C′×(尺子/10000)[+d]。C′ 为拟合三次或物理反函数。不是探头 000A。"/>
-                                <Label Content="滤波" Margin="2,0"/>
-                                <TextBox x:Name="TxtFlt2" Width="52" IsReadOnly="True" Text="—" Margin="0" Padding="3,1"/>
+                            <WrapPanel VerticalAlignment="Center">
+                                <StackPanel x:Name="BoxReadConc" Orientation="Horizontal" Visibility="Collapsed">
+                                    <Label Content="浓度" Margin="2,0"/>
+                                    <TextBox x:Name="TxtConc2" Width="58" IsReadOnly="True" Margin="0" Padding="3,1"/>
+                                </StackPanel>
+                                <StackPanel x:Name="BoxReadCorr" Orientation="Horizontal" Visibility="Collapsed">
+                                    <Label Content="修正" Margin="2,0"/>
+                                    <TextBox x:Name="TxtCorr2" Width="58" IsReadOnly="True" Text="—" Margin="0" Padding="3,1"/>
+                                </StackPanel>
+                                <StackPanel x:Name="BoxReadSeg" Orientation="Horizontal" Visibility="Collapsed">
+                                    <Label Content="段" Margin="2,0"/>
+                                    <TextBox x:Name="TxtSegLive" Width="52" IsReadOnly="True" Text="—" Margin="0" Padding="3,1"
+                                             ToolTip="007B：0 低段，1 高段。"/>
+                                </StackPanel>
+                                <StackPanel x:Name="BoxReadFwFa" Orientation="Horizontal" Visibility="Collapsed">
+                                    <Label Content="固件FA" Margin="2,0"/>
+                                    <TextBox x:Name="TxtFwFa" Width="72" IsReadOnly="True" Text="—" Margin="0" Padding="3,1"
+                                             ToolTip="007C 固件温度归一化 FA。显示值 = 寄存器 / 10000。"/>
+                                </StackPanel>
+                                <StackPanel x:Name="BoxReadFwFa0" Orientation="Horizontal" Visibility="Collapsed">
+                                    <Label Content="固件FA₀" Margin="2,0"/>
+                                    <TextBox x:Name="TxtFwFa0" Width="72" IsReadOnly="True" Text="—" Margin="0" Padding="3,1"
+                                             ToolTip="007D 固件 FA₀。显示值 = 寄存器 / 10000。"/>
+                                </StackPanel>
+                                <StackPanel x:Name="BoxReadPtc" Orientation="Horizontal" Visibility="Collapsed">
+                                    <Label Content="PTC" Margin="2,0"/>
+                                    <TextBox x:Name="TxtPtc2" Width="58" IsReadOnly="True" Text="—" Margin="0" Padding="3,1"
+                                             ToolTip="探头 PTC 电阻原始值。"/>
+                                </StackPanel>
+                                <StackPanel x:Name="BoxReadTemp" Orientation="Horizontal">
+                                    <Label Content="温度" Margin="2,0"/>
+                                    <TextBox x:Name="TxtTemp2" Width="52" IsReadOnly="True" Margin="0" Padding="3,1"/>
+                                    <TextBlock x:Name="LblTecWarn" Text="" Foreground="#E67E22" VerticalAlignment="Center" Margin="6,0"/>
+                                </StackPanel>
+                                <StackPanel x:Name="BoxReadY" Orientation="Horizontal">
+                                    <Label Content="参考" Margin="2,0"/>
+                                    <TextBox x:Name="TxtRawY" Width="58" IsReadOnly="True" Text="—" Margin="0" Padding="3,1"
+                                             ToolTip="参考通道原始幅值 0067。"/>
+                                </StackPanel>
+                                <StackPanel x:Name="BoxReadX" Orientation="Horizontal">
+                                    <Label Content="测量" Margin="2,0"/>
+                                    <TextBox x:Name="TxtRawX" Width="58" IsReadOnly="True" Text="—" Margin="0" Padding="3,1"
+                                             ToolTip="测量通道原始幅值 0068。"/>
+                                </StackPanel>
+                                <StackPanel x:Name="BoxReadFa" Orientation="Horizontal">
+                                    <Label Content="FA" Margin="2,0"/>
+                                    <TextBox x:Name="TxtFa" Width="72" IsReadOnly="True" Text="—" Margin="0" Padding="3,1"
+                                             ToolTip="归一后的 FA = 1 − (X*/Y*) / R0。还没有解 FA₀。"/>
+                                </StackPanel>
+                                <StackPanel x:Name="BoxReadFa0" Orientation="Horizontal">
+                                    <Label Content="FA₀" Margin="2,0"/>
+                                    <TextBox x:Name="TxtFaP" Width="72" IsReadOnly="True" Text="—" Margin="0" Padding="3,1"
+                                             ToolTip="由归一后的 FA 解出的 FA₀。"/>
+                                </StackPanel>
+                                <StackPanel x:Name="BoxReadC" Orientation="Horizontal">
+                                    <Label Content="C" Margin="2,0"/>
+                                    <TextBox x:Name="TxtFaC" Width="58" IsReadOnly="True" Text="—" Margin="0" Padding="3,1"
+                                             ToolTip="按浓度模型从 FA₀ 算出的 C。拟合是 a·FA³+b·FA²+c·FA，再乘 (1+αΔT)×(尺子/10000)。两段反演先算低段，低段结果小于分界用低段，否则用高段。"/>
+                                    <TextBlock x:Name="LblHostSeg" Width="32" VerticalAlignment="Center" Margin="4,0,0,0"
+                                               ToolTip="先用低段反演。结果小于分界 ppm 用低段，否则用高段。"/>
+                                </StackPanel>
+                                <StackPanel x:Name="BoxReadFlt" Orientation="Horizontal" Visibility="Collapsed">
+                                    <Label Content="滤波" Margin="2,0"/>
+                                    <TextBox x:Name="TxtFlt2" Width="52" IsReadOnly="True" Text="—" Margin="0" Padding="3,1"/>
+                                </StackPanel>
                                 <TextBlock x:Name="LblDual" Text="" Foreground="#E67E22" VerticalAlignment="Center" Margin="6,0"/>
-                            </StackPanel>
+                            </WrapPanel>
                         </DockPanel>
                     </Border>
                     <Grid Grid.Row="1">
                         <scott:WpfPlot x:Name="PlotTrend" MouseMove="PlotTrend_MouseMove" MouseLeave="PlotTrend_MouseLeave"
+                                       PreviewMouseWheel="Plot_UserZoom"
                                        MouseLeftButtonDown="PlotTrend_MouseLeftButtonDown"
                                        MouseLeftButtonUp="PlotTrend_MouseLeftButtonUp"/>
                         <TextBlock x:Name="LblCross" Text="" IsHitTestVisible="False"
@@ -319,6 +398,10 @@
                                         <StackPanel x:Name="PanChart" Visibility="Collapsed">
                                             <DockPanel>
                                                 <Label Content="显示点数" Width="80"/>
+                                                <CheckBox x:Name="ChkAutoY" Content="纵轴自动" IsChecked="True"
+                                                          Margin="12,0,0,0" VerticalAlignment="Center" DockPanel.Dock="Right"
+                                                          Checked="ChkAutoY_Changed" Unchecked="ChkAutoY_Changed"
+                                                          ToolTip="勾选：每次刷新横轴和纵轴都按当前曲线撑满。取消：纵轴保持，成片超出才慢慢撑开，滚轮缩放不被刷新盖掉。两种都可用「重置缩放」重新定一次范围。"/>
                                                 <ComboBox x:Name="CmbChartN" SelectionChanged="CmbChartN_Changed">
                                                     <ComboBoxItem Content="400" IsSelected="True"/>
                                                     <ComboBoxItem Content="1000"/>
@@ -337,6 +420,7 @@
                                                     <ColumnDefinition Width="40"/>
                                                 </Grid.ColumnDefinitions>
                                                 <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto"/>
                                                     <RowDefinition Height="Auto"/>
                                                     <RowDefinition Height="Auto"/>
                                                     <RowDefinition Height="Auto"/>
@@ -478,7 +562,33 @@
                                                 </ComboBox>
                                                 <Button x:Name="BtnColPa1s" Grid.Row="16" Grid.Column="2" Style="{StaticResource ColorBtn}"
                                                         Tag="pa1s" Background="#EF9A9A" Click="BtnCol_Click"/>
+                                                <CheckBox x:Name="ChkShowTec" Grid.Row="17" Content="TEC" VerticalAlignment="Center"
+                                                          Checked="ChartOpt_Changed" Unchecked="ChartOpt_Changed"
+                                                          ToolTip="TEC 温度传感器。与红外温度同在右侧 ℃ 轴。未连接时趋势页会提示。"/>
+                                                <ComboBox x:Name="CmbStTec" Grid.Row="17" Grid.Column="1" SelectionChanged="ChartSkin_Changed">
+                                                    <ComboBoxItem Content="曲线"/><ComboBoxItem Content="折线" IsSelected="True"/><ComboBoxItem Content="散点"/>
+                                                </ComboBox>
+                                                <Button x:Name="BtnColTec" Grid.Row="17" Grid.Column="2" Style="{StaticResource ColorBtn}"
+                                                        Tag="tec" Background="#0277BD" Click="BtnCol_Click"/>
                                             </Grid>
+                                            <TextBlock Text="读数" Margin="4,12,4,4" FontWeight="Bold"/>
+                                            <TextBlock Text="只控制趋势栏上的数字，不改变上面的曲线。" Margin="4,0,4,6"
+                                                       Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+                                            <WrapPanel Margin="4,0,4,0">
+                                                <CheckBox x:Name="ChkReadConc" Content="浓度" Margin="0,0,10,4" Checked="ReadVis_Changed" Unchecked="ReadVis_Changed"/>
+                                                <CheckBox x:Name="ChkReadFwFa" Content="固件FA" Margin="0,0,10,4" Checked="ReadVis_Changed" Unchecked="ReadVis_Changed"/>
+                                                <CheckBox x:Name="ChkReadFwFa0" Content="固件FA₀" Margin="0,0,10,4" Checked="ReadVis_Changed" Unchecked="ReadVis_Changed"/>
+                                                <CheckBox x:Name="ChkReadCorr" Content="修正" Margin="0,0,10,4" Checked="ReadVis_Changed" Unchecked="ReadVis_Changed"/>
+                                                <CheckBox x:Name="ChkReadSeg" Content="段位" Margin="0,0,10,4" Checked="ReadVis_Changed" Unchecked="ReadVis_Changed"/>
+                                                <CheckBox x:Name="ChkReadPtc" Content="PTC" Margin="0,0,10,4" Checked="ReadVis_Changed" Unchecked="ReadVis_Changed"/>
+                                                <CheckBox x:Name="ChkReadTemp" Content="温度" IsChecked="True" Margin="0,0,10,4" Checked="ReadVis_Changed" Unchecked="ReadVis_Changed"/>
+                                                <CheckBox x:Name="ChkReadFlt" Content="滤波" Margin="0,0,10,4" Checked="ReadVis_Changed" Unchecked="ReadVis_Changed"/>
+                                                <CheckBox x:Name="ChkReadY" Content="参考" IsChecked="True" Margin="0,0,10,4" Checked="ReadVis_Changed" Unchecked="ReadVis_Changed"/>
+                                                <CheckBox x:Name="ChkReadX" Content="测量" IsChecked="True" Margin="0,0,10,4" Checked="ReadVis_Changed" Unchecked="ReadVis_Changed"/>
+                                                <CheckBox x:Name="ChkReadFa" Content="FA" IsChecked="True" Margin="0,0,10,4" Checked="ReadVis_Changed" Unchecked="ReadVis_Changed"/>
+                                                <CheckBox x:Name="ChkReadFa0" Content="FA₀" IsChecked="True" Margin="0,0,10,4" Checked="ReadVis_Changed" Unchecked="ReadVis_Changed"/>
+                                                <CheckBox x:Name="ChkReadC" Content="C" IsChecked="True" Margin="0,0,10,4" Checked="ReadVis_Changed" Unchecked="ReadVis_Changed"/>
+                                            </WrapPanel>
                                             <Button Content="恢复默认" Style="{StaticResource NeutralBtn}" HorizontalAlignment="Left"
                                                     Margin="0,10,0,0" Click="BtnChartDef_Click"/>
                                         </StackPanel>
@@ -549,15 +659,17 @@
                                             <DockPanel><Label Content="ZERO_TC 0069" Width="96"/><TextBox x:Name="TxtRegR69" IsReadOnly="True"/></DockPanel>
                                             <TextBlock Text="0069 为温度补偿后的 ZERO×10000（只读，固件隐式刷新）。0047 读同样是 ZERO×10000；写 1 触发零点校准，写其他值（&gt;100）直接设零点。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,4"/>
-                                            <TextBlock Text="006A：0 反演，1 多项式。物理 α=006B，增益=0054。拟合 α=0072，增益=0073，T0=0074（℃×100，默认 25→2500）。α 为 ÷100000 的有符号数，默认 0.001，物理值约 0.0036。增益 10000=1。拟合 a/b/c 为 006C–0071（×1e5 拆高低 16 位）。"
+                                            <TextBlock Text="006A：0 反演（满量程 0054），1 多项式（满量程 0073），2 和 3 都是双反演。低段 Span 0.428676，高段 Span 0.594914，分界 100 ppm。007B 只读：0 低段，1 高段。007C 是固件温度归一化 FA，007D 是固件 FA₀。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,4"/>
                                             <DockPanel>
                                                 <Label Content="公式 006A" Width="96"/>
                                                 <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
                                                         Tag="cmodel" Click="BtnRegWriteOne_Click"/>
-                                                <ComboBox x:Name="CmbConcModel">
-                                                    <ComboBoxItem Content="反演" IsSelected="True"/>
-                                                    <ComboBoxItem Content="多项式"/>
+                                                <ComboBox x:Name="CmbConcModel" SelectionChanged="CmbConcModel_Changed">
+                                                    <ComboBoxItem Content="0 反演" IsSelected="True"/>
+                                                    <ComboBoxItem Content="1 多项式"/>
+                                                    <ComboBoxItem Content="2 双反演"/>
+                                                    <ComboBoxItem Content="3 双反演"/>
                                                 </ComboBox>
                                             </DockPanel>
                                             <DockPanel>
@@ -598,6 +710,23 @@
                                                 <TextBox x:Name="TxtPolyAH"/><TextBox x:Name="TxtPolyAL"/>
                                                 <TextBox x:Name="TxtPolyBH"/><TextBox x:Name="TxtPolyBL"/>
                                                 <TextBox x:Name="TxtPolyCH"/><TextBox x:Name="TxtPolyCL"/>
+                                                <TextBox x:Name="TxtInvBLoH"/><TextBox x:Name="TxtInvBLoL"/>
+                                                <TextBox x:Name="TxtInvCLoH"/><TextBox x:Name="TxtInvCLoL"/>
+                                                <TextBox x:Name="TxtInvSpanLoH"/><TextBox x:Name="TxtInvSpanLoL"/>
+                                                <TextBox x:Name="TxtInvBHiH"/><TextBox x:Name="TxtInvBHiL"/>
+                                                <TextBox x:Name="TxtInvCHiH"/><TextBox x:Name="TxtInvCHiL"/>
+                                                <TextBox x:Name="TxtInvSpanHiH"/><TextBox x:Name="TxtInvSpanHiL"/>
+                                                <TextBox x:Name="TxtPolyALoH"/><TextBox x:Name="TxtPolyALoL"/>
+                                                <TextBox x:Name="TxtPolyBLoH"/><TextBox x:Name="TxtPolyBLoL"/>
+                                                <TextBox x:Name="TxtPolyCLoH"/><TextBox x:Name="TxtPolyCLoL"/>
+                                                <TextBox x:Name="TxtSegThRaw"/>
+                                                <TextBox x:Name="TxtSegActiveRaw"/>
+                                                <TextBox x:Name="TxtSegSideRaw"/>
+                                                <TextBox x:Name="TxtInvBLo"/><TextBox x:Name="TxtInvCLo"/><TextBox x:Name="TxtInvSpanLo"/>
+                                                <TextBox x:Name="TxtInvBHi"/><TextBox x:Name="TxtInvCHi"/><TextBox x:Name="TxtInvSpanHi"/>
+                                                <TextBox x:Name="TxtPolyALo"/><TextBox x:Name="TxtPolyBLo"/><TextBox x:Name="TxtPolyCLo"/>
+                                                <TextBox x:Name="TxtSegTh"/><TextBox x:Name="TxtSegHiZero"/>
+                                                <TextBox x:Name="TxtSegActive"/><TextBox x:Name="TxtSegGainLo"/><TextBox x:Name="TxtSegGainHi"/>
                                             </DockPanel>
                                             <DockPanel>
                                                 <Label Content="从站 00C0" Width="96"/>
@@ -637,6 +766,56 @@
                                             </DockPanel>
                                             <TextBlock Text="0074 = T25×100，与浓度算法「归一 T0」同一量。填 ℃（默认 25），写入时×100。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,6"/>
+                                            <TextBlock Text="温漂 00F0–00F9：α0 α1 α2 β0 β1，有符号 32 位，物理量×1e10。读回后填到浓度温漂的对应框。"
+                                                       TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,4"/>
+                                            <DockPanel>
+                                                <Label Content="α0 00F0" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="drifta0" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtDriftA0" Text="9.8968838e-5"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="α1 00F2" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="drifta1" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtDriftA1" Text="-0.0017075873"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="α2 00F4" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="drifta2" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtDriftA2" Text="0.014483347"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="β0 00F6" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="driftb0" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtDriftB0" Text="-9.0628586e-7"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="β1 00F8" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="driftb1" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtDriftB1" Text="-5.5565344e-6"/>
+                                            </DockPanel>
+                                            <DockPanel Visibility="Collapsed">
+                                                <TextBox x:Name="TxtDriftA0H"/><TextBox x:Name="TxtDriftA0L"/>
+                                                <TextBox x:Name="TxtDriftA1H"/><TextBox x:Name="TxtDriftA1L"/>
+                                                <TextBox x:Name="TxtDriftA2H"/><TextBox x:Name="TxtDriftA2L"/>
+                                                <TextBox x:Name="TxtDriftB0H"/><TextBox x:Name="TxtDriftB0L"/>
+                                                <TextBox x:Name="TxtDriftB1H"/><TextBox x:Name="TxtDriftB1L"/>
+                                            </DockPanel>
+                                            <TextBlock Text="007A 填低段满量程，单位 ppm，默认 100。输入框只保留这个 ppm，写入时再×100。"
+                                                       TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,4"/>
+                                            <DockPanel>
+                                                <Label Content="低段满量程 ppm" Width="120"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0" Tag="seglow" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtSegLoFs" Text="100"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="反演段 007B" Width="120"/>
+                                                <TextBox x:Name="TxtSegSide" IsReadOnly="True"/>
+                                            </DockPanel>
                                             <TextBlock Text="零偏 0075～0077：0075=d（ppm×100，有符号）。读 0076 触发零偏校准（通氮气）。写 0077=1 恢复出厂。传统写 0047=1 前会先清 0075。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,4"/>
                                             <DockPanel>
@@ -746,6 +925,8 @@
                                             <WrapPanel Margin="0,8,0,0">
                                                 <Button x:Name="BtnRegAll" Content="读取全部" Style="{StaticResource OkBtn}" Click="BtnRegRead_Click"/>
                                                 <Button Content="写入可写项" Style="{StaticResource PrimaryBtn}" Click="BtnRegWrite_Click"/>
+                                                <Button Content="保存寄存器" Style="{StaticResource NeutralBtn}" Click="BtnRegPackSave_Click"/>
+                                                <Button Content="导入寄存器" Style="{StaticResource NeutralBtn}" Click="BtnRegPackLoad_Click"/>
                                             </WrapPanel>
                                             <TextBlock Text="可写项右侧「写入」只写该项；「写入可写项」一次写全部。零点 0047 写入 1 会触发探头零点校准（与通信页相同）；写入其他值则直接设置 ZERO×10000。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,0"/>
@@ -809,6 +990,7 @@
                                                 <ComboBox x:Name="CmbFaCmode" SelectionChanged="CmbFaCmode_Changed">
                                                     <ComboBoxItem Content="拟合" IsSelected="True"/>
                                                     <ComboBoxItem Content="物理"/>
+                                                    <ComboBoxItem Content="两段反演"/>
                                                 </ComboBox>
                                             </DockPanel>
                                             <DockPanel>
@@ -818,6 +1000,7 @@
                                             <TextBlock Text="拟合 α 是 0072，物理 α 是 006B。拟合增益是 0073，物理增益是 0054。默认 0.001，物理值约 0.0036。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,4"/>
                                             <StackPanel x:Name="PnlFaFit">
+                                                <StackPanel x:Name="PnlFaPoly">
                                                 <DockPanel>
                                                     <Label Content="拟合 a" Width="96"/>
                                                     <TextBox x:Name="TxtFaFitA" Text="0"/>
@@ -831,11 +1014,21 @@
                                                     <TextBox x:Name="TxtFaFitC"/>
                                                 </DockPanel>
                                                 <WrapPanel Margin="0,4,0,4">
+                                                    <Button x:Name="BtnFaPolyGo" Content="拟合a/b/c" Style="{StaticResource OkBtn}" Click="BtnFaFitGo_Click"/>
                                                     <Button Content="填入a/b/c到寄存器" Style="{StaticResource NeutralBtn}"
                                                             Click="BtnFaPolyFill_Click"/>
                                                 </WrapPanel>
                                                 <TextBlock Text="只填通信页「拟合a/b/c」框（006C–0071），不自动写探头；需写入时到寄存器页点写入。"
                                                            TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
+                                                <TextBlock Text="拟合历史（自动拟合后保存温度与 a/b/c、映射点；可选填入或删除）"
+                                                           TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,8,0,4"/>
+                                                <ComboBox x:Name="CmbFaFitHist"/>
+                                                <WrapPanel Margin="0,6,0,4">
+                                                    <Button Content="保存当前" Style="{StaticResource NeutralBtn}" Click="BtnFaFitHistSave_Click"/>
+                                                    <Button Content="填入" Style="{StaticResource OkBtn}" Click="BtnFaFitHistLoad_Click"/>
+                                                    <Button Content="删除" Style="{StaticResource DangerBtn}" Click="BtnFaFitHistDel_Click"/>
+                                                </WrapPanel>
+                                                </StackPanel>
                                                 <DockPanel>
                                                     <Label Content="平均秒" Width="96"/>
                                                     <TextBox x:Name="TxtFaFitSec" Text="10"/>
@@ -848,19 +1041,15 @@
                                                            TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
                                                 <WrapPanel Margin="0,4,0,4">
                                                     <Button x:Name="BtnFaFitAdd" Content="采点" Style="{StaticResource NeutralBtn}" Click="BtnFaFitAdd_Click"/>
-                                                    <Button Content="拟合a/b/c" Style="{StaticResource OkBtn}" Click="BtnFaFitGo_Click"/>
+                                                    <Button Content="生成文件" Style="{StaticResource NeutralBtn}" Click="BtnFaFitCsv_Click"/>
+                                                    <Button Content="从文件取点" Style="{StaticResource NeutralBtn}" Click="BtnFaFitCsvLoad_Click"/>
+                                                    <Button Content="保存算法" Style="{StaticResource NeutralBtn}" Click="BtnFaAlgoSave_Click"/>
+                                                    <Button Content="导入算法" Style="{StaticResource NeutralBtn}" Click="BtnFaAlgoLoad_Click"/>
                                                     <Button Content="清除采点" Style="{StaticResource NeutralBtn}" Click="BtnFaFitClr_Click"/>
                                                 </WrapPanel>
                                                 <TextBlock x:Name="LblFaFitPts" TextWrapping="Wrap" Foreground="{StaticResource Muted}"
-                                                           Text="多档标气采 FA 均值。1 档只定 c，3 档才有 a、b。"/>
-                                                <TextBlock Text="拟合历史（自动拟合后保存温度与 a/b/c、映射点；可选填入或删除）"
-                                                           TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,8,0,4"/>
-                                                <ComboBox x:Name="CmbFaFitHist"/>
-                                                <WrapPanel Margin="0,6,0,0">
-                                                    <Button Content="保存当前" Style="{StaticResource NeutralBtn}" Click="BtnFaFitHistSave_Click"/>
-                                                    <Button Content="填入" Style="{StaticResource OkBtn}" Click="BtnFaFitHistLoad_Click"/>
-                                                    <Button Content="删除" Style="{StaticResource DangerBtn}" Click="BtnFaFitHistDel_Click"/>
-                                                </WrapPanel>
+                                                           Text="勾选要参加拟合的档。例如只留 0 到 50 ppm，再点拟合。"/>
+                                                <StackPanel x:Name="SpFaFitPts" Margin="0,4,0,0"/>
                                             </StackPanel>
                                             <StackPanel x:Name="PnlFaPhys" Visibility="Collapsed">
                                                 <DockPanel>
@@ -875,6 +1064,54 @@
                                                     <Label Content="物理 c" Width="96"/>
                                                     <TextBox x:Name="TxtFaPhysC"/>
                                                 </DockPanel>
+                                            </StackPanel>
+                                            <StackPanel x:Name="PnlFaSplit" Visibility="Collapsed">
+                                                <TextBlock Text="两段都是 Span·(1−e^(−b·C^c)) 的反函数。输入是 FA₀。先算低段，低段结果小于分界 ppm 用低段，否则用高段。顶栏 C 旁边标出当前段。"
+                                                           TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,6,0,4"/>
+                                                <DockPanel Visibility="Collapsed">
+                                                    <TextBox x:Name="TxtSplitFa" Text="0.255"/>
+                                                    <TextBox x:Name="TxtSplitFa0" Text="0"/>
+                                                    <ComboBox x:Name="CmbSplitRank">
+                                                        <ComboBoxItem Content="一次"/>
+                                                        <ComboBoxItem Content="二次"/>
+                                                        <ComboBoxItem Content="三次" IsSelected="True"/>
+                                                    </ComboBox>
+                                                    <CheckBox x:Name="ChkSplitSpan" Content="SPAN参与拟合"/>
+                                                </DockPanel>
+                                                <DockPanel>
+                                                    <Label Content="分界 ppm" Width="96"/>
+                                                    <TextBox x:Name="TxtSplitGas" Text="100"/>
+                                                </DockPanel>
+                                                <DockPanel>
+                                                    <Label Content="低段 Span" Width="96"/>
+                                                    <TextBox x:Name="TxtSplitLoA" Text="0.428676"/>
+                                                </DockPanel>
+                                                <DockPanel>
+                                                    <Label Content="低段 b" Width="96"/>
+                                                    <TextBox x:Name="TxtSplitLoB" Text="0.00510573"/>
+                                                </DockPanel>
+                                                <DockPanel>
+                                                    <Label Content="低段 c" Width="96"/>
+                                                    <TextBox x:Name="TxtSplitLoC" Text="1.03239"/>
+                                                </DockPanel>
+                                                <DockPanel>
+                                                    <Label Content="高段 Span" Width="96"/>
+                                                    <TextBox x:Name="TxtSplitHiSpan" Text="0.594914"/>
+                                                </DockPanel>
+                                                <DockPanel>
+                                                    <Label Content="高段 b" Width="96"/>
+                                                    <TextBox x:Name="TxtSplitHiB" Text="0.00707348"/>
+                                                </DockPanel>
+                                                <DockPanel>
+                                                    <Label Content="高段 c" Width="96"/>
+                                                    <TextBox x:Name="TxtSplitHiC" Text="0.864587"/>
+                                                </DockPanel>
+                                                <WrapPanel Margin="0,4,0,4">
+                                                    <Button Content="拟合低段" Style="{StaticResource OkBtn}" Click="BtnSplitLo_Click"/>
+                                                    <Button Content="拟合高段" Style="{StaticResource OkBtn}" Click="BtnSplitHi_Click"/>
+                                                </WrapPanel>
+                                                <TextBlock x:Name="LblFaSplit" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
+                                                <StackPanel x:Name="SpFaSplitPts" Margin="0,4,0,0"/>
                                             </StackPanel>
                                             <TextBlock Text="4  增益" FontWeight="Bold" Margin="0,8,0,4"/>
                                             <TextBlock Text="10000 = 增益 1。物理写 0054，拟合写 0073。标气 ppm 在上方模型区填写（与采点共用）。"
@@ -899,6 +1136,93 @@
                                             </DockPanel>
                                             <WrapPanel Margin="0,4,0,0">
                                                 <Button Content="抓零偏" Style="{StaticResource OkBtn}" Click="BtnFaD_Click"/>
+                                            </WrapPanel>
+                                            <TextBlock Text="6  膨胀校正" FontWeight="Bold" Margin="0,12,0,4"/>
+                                            <TextBlock Text="FA′ = FA − z·(T−T0)。C = C′(FA′) × (1+α·(T−T0)) × (满度/10000) + d。关闭时仍用上面的温补，不写 0054。"
+                                                       TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
+                                            <CheckBox x:Name="ChkFaExp" Content="启用膨胀校正" Margin="4,0,4,4" Checked="ChkFaExp_Changed" Unchecked="ChkFaExp_Changed"/>
+                                            <StackPanel x:Name="PnlFaExpBody" Visibility="Collapsed">
+                                                <DockPanel>
+                                                    <Label Content="T0 ℃" Width="96"/>
+                                                    <TextBox x:Name="TxtFaExpT0" Text="24.1" LostFocus="ChkFaExp_Changed"/>
+                                                </DockPanel>
+                                                <DockPanel>
+                                                    <Label Content="z /℃" Width="96"/>
+                                                    <TextBox x:Name="TxtFaExpZ" Text="0" LostFocus="ChkFaExp_Changed"/>
+                                                </DockPanel>
+                                                <DockPanel>
+                                                    <Label Content="膨胀 α /℃" Width="96"/>
+                                                    <TextBox x:Name="TxtFaExpA" Text="0.003364" LostFocus="ChkFaExp_Changed"/>
+                                                </DockPanel>
+                                                <DockPanel>
+                                                    <Label Content="满度" Width="96"/>
+                                                    <TextBox x:Name="TxtFaExpSpan" Text="10000" LostFocus="ChkFaExp_Changed"/>
+                                                </DockPanel>
+                                                <WrapPanel Margin="0,4,0,4">
+                                                    <Button Content="按 T0 写理想气体 α" Style="{StaticResource OkBtn}" Click="BtnFaExpA_Click"/>
+                                                    <Button Content="按标气写满度" Style="{StaticResource OkBtn}" Click="BtnFaExpSpan_Click"/>
+                                                </WrapPanel>
+                                                <TextBlock Text="温度稳住再点。读数按 FA 排序，去掉两端约 20%，平均中间 60%～80%。FA 和气体温度用同一批点。零气只拟合 z，浓度档用这个 z 再拟合膨胀 α。"
+                                                           TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,4,0,4"/>
+                                                <DockPanel>
+                                                    <Label Content="标气 ppm" Width="96"/>
+                                                    <TextBox x:Name="TxtFaExpGas" Text="0"/>
+                                                </DockPanel>
+                                                <DockPanel>
+                                                    <Label Content="平均秒" Width="96"/>
+                                                    <TextBox x:Name="TxtFaExpSec" Text="10"/>
+                                                </DockPanel>
+                                                <WrapPanel Margin="0,4,0,4">
+                                                    <Button x:Name="BtnFaExpSamp" Content="本档采点" Style="{StaticResource NeutralBtn}" Click="BtnFaExpSamp_Click"/>
+                                                    <Button Content="清除阶梯" Style="{StaticResource NeutralBtn}" Click="BtnFaExpClr_Click"/>
+                                                </WrapPanel>
+                                                <TextBlock x:Name="LblFaExpLive" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
+                                                <StackPanel x:Name="SpFaExpPts"/>
+                                                <WrapPanel Margin="0,6,0,2">
+                                                    <Button Content="用零气拟合 z" Style="{StaticResource OkBtn}" Click="BtnFaExpZ_Click"/>
+                                                </WrapPanel>
+                                                <TextBlock x:Name="LblFaExpZ" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
+                                                <WrapPanel Margin="0,2,0,2">
+                                                    <Button Content="用浓度档拟合 α" Style="{StaticResource OkBtn}" Click="BtnFaExpAlpha_Click"/>
+                                                </WrapPanel>
+                                                <TextBlock x:Name="LblFaExpA" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
+                                            </StackPanel>
+                                            <TextBlock Text="7  浓度温漂" FontWeight="Bold" Margin="0,12,0,4"/>
+                                            <TextBlock Text="只吃通道归一后的 FA，反解 FA₀。ΔT = T − T0。α2·ΔT·FA₀² + (1+α1·ΔT+β1·ΔT²)·FA₀ + (α0·ΔT+β0·ΔT²−FA) = 0。取离测到的 FA 最近、且在 −0.05～1.2 的根。α2·ΔT 很小时改为 FA₀ = (FA−α0·ΔT−β0·ΔT²) / (1+α1·ΔT+β1·ΔT²)。α、β 来自五瓶气各温度台阶的正向拟合，斜率随温度位置变化。解出 FA₀ 后按当前浓度模型算 C。模型选两段反演时才用低段 Span 0.428676、b 0.00510573、c 1.03239，高段 Span 0.594914、b 0.00707348、c 0.864587，小于 100 ppm 用低段。启用后不再走膨胀 z。温漂试验采集时关掉。"
+                                                       TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
+                                            <CheckBox x:Name="ChkFaQuad" Content="启用浓度温漂" IsChecked="True" Margin="4,0,4,4"
+                                                      Checked="ChkFaQuad_Changed" Unchecked="ChkFaQuad_Changed"/>
+                                            <DockPanel>
+                                                <Label Content="T0 ℃" Width="96"/>
+                                                <TextBox x:Name="TxtFaQuadT0" Text="25" LostFocus="ChkFaQuad_Changed"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="α0 /℃" Width="96"/>
+                                                <TextBox x:Name="TxtFaQuadA0" Text="9.8968838e-5" LostFocus="ChkFaQuad_Changed"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="α1 /℃" Width="96"/>
+                                                <TextBox x:Name="TxtFaQuadA1" Text="-0.0017075873" LostFocus="ChkFaQuad_Changed"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="α2 /℃" Width="96"/>
+                                                <TextBox x:Name="TxtFaQuadA2" Text="0.014483347" LostFocus="ChkFaQuad_Changed"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="β0 /℃²" Width="96"/>
+                                                <TextBox x:Name="TxtFaQuadBt0" Text="-9.0628586e-7" LostFocus="ChkFaQuad_Changed"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="β1 /℃²" Width="96"/>
+                                                <TextBox x:Name="TxtFaQuadBt1" Text="-5.5565344e-6" LostFocus="ChkFaQuad_Changed"/>
+                                            </DockPanel>
+                                            <WrapPanel Margin="0,4,0,0">
+                                                <Button Content="填入本次温漂" Style="{StaticResource OkBtn}" Click="BtnFaQuadFill_Click"
+                                                        ToolTip="填入 2026-12-18 合成温漂：T0=25，α0 α1 α2 β0 β1。同时填到寄存器页 00F0–00F9，不写探头。"/>
+                                                <Button Content="写入寄存器" Style="{StaticResource PrimaryBtn}" Click="BtnFaQuadWriteReg_Click"
+                                                        ToolTip="把这里的 α0 α1 α2 β0 β1 写入探头 00F0–00F9。"/>
+                                                <Button Content="从寄存器读取" Style="{StaticResource OkBtn}" Click="BtnFaQuadReadReg_Click"
+                                                        ToolTip="读取探头 00F0–00F9，填到这里的 α0 α1 α2 β0 β1。"/>
                                             </WrapPanel>
                                         </StackPanel>
                                         <StackPanel x:Name="PanFlt" Visibility="Collapsed">
@@ -956,6 +1280,8 @@
                                                         ToolTip="先设切点，再删掉该时刻之前的数据。"/>
                                                 <Button Content="删此后" Style="{StaticResource NeutralBtn}" Click="BtnCropAfter_Click" Margin="2,1" Padding="8,2" MinHeight="26"
                                                         ToolTip="先设切点，再删掉该时刻之后的数据。"/>
+                                                <Button Content="删除此点" Style="{StaticResource NeutralBtn}" Click="BtnDropPoint_Click" Margin="2,1" Padding="8,2" MinHeight="26"
+                                                        ToolTip="只删除切点这一时刻。后面的点保持原值，不重新滤波。"/>
                                             </WrapPanel>
                                             <TextBlock x:Name="LblCrop" Text="" TextWrapping="Wrap" Margin="0,6,0,10" Foreground="{StaticResource Muted}"/>
                                             <Button Content="重置缩放" Style="{StaticResource NeutralBtn}" Click="BtnZoomReset_Click" HorizontalAlignment="Left" Margin="2,1" Padding="8,2" MinHeight="26"/>
@@ -1103,7 +1429,7 @@
                             </StackPanel>
                         </GroupBox>
                     </StackPanel>
-                    <scott:WpfPlot x:Name="PlotFlt" Grid.Column="1"/>
+                    <scott:WpfPlot x:Name="PlotFlt" Grid.Column="1" PreviewMouseWheel="Plot_UserZoom"/>
                 </Grid>
             </TabItem>
             <TabItem Header="温差关系" x:Name="TabRel">
@@ -1131,7 +1457,7 @@
                         <TextBlock x:Name="LblRel" TextWrapping="Wrap" Margin="0,12,0,0"
                                    Foreground="{StaticResource Accent}"/>
                     </StackPanel>
-                    <scott:WpfPlot x:Name="PlotRel" Grid.Column="1"/>
+                    <scott:WpfPlot x:Name="PlotRel" Grid.Column="1" PreviewMouseWheel="Plot_UserZoom"/>
                 </Grid>
             </TabItem>
             <TabItem Header="信号分析" x:Name="TabSig">

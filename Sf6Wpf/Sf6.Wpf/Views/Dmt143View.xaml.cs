@@ -65,6 +65,9 @@ namespace Sf6.Wpf.Views
         private Dmt143ChartView Chart;
         private Dmt143RecView Rec;
         private t_DmtUiCfg CfgMem;
+        private readonly object LogGate = new object();
+        private readonly StringBuilder LogPend = new StringBuilder();
+        private int LogPendOn;
         private DateTime NextRec = DateTime.MinValue;
 
         #endregion
@@ -895,16 +898,70 @@ namespace Sf6.Wpf.Views
 
         private void PushLog(string line)
         {
-            TxtLog.AppendText(line + "\r\n");
-            switch (TxtLog.LineCount > 400 ? 1 : 0)
+            lock (LogGate)
+            {
+                LogPend.Append(line);
+                LogPend.Append("\r\n");
+                switch (LogPendOn == 1 ? 1 : 0)
+                {
+                    case 1:
+                        return;
+                    default:
+                        LogPendOn = 1;
+                        break;
+                }
+            }
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, new Action(FlushLogBox));
+        }
+
+        private void FlushLogBox()
+        {
+            string chunk;
+            int more;
+            lock (LogGate)
+            {
+                chunk = LogPend.ToString();
+                LogPend.Clear();
+                LogPendOn = 0;
+            }
+            switch (chunk.Length > 0 ? 1 : 0)
             {
                 case 1:
-                    TxtLog.Text = "";
+                    TxtLog.AppendText(chunk);
+                    switch (TxtLog.LineCount > 400 ? 1 : 0)
+                    {
+                        case 1:
+                            TxtLog.Text = "";
+                            break;
+                        default:
+                            break;
+                    }
+                    TxtLog.ScrollToEnd();
                     break;
                 default:
                     break;
             }
-            TxtLog.ScrollToEnd();
+            more = 0;
+            lock (LogGate)
+            {
+                switch ((LogPend.Length > 0) && (LogPendOn == 0) ? 1 : 0)
+                {
+                    case 1:
+                        LogPendOn = 1;
+                        more = 1;
+                        break;
+                    default:
+                        break;
+                }
+            }
+            switch (more)
+            {
+                case 1:
+                    Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, new Action(FlushLogBox));
+                    break;
+                default:
+                    break;
+            }
         }
 
         private void UiLink(bool on, string port)

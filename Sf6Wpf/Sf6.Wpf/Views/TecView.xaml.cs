@@ -625,6 +625,13 @@ namespace Sf6.Wpf.Views
         {
             int k;
             t_RtBin b;
+            switch (double.IsNaN(r) || double.IsNaN(t) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
             k = (int)Math.Round(t / BinW);
             switch (Bins.TryGetValue(k, out b) ? 1 : 0)
             {

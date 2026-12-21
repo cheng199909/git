@@ -105,6 +105,30 @@ namespace ModbusASCIIClient.Services
         public double FloorPpm { get { return FloorX100 / 100.0; } }
     }
 
+    /* H1|UC 标定采样 */
+    public sealed class t_CalUc
+    {
+        public string Kind = "T";
+        public int Seq;
+        public double SetC;
+        public double ActC;
+        public int A;
+        public int B;
+        public bool MissA;
+        public bool MissB;
+        public double RawPpm;
+        public double TmodC;
+        public bool HasPtc;
+        public int Ptc;
+    }
+
+    public sealed class t_CalRegRead
+    {
+        public ushort Addr;
+        public ushort Val;
+        public bool Miss;
+    }
+
     /* H1|T0 基准校准温度：0074，℃×100，默认 2500=25℃ */
     public sealed class t_HostT0Parm
     {
@@ -158,6 +182,7 @@ namespace ModbusASCIIClient.Services
         public event Action<string> LogMessage;
         public event Action<string> RawFrame;
         public event Action<Dictionary<string, double>> UplinkSample;
+        public event Action<t_CalUc> CalSample;
         public bool IsConnected
         {
             get { return (_port != null) && _port.IsOpen; }
@@ -200,16 +225,18 @@ namespace ModbusASCIIClient.Services
                     Log("=== HostClient H1_V7 compatible ===");
                     Log("注意: 这里必须是 PC侧A39 的USB-TTL口，不是设备调试串口(msh)");
                     Log("快读 H1|RD|C | 全量 H1|RD|F | 主动上报 H1|UP|ON|<ms>");
-                    Log("地址对称 16/16；配置A39时 M0=M1=GND@9600");
+                    Log("配置A39：MD0与MD1都接地，串口 9600。透传时 MD0接VCC、MD1接地，串口 115200。");
                     ok = true;
                 }
                 catch (UnauthorizedAccessException)
                 {
                     Log("连接失败: " + portName + " 被占用。请关闭 Serial Port Utility/其它串口助手后再连");
+                    DropFailedPort();
                 }
                 catch (Exception ex)
                 {
                     Log("连接失败: " + ex.Message);
+                    DropFailedPort();
                 }
             }
             return ok;
@@ -277,27 +304,55 @@ namespace ModbusASCIIClient.Services
                     {
                         throw new InvalidOperationException("串口未连接");
                     }
-                    Log("配置PC A39(须 M0=M1=GND, COM=9600)");
+                    Log("配置PC A39：模式脚都接地，串口必须是 9600");
+                    if (_port.BaudRate != 9600)
+                    {
+                        Log("当前波特率是 " + _port.BaudRate.ToString(CultureInfo.InvariantCulture)
+                            + "，配置口只认 9600。请断开后改成 9600 再配。");
+                        return false;
+                    }
                     int okCnt = 0;
+                    int addrOk = 0;
+                    bool baudOk;
                     okCnt += WriteReg(0x07, new byte[] { 0x00, 0x01 }) ? 1 : 0;
                     Thread.Sleep(50);
                     okCnt += WriteReg(0x0E, new byte[] { 230 }) ? 1 : 0;
                     Thread.Sleep(50);
-                    okCnt += WriteReg(0x18, new byte[] { cfg.LocalGroup }) ? 1 : 0;
+                    /* 与设备固件相同：0x04 写 115200，第三字节按固件固定为 0x01 */
+                    baudOk = WriteRegRaw(new byte[] { 0x80, 0x04, 0x01, 0x00, 0x01, 0xC2, 0x00 });
+                    Thread.Sleep(80);
+                    addrOk += WriteReg(0x18, new byte[] { cfg.LocalGroup }) ? 1 : 0;
                     Thread.Sleep(50);
-                    okCnt += WriteReg(0x19, new byte[] { cfg.LocalAddr }) ? 1 : 0;
+                    addrOk += WriteReg(0x19, new byte[] { cfg.LocalAddr }) ? 1 : 0;
                     Thread.Sleep(50);
-                    okCnt += WriteReg(0x1A, new byte[] { cfg.TargetGroup }) ? 1 : 0;
+                    addrOk += WriteReg(0x1A, new byte[] { cfg.TargetGroup }) ? 1 : 0;
                     Thread.Sleep(50);
-                    okCnt += WriteReg(0x1B, new byte[] { cfg.TargetAddr }) ? 1 : 0;
+                    addrOk += WriteReg(0x1B, new byte[] { cfg.TargetAddr }) ? 1 : 0;
                     Thread.Sleep(50);
                     int packed = (cfg.Channel << 5) | (cfg.Power << 3) | cfg.AirSpeed;
                     okCnt += WriteReg(0x06, new byte[] { (byte)((packed >> 8) & 0xFF), (byte)(packed & 0xFF) }) ? 1 : 0;
-                    Log(okCnt >= 3
-                        ? ("A39配置OK 本地" + cfg.LocalGroup + "/" + cfg.LocalAddr +
-                           " 目标" + cfg.TargetGroup + "/" + cfg.TargetAddr)
-                        : "A39配置失败(仍在透传? 把M0M1接地)");
-                    ok = okCnt >= 3;
+                    Thread.Sleep(50);
+                    okCnt += WriteReg(0x20, new byte[] { 0x01 }) ? 1 : 0;
+                    Thread.Sleep(400);
+                    ok = baudOk && (addrOk == 4);
+                    if (ok)
+                    {
+                        Log("A39配置OK 本地" + cfg.LocalGroup + "/" + cfg.LocalAddr
+                            + " 目标" + cfg.TargetGroup + "/" + cfg.TargetAddr
+                            + " 信道" + cfg.Channel.ToString(CultureInfo.InvariantCulture)
+                            + " 空速码" + cfg.AirSpeed.ToString(CultureInfo.InvariantCulture)
+                            + " 串口已写 115200");
+                        Log("透传接线：MD0接VCC(高)，MD1接地(低)。AUX空闲后再断线，改 115200 重连。");
+                        Log("A39-T400 30dBm 发射电流大，模块 VCC 请用 5V 且地线够粗，勿只靠 USB-TTL 的 3.3V。");
+                    }
+                    else
+                    {
+                        Log("A39配置失败 波特率"
+                            + (baudOk ? "OK" : "无应答")
+                            + " 地址 " + addrOk.ToString(CultureInfo.InvariantCulture) + "/4"
+                            + " 其它 " + okCnt.ToString(CultureInfo.InvariantCulture)
+                            + "。确认两个模式脚接地，串口是 9600。");
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -319,6 +374,10 @@ namespace ModbusASCIIClient.Services
             {
                 try
                 {
+                    if (!IsConnected)
+                    {
+                        return map;
+                    }
                     int[] vals = fast ? ReadFastUnlocked() : ReadSnapUnlocked();
                     MarkOk();
                     if (!QuietLog)
@@ -425,6 +484,7 @@ namespace ModbusASCIIClient.Services
             int n = 0;
             int take = 0;
             List<Dictionary<string, double>> batch = new List<Dictionary<string, double>>();
+            List<t_CalUc> cal = new List<t_CalUc>();
             lock (_lock)
             {
                 try
@@ -438,15 +498,27 @@ namespace ModbusASCIIClient.Services
                             while ((_port.BytesToRead > 0) && (take < 8))
                             {
                                 string resp = ReadFrameUnlocked(80);
+                                string[] lines;
+                                int li;
                                 if (string.IsNullOrEmpty(resp))
                                 {
                                     break;
                                 }
-                                if (resp.IndexOf("H1|UP|", StringComparison.OrdinalIgnoreCase) >= 0)
+                                lines = resp.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                                for (li = 0; li < lines.Length; li++)
                                 {
-                                    batch.Add(ParseFastLike(resp, "H1|UP|"));
-                                    MarkOk();
-                                    n++;
+                                    if (lines[li].IndexOf("H1|UC|", StringComparison.OrdinalIgnoreCase) >= 0)
+                                    {
+                                        cal.Add(ParseCalUc(lines[li]));
+                                        MarkOk();
+                                        n++;
+                                    }
+                                    else if (lines[li].IndexOf("H1|UP|", StringComparison.OrdinalIgnoreCase) >= 0)
+                                    {
+                                        batch.Add(ParseFastLike(lines[li], "H1|UP|"));
+                                        MarkOk();
+                                        n++;
+                                    }
                                 }
                                 take++;
                             }
@@ -463,7 +535,19 @@ namespace ModbusASCIIClient.Services
                 }
             }
             Action<Dictionary<string, double>> h = UplinkSample;
+            Action<t_CalUc> hc = CalSample;
             int i;
+            for (i = 0; i < cal.Count; i++)
+            {
+                switch (hc != null ? 1 : 0)
+                {
+                    case 1:
+                        hc(cal[i]);
+                        break;
+                    default:
+                        break;
+                }
+            }
             for (i = 0; i < batch.Count; i++)
             {
                 switch (h != null ? 1 : 0)
@@ -660,12 +744,545 @@ namespace ModbusASCIIClient.Services
             return ok;
         }
 
+        /* 标定采样：kind = T / A / C，周期毫秒 */
+        public bool CmdCal(string kind, int periodMs)
+        {
+            bool ok = false;
+            string k;
+            k = (kind ?? "").Trim().ToUpperInvariant();
+            if ((k != "T") && (k != "A") && (k != "C"))
+            {
+                Log("CAL类型非法 " + kind);
+                return false;
+            }
+            if (periodMs < 500)
+            {
+                periodMs = 1000;
+            }
+            if (periodMs > 2000)
+            {
+                periodMs = 2000;
+            }
+            lock (_lock)
+            {
+                if (!IsConnected) { return false; }
+                ok = SendCalUnlocked(k, periodMs);
+            }
+            return ok;
+        }
+
+        public bool CmdCalOff()
+        {
+            bool ok = false;
+            lock (_lock)
+            {
+                if (!IsConnected) { return false; }
+                ok = SendCalOffUnlocked();
+            }
+            return ok;
+        }
+
+        public bool CmdSetTecSw(bool on)
+        {
+            bool ok = false;
+            string body;
+            body = on ? "TEC|ON" : "TEC|OFF";
+            lock (_lock)
+            {
+                int tryN;
+                if (!IsConnected) { return false; }
+                tryN = 0;
+                while ((tryN < 3) && !ok)
+                {
+                    ok = SendSetBodyUnlocked(body);
+                    tryN++;
+                }
+            }
+            return ok;
+        }
+
+        /* 机内 TEC 设温，x10 = ℃×10，0..600 */
+        public bool CmdSetTecX10(int x10)
+        {
+            bool ok = false;
+            if ((x10 < 0) || (x10 > 600))
+            {
+                Log("TEC温度非法 x10=" + x10);
+                return false;
+            }
+            lock (_lock)
+            {
+                int tryN;
+                if (!IsConnected) { return false; }
+                tryN = 0;
+                while ((tryN < 3) && !ok)
+                {
+                    ok = SendSetBodyUnlocked("TEC|" + x10.ToString(CultureInfo.InvariantCulture));
+                    tryN++;
+                    if (!ok && (tryN < 3))
+                    {
+                        Log("设温未确认，重试 " + tryN.ToString(CultureInfo.InvariantCulture));
+                    }
+                }
+            }
+            return ok;
+        }
+
+        public bool CmdSetAir(int index)
+        {
+            bool ok = false;
+            if ((index < 0) || (index > 3))
+            {
+                return false;
+            }
+            lock (_lock)
+            {
+                int tryN;
+                if (!IsConnected) { return false; }
+                tryN = 0;
+                while ((tryN < 2) && !ok)
+                {
+                    ok = SendSetBodyUnlocked("AIR|" + index.ToString(CultureInfo.InvariantCulture));
+                    tryN++;
+                }
+            }
+            return ok;
+        }
+
+        public bool WriteCalRegs(IList<KeyValuePair<ushort, ushort>> regs)
+        {
+            bool ok = false;
+            int i;
+            int n;
+            List<KeyValuePair<ushort, ushort>> pack;
+            if ((regs == null) || (regs.Count == 0))
+            {
+                return false;
+            }
+            lock (_lock)
+            {
+                if (!IsConnected) { return false; }
+                ok = true;
+                i = 0;
+                while ((i < regs.Count) && ok)
+                {
+                    pack = new List<KeyValuePair<ushort, ushort>>();
+                    pack.Add(regs[i]);
+                    i++;
+                    while ((i < regs.Count) && (pack.Count < 4)
+                        && (regs[i].Key == (ushort)(pack[pack.Count - 1].Key + 1)))
+                    {
+                        pack.Add(regs[i]);
+                        i++;
+                    }
+                    n = pack.Count;
+                    ok = SendRgWriteUnlocked(pack);
+                    if (!ok)
+                    {
+                        Log("写标定寄存器未确认，重试本包 " + n.ToString(CultureInfo.InvariantCulture) + " 个");
+                        ok = SendRgWriteUnlocked(pack);
+                    }
+                    if (!ok)
+                    {
+                        Log("写标定寄存器失败，本包 " + n.ToString(CultureInfo.InvariantCulture) + " 个未确认");
+                    }
+                }
+            }
+            return ok;
+        }
+
+        public List<t_CalRegRead> ReadCalAll()
+        {
+            List<t_CalRegRead> rows;
+            rows = new List<t_CalRegRead>();
+            lock (_lock)
+            {
+                if (!IsConnected) { return rows; }
+                rows = ReadCalAllUnlocked();
+            }
+            return rows;
+        }
+
+        private bool SendCalUnlocked(string kind, int periodMs)
+        {
+            bool ok = false;
+            string frame;
+            string resp;
+            try
+            {
+                frame = "H1|UP|CAL|" + kind + "|" + periodMs.ToString(CultureInfo.InvariantCulture) + "\r\n";
+                ClearRx();
+                _port.Write(frame);
+                Log("[Tx] " + frame.Trim());
+                resp = ReadAckUnlocked(_timeoutMs);
+                LogRx(resp);
+                VerifyCrcInFrame(resp);
+                ok = (resp.IndexOf("H1|ACK|CAL|" + kind + "|", StringComparison.OrdinalIgnoreCase) >= 0)
+                    && (resp.IndexOf("|ERR|", StringComparison.OrdinalIgnoreCase) < 0);
+            }
+            catch (Exception ex)
+            {
+                Log("CAL配置失败: " + ex.Message);
+            }
+            return ok;
+        }
+
+        private bool SendCalOffUnlocked()
+        {
+            bool ok = false;
+            string frame;
+            string resp;
+            try
+            {
+                frame = "H1|UP|CAL|OFF\r\n";
+                ClearRx();
+                _port.Write(frame);
+                Log("[Tx] " + frame.Trim());
+                resp = ReadAckUnlocked(_timeoutMs);
+                LogRx(resp);
+                VerifyCrcInFrame(resp);
+                ok = (resp.IndexOf("H1|ACK|CAL|OFF|", StringComparison.OrdinalIgnoreCase) >= 0);
+            }
+            catch (Exception ex)
+            {
+                Log("CAL关闭失败: " + ex.Message);
+            }
+            return ok;
+        }
+
+        private bool SendRgWriteUnlocked(List<KeyValuePair<ushort, ushort>> pack)
+        {
+            bool ok = false;
+            StringBuilder body;
+            string frame;
+            string resp;
+            int i;
+            body = new StringBuilder();
+            body.Append("RG|");
+            body.Append(pack.Count.ToString(CultureInfo.InvariantCulture));
+            body.Append('|');
+            for (i = 0; i < pack.Count; i++)
+            {
+                body.Append(pack[i].Key.ToString("X4", CultureInfo.InvariantCulture));
+                body.Append(',');
+                body.Append(((int)pack[i].Value).ToString(CultureInfo.InvariantCulture));
+                body.Append('|');
+            }
+            try
+            {
+                frame = "H1|SET|" + body.ToString() + "\r\n";
+                ClearRx();
+                _port.Write(frame);
+                Log("[Tx] " + frame.Trim());
+                Thread.Sleep(80);
+                resp = ReadAckUnlocked(20000);
+                LogRx(resp);
+                if (string.IsNullOrEmpty(resp))
+                {
+                    MarkFail("写寄存器无应答");
+                }
+                else
+                {
+                    VerifyCrcInFrame(resp);
+                    ok = (resp.IndexOf("H1|ACK|RG|" + pack.Count.ToString(CultureInfo.InvariantCulture) + "|", StringComparison.OrdinalIgnoreCase) >= 0)
+                        && (resp.IndexOf("|ERR|", StringComparison.OrdinalIgnoreCase) < 0);
+                    if (!ok)
+                    {
+                        MarkFail(resp);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MarkFail(ex.Message);
+                Log("RG写失败: " + ex.Message);
+            }
+            return ok;
+        }
+
+        private List<t_CalRegRead> ReadCalAllUnlocked()
+        {
+            List<t_CalRegRead> rows;
+            string frame;
+            rows = new List<t_CalRegRead>();
+            frame = "H1|RG|ALL\r\n";
+            SendCalOffUnlocked();
+            Thread.Sleep(250);
+            rows = ReadRgAllOnce(frame);
+            if (CountRgMiss(rows) > 0)
+            {
+                Thread.Sleep(200);
+                MergeRgPrefer(rows, ReadRgAllOnce(frame));
+            }
+            Log("RG|ALL 解析 " + rows.Count.ToString(CultureInfo.InvariantCulture)
+                + " 个，仍缺测 " + CountRgMiss(rows).ToString(CultureInfo.InvariantCulture));
+            return rows;
+        }
+
+        private List<t_CalRegRead> ReadRgAllOnce(string frame)
+        {
+            List<t_CalRegRead> rows;
+            StringBuilder acc;
+            string resp;
+            string one;
+            string pay;
+            DateTime deadline;
+            int done;
+            int endMiss;
+            rows = new List<t_CalRegRead>();
+            acc = new StringBuilder();
+            ClearRx();
+            _port.Write(frame);
+            Log("[Tx] " + frame.Trim());
+            deadline = DateTime.UtcNow.AddMilliseconds(45000);
+            done = 0;
+            endMiss = -1;
+            while ((done == 0) && (DateTime.UtcNow < deadline))
+            {
+                resp = ReadFrameUnlocked((int)Math.Max(1, (deadline - DateTime.UtcNow).TotalMilliseconds));
+                if (string.IsNullOrEmpty(resp))
+                {
+                    continue;
+                }
+                acc.Append(resp);
+                while (done == 0)
+                {
+                    one = TakeOneHostFrame(acc);
+                    if (one == null)
+                    {
+                        break;
+                    }
+                    pay = StxPay(one);
+                    if (pay.IndexOf("H1|UC|", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        OfferUc(pay);
+                    }
+                    if (pay.IndexOf("H1|OK|RG|END|", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        LogRx(pay);
+                        endMiss = TakeRgEndMiss(pay);
+                        done = 1;
+                        break;
+                    }
+                    if (pay.IndexOf("H1|OK|RG|", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        LogRx(pay);
+                        TakeRgPairs(pay, rows);
+                    }
+                }
+            }
+            if (endMiss > 0)
+            {
+                Log("RG|ALL 设备报缺测 " + endMiss.ToString(CultureInfo.InvariantCulture));
+            }
+            return rows;
+        }
+
+        private static int CountRgMiss(List<t_CalRegRead> rows)
+        {
+            int i;
+            int n;
+            n = 0;
+            if (rows == null)
+            {
+                return 0;
+            }
+            for (i = 0; i < rows.Count; i++)
+            {
+                if ((rows[i] != null) && rows[i].Miss)
+                {
+                    n++;
+                }
+            }
+            return n;
+        }
+
+        private static void MergeRgPrefer(List<t_CalRegRead> dst, List<t_CalRegRead> src)
+        {
+            int i;
+            int j;
+            t_CalRegRead hit;
+            if ((dst == null) || (src == null))
+            {
+                return;
+            }
+            for (i = 0; i < src.Count; i++)
+            {
+                if (src[i] == null)
+                {
+                    continue;
+                }
+                hit = null;
+                for (j = 0; j < dst.Count; j++)
+                {
+                    if ((dst[j] != null) && (dst[j].Addr == src[i].Addr))
+                    {
+                        hit = dst[j];
+                        break;
+                    }
+                }
+                if (hit == null)
+                {
+                    dst.Add(src[i]);
+                }
+                else if (!src[i].Miss)
+                {
+                    hit.Val = src[i].Val;
+                    hit.Miss = false;
+                }
+            }
+        }
+
+        /* ReadFrameUnlocked 在第一个 ETX 就返回，尾部可能还粘着下一包的开头。只取出完整包，剩下的留给下一次。 */
+        private static string TakeOneHostFrame(StringBuilder acc)
+        {
+            string all;
+            int etx;
+            int nl;
+            int cut;
+            string one;
+            if ((acc == null) || (acc.Length == 0))
+            {
+                return null;
+            }
+            all = acc.ToString();
+            etx = all.IndexOf("ETX", StringComparison.OrdinalIgnoreCase);
+            nl = all.IndexOf('\n');
+            cut = -1;
+            if (etx >= 0)
+            {
+                cut = etx + 3;
+            }
+            if ((nl >= 0) && ((cut < 0) || (nl + 1 < cut)))
+            {
+                cut = nl + 1;
+            }
+            if (cut < 0)
+            {
+                return null;
+            }
+            one = all.Substring(0, cut);
+            acc.Remove(0, cut);
+            return one.Trim();
+        }
+
+        private static int TakeRgEndMiss(string resp)
+        {
+            string body;
+            string[] parts;
+            int miss;
+            body = ExtractH1Body(resp, "H1|OK|RG|END|");
+            parts = body.Split('|');
+            miss = -1;
+            /* H1|OK|RG|END|sum|miss|crc */
+            if ((parts.Length >= 6) && int.TryParse(parts[5], NumberStyles.Integer, CultureInfo.InvariantCulture, out miss))
+            {
+                return miss;
+            }
+            return -1;
+        }
+
+        private static void TakeRgPairs(string resp, List<t_CalRegRead> rows)
+        {
+            string body;
+            string[] parts;
+            int i;
+            int n;
+            string[] pair;
+            t_CalRegRead row;
+            ushort addr;
+            ushort val;
+            body = ExtractH1Body(resp, "H1|OK|RG|");
+            parts = body.Split('|');
+            if (parts.Length < 4)
+            {
+                return;
+            }
+            if (!int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out n))
+            {
+                return;
+            }
+            for (i = 0; (i < n) && ((4 + i) < parts.Length); i++)
+            {
+                pair = parts[4 + i].Split(',');
+                if (pair.Length < 2)
+                {
+                    continue;
+                }
+                if (!ushort.TryParse(pair[0], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out addr))
+                {
+                    continue;
+                }
+                row = new t_CalRegRead();
+                row.Addr = addr;
+                if (pair[1].Equals("MISS", StringComparison.OrdinalIgnoreCase))
+                {
+                    row.Miss = true;
+                    row.Val = 0;
+                }
+                else if (ushort.TryParse(pair[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out val))
+                {
+                    row.Val = val;
+                }
+                rows.Add(row);
+            }
+        }
+
+        private static t_CalUc ParseCalUc(string resp)
+        {
+            string body;
+            string[] parts;
+            t_CalUc s;
+            int a;
+            int b;
+            int raw;
+            int setx;
+            int actx;
+            int tmod;
+            body = ExtractH1Body(resp, "H1|UC|");
+            VerifyBodyCrc(body);
+            parts = body.Split('|');
+            if (parts.Length < 10)
+            {
+                throw new InvalidOperationException("UC字段不足");
+            }
+            s = new t_CalUc();
+            s.Kind = parts[2];
+            int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out s.Seq);
+            int.TryParse(parts[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out setx);
+            int.TryParse(parts[5], NumberStyles.Integer, CultureInfo.InvariantCulture, out actx);
+            int.TryParse(parts[6], NumberStyles.Integer, CultureInfo.InvariantCulture, out a);
+            int.TryParse(parts[7], NumberStyles.Integer, CultureInfo.InvariantCulture, out b);
+            int.TryParse(parts[8], NumberStyles.Integer, CultureInfo.InvariantCulture, out raw);
+            int.TryParse(parts[9], NumberStyles.Integer, CultureInfo.InvariantCulture, out tmod);
+            s.SetC = setx / 10.0;
+            s.ActC = actx / 10.0;
+            s.A = a;
+            s.B = b;
+            s.MissA = (a < 0);
+            s.MissB = (b < 0);
+            s.RawPpm = raw / 100.0;
+            s.TmodC = tmod / 100.0;
+            s.HasPtc = false;
+            s.Ptc = -1;
+            if (parts.Length >= 12)
+            {
+                int ptc;
+                if (int.TryParse(parts[10], NumberStyles.Integer, CultureInfo.InvariantCulture, out ptc))
+                {
+                    s.HasPtc = true;
+                    s.Ptc = ptc;
+                }
+            }
+            return s;
+        }
+
         public bool CmdSetProbeParm(int filtMode, int lockin)
         {
             return CmdSetProbeParm(filtMode, lockin, -1);
         }
 
-        /* concModel：0/1 写 006A；-1 表示不改模型（兼容旧固件两参数） */
+        /* concModel：0～3 写 006A；-1 表示不改模型（兼容旧固件两参数） */
         public bool CmdSetProbeParm(int filtMode, int lockin, int concModel)
         {
             bool ok = false;
@@ -676,7 +1293,7 @@ namespace ModbusASCIIClient.Services
                 Log("PRB参数非法 filt=" + filtMode + " lock=" + lockin);
                 return false;
             }
-            if ((concModel != -1) && (concModel != 0) && (concModel != 1))
+            if ((concModel != -1) && ((concModel < 0) || (concModel > 3)))
             {
                 Log("PRB参数非法 model=" + concModel);
                 return false;
@@ -1340,7 +1957,7 @@ namespace ModbusASCIIClient.Services
             }
             p.Ok = (p.Filt50 >= 0) && (p.Filt50 <= 1)
                 && (p.Lock50 >= 1) && (p.Lock50 <= ushort.MaxValue);
-            if (p.Ok && (p.ConcModel >= 0) && (p.ConcModel > 1))
+            if (p.Ok && (p.ConcModel >= 0) && (p.ConcModel > 3))
             {
                 p.Ok = false;
                 p.Error = "VERIFY";
@@ -1565,6 +2182,10 @@ namespace ModbusASCIIClient.Services
             int maxRetry = QuietLog ? 1 : 3;
             int waitMs = FastWait(QuietLog);
             Exception last = null;
+            if ((_port == null) || !_port.IsOpen)
+            {
+                throw new InvalidOperationException("串口未连接");
+            }
             while (retry < maxRetry)
             {
                 try
@@ -1785,6 +2406,10 @@ namespace ModbusASCIIClient.Services
             {
                 body = ExtractH1Body(resp, "H1|UP|");
             }
+            else if (resp.IndexOf("H1|UC|", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                body = ExtractH1Body(resp, "H1|UC|");
+            }
             else
             {
                 return;
@@ -1889,8 +2514,14 @@ namespace ModbusASCIIClient.Services
             {
                 throw new InvalidOperationException("序号不符 expect=" + seq + " got=" + gotSeq);
             }
-            int[] vals = new int[DeviceHostRegMap.SnapCount];
-            for (int i = 0; i < DeviceHostRegMap.FastCount; i++)
+            int nfast = DeviceHostRegMap.FastCount;
+            int[] vals;
+            if (parts.Length >= 13)
+            {
+                nfast = DeviceHostRegMap.FastCount + 2;
+            }
+            vals = new int[nfast];
+            for (int i = 0; i < nfast; i++)
             {
                 vals[i] = int.Parse(parts[4 + i].Trim(), CultureInfo.InvariantCulture);
             }
@@ -1908,8 +2539,14 @@ namespace ModbusASCIIClient.Services
                 throw new InvalidOperationException("UP字段不足");
             }
             int baseIdx = 3;
-            int[] vals = new int[DeviceHostRegMap.FastCount];
-            for (int i = 0; i < DeviceHostRegMap.FastCount; i++)
+            int nfast = DeviceHostRegMap.FastCount;
+            int[] vals;
+            if (parts.Length >= 12)
+            {
+                nfast = DeviceHostRegMap.FastCount + 2;
+            }
+            vals = new int[nfast];
+            for (int i = 0; i < nfast; i++)
             {
                 vals[i] = int.Parse(parts[baseIdx + i].Trim(), CultureInfo.InvariantCulture);
             }
@@ -1935,9 +2572,52 @@ namespace ModbusASCIIClient.Services
             Buffer.BlockCopy(data, 0, pkt, 3, data.Length);
             ClearRx();
             _port.Write(pkt, 0, pkt.Length);
+            Log("[A39] " + BitHex(pkt));
             Thread.Sleep(120);
             string resp = _port.ReadExisting();
+            if (!string.IsNullOrEmpty(resp))
+            {
+                Log("[A39应答] " + BitHex(Encoding.ASCII.GetBytes(resp)));
+            }
             return !string.IsNullOrEmpty(resp);
+        }
+
+        private bool WriteRegRaw(byte[] pkt)
+        {
+            if ((pkt == null) || (pkt.Length < 4))
+            {
+                return false;
+            }
+            ClearRx();
+            _port.Write(pkt, 0, pkt.Length);
+            Log("[A39] " + BitHex(pkt));
+            Thread.Sleep(160);
+            string resp = _port.ReadExisting();
+            if (!string.IsNullOrEmpty(resp))
+            {
+                Log("[A39应答] " + BitHex(Encoding.ASCII.GetBytes(resp)));
+            }
+            return !string.IsNullOrEmpty(resp);
+        }
+
+        private static string BitHex(byte[] buf)
+        {
+            StringBuilder sb;
+            int i;
+            sb = new StringBuilder();
+            if (buf == null)
+            {
+                return "";
+            }
+            for (i = 0; i < buf.Length; i++)
+            {
+                if (i > 0)
+                {
+                    sb.Append(' ');
+                }
+                sb.Append(buf[i].ToString("X2", CultureInfo.InvariantCulture));
+            }
+            return sb.ToString();
         }
 
         private string ReadFrameUnlocked(int timeoutMs)
@@ -1963,7 +2643,8 @@ namespace ModbusASCIIClient.Services
                     }
                     if ((all.IndexOf("H1|OK|", StringComparison.OrdinalIgnoreCase) >= 0
                          || all.IndexOf("H1|ACK|", StringComparison.OrdinalIgnoreCase) >= 0
-                         || all.IndexOf("H1|UP|", StringComparison.OrdinalIgnoreCase) >= 0)
+                         || all.IndexOf("H1|UP|", StringComparison.OrdinalIgnoreCase) >= 0
+                         || all.IndexOf("H1|UC|", StringComparison.OrdinalIgnoreCase) >= 0)
                         && all.IndexOf('\n') >= 0)
                     {
                         break;
@@ -1999,11 +2680,11 @@ namespace ModbusASCIIClient.Services
                 {
                     continue;
                 }
-                if (frame.IndexOf("H1|UP|", StringComparison.OrdinalIgnoreCase) >= 0)
+                if (KeepReport(frame, expected, out string hit))
                 {
-                    if (!QuietLog)
+                    if (hit != null)
                     {
-                        Log("[H1] skip interleaved UP frame");
+                        return hit;
                     }
                     continue;
                 }
@@ -2017,34 +2698,107 @@ namespace ModbusASCIIClient.Services
 
         private string ReadAckUnlocked(int timeoutMs)
         {
-            StringBuilder sb = new StringBuilder();
-            DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
-            string all;
-            all = "";
-            while (DateTime.UtcNow < deadline)
+            StringBuilder acc;
+            DateTime deadline;
+            string chunk;
+            string one;
+            string pay;
+            string ack;
+            acc = new StringBuilder();
+            deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+            ack = "";
+            while ((ack.Length == 0) && (DateTime.UtcNow < deadline))
             {
-                switch (_port.BytesToRead > 0 ? 1 : 0)
+                chunk = ReadFrameUnlocked((int)Math.Max(1, (deadline - DateTime.UtcNow).TotalMilliseconds));
+                if (!string.IsNullOrEmpty(chunk))
                 {
-                    case 1:
-                        sb.Append(_port.ReadExisting());
-                        all = sb.ToString();
-                        switch (((all.IndexOf("H1|ACK|", StringComparison.OrdinalIgnoreCase) >= 0)
-                                 && ((all.IndexOf('\n') >= 0)
-                                     || (all.IndexOf("ETX", StringComparison.OrdinalIgnoreCase) >= 0))) ? 1 : 0)
-                        {
-                            case 1:
-                                deadline = DateTime.MinValue;
-                                break;
-                            default:
-                                break;
-                        }
+                    acc.Append(chunk);
+                }
+                while (ack.Length == 0)
+                {
+                    one = TakeOneHostFrame(acc);
+                    if (one == null)
+                    {
                         break;
-                    default:
-                        Thread.Sleep(12);
-                        break;
+                    }
+                    pay = StxPay(one);
+                    if (pay.IndexOf("H1|UC|", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        OfferUc(pay);
+                        continue;
+                    }
+                    if (pay.IndexOf("H1|UP|", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        continue;
+                    }
+                    if (pay.IndexOf("H1|ACK|", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        ack = pay;
+                    }
                 }
             }
-            return sb.ToString().Trim();
+            return ack;
+        }
+
+        /* 状态轮询会先读到标定采样帧。解析后交给向导，不能当成 ST/ACK 的结尾。返回 true 表示这包已处理。 */
+        private bool KeepReport(string frame, string expected, out string hit)
+        {
+            StringBuilder acc;
+            string one;
+            string pay;
+            hit = null;
+            acc = new StringBuilder();
+            acc.Append(frame ?? "");
+            while (true)
+            {
+                one = TakeOneHostFrame(acc);
+                if (one == null)
+                {
+                    break;
+                }
+                pay = StxPay(one);
+                if (pay.IndexOf("H1|UC|", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    OfferUc(pay);
+                    continue;
+                }
+                if (pay.IndexOf("H1|UP|", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    if (!QuietLog)
+                    {
+                        Log("[H1] skip interleaved report frame");
+                    }
+                    continue;
+                }
+                if ((expected != null) && (pay.IndexOf(expected, StringComparison.OrdinalIgnoreCase) >= 0))
+                {
+                    hit = pay;
+                    return true;
+                }
+            }
+            return (frame != null)
+                && ((frame.IndexOf("H1|UC|", StringComparison.OrdinalIgnoreCase) >= 0)
+                    || (frame.IndexOf("H1|UP|", StringComparison.OrdinalIgnoreCase) >= 0));
+        }
+
+        private void OfferUc(string pay)
+        {
+            t_CalUc s;
+            Action<t_CalUc> h;
+            try
+            {
+                s = ParseCalUc(pay);
+            }
+            catch (Exception ex)
+            {
+                Log("UC解析失败: " + ex.Message);
+                return;
+            }
+            h = CalSample;
+            if (h != null)
+            {
+                h(s);
+            }
         }
 
         private void LogRx(string resp)
@@ -2074,6 +2828,21 @@ namespace ModbusASCIIClient.Services
             {
                 _port.Close();
                 Log("已断开");
+            }
+            _port = null;
+        }
+
+        private void DropFailedPort()
+        {
+            try
+            {
+                if (_port != null)
+                {
+                    _port.Dispose();
+                }
+            }
+            catch
+            {
             }
             _port = null;
         }

@@ -152,15 +152,100 @@ namespace ModbusASCIIClient
             return ReadHoldingRaw(address);
         }
 
+        /* 可选寄存器只发一帧。失败由调用方计数，满 3 次后不再读。 */
+        public int TryReadOnce(ushort address, out short raw)
+        {
+            int ok;
+            raw = 0;
+            ok = 0;
+            switch (IsConnected ? 1 : 0)
+            {
+                case 0:
+                    return 0;
+                default:
+                    break;
+            }
+            lock (_lockObject)
+            {
+                try
+                {
+                    string pdu = $"{_slaveId:X2}03{address:X4}0001";
+                    string response = SendFrame(pdu);
+                    switch (string.IsNullOrEmpty(response) ? 1 : 0)
+                    {
+                        case 1:
+                            break;
+                        default:
+                            raw = ParseSignedRegisterResponse(response);
+                            ok = 1;
+                            break;
+                    }
+                }
+                catch
+                {
+                    ok = 0;
+                }
+            }
+            return ok;
+        }
+
+        /* 可写寄存器导入：只发一帧。调用方最多试 3 次，失败则跳过。 */
+        public int TryWriteOnce(ushort address, ushort value)
+        {
+            int ok;
+            ok = 0;
+            switch (IsConnected ? 1 : 0)
+            {
+                case 0:
+                    return 0;
+                default:
+                    break;
+            }
+            lock (_lockObject)
+            {
+                try
+                {
+                    string pdu = $"{_slaveId:X2}06{address:X4}{value:X4}";
+                    string asciiFrame = LRCHelper.BuildASCIIFrame(pdu);
+                    string sentFrame = asciiFrame.Trim();
+                    LogMessage?.Invoke($"[Tx] {sentFrame}");
+                    ClearSerialBuffer();
+                    _serialPort.Write(asciiFrame);
+                    Thread.Sleep(10);
+                    string response = ReadResponse(sentFrame);
+                    switch (string.IsNullOrEmpty(response) ? 1 : 0)
+                    {
+                        case 1:
+                            break;
+                        default:
+                            switch (sentFrame.Equals(response.Trim(), StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+                            {
+                                case 1:
+                                    ok = 1;
+                                    break;
+                                default:
+                                    break;
+                            }
+                            break;
+                    }
+                }
+                catch
+                {
+                    ok = 0;
+                }
+            }
+            return ok;
+        }
+
         public (short rawValue, string hexValue) ReadZeroPointIntensity()
         {
             short raw = ReadHoldingRaw(ModbusRegisterMap.ZeroAddr);
             return (raw, raw.ToString("X4"));
         }
 
-        public (short rawValue, string hexValue) ReadFullScaleIntensity()
+        public (int rawValue, string hexValue) ReadFullScaleIntensity()
         {
-            short raw = ReadHoldingRaw(ModbusRegisterMap.FullAddr);
+            int raw = (ushort)ReadHoldingRaw(ModbusRegisterMap.FullAddr);
             return (raw, raw.ToString("X4"));
         }
 
@@ -201,40 +286,23 @@ namespace ModbusASCIIClient
                     try
                     {
                         double current = ReadConcentrationUnlocked();
-                        /* 006A：0 反演→0054；1 多项式→0073 */
-                        short modelRaw = 0;
+                        /* 通信设置满量程校准固定写 0054，不随 006A 改到 0073 或 0104/0105 */
                         ushort spanAddr = ModbusRegisterMap.FullAddr;
-                        try
-                        {
-                            modelRaw = ReadHoldingRawUnlocked(ModbusRegisterMap.ConcModelAddr);
-                        }
-                        catch
-                        {
-                            modelRaw = 0;
-                        }
-                        if (modelRaw != 0)
-                        {
-                            spanAddr = ModbusRegisterMap.FitGainAddr;
-                        }
-                        short fullScale = ReadHoldingRawUnlocked(spanAddr);
+                        int fullScale = (ushort)ReadHoldingRawUnlocked(spanAddr);
                         if (Math.Abs(current) < 0.001)
                         {
                             throw new Exception("当前浓度值为0，无法进行满量程校准");
                         }
                         double spannew = (gasConcentrationPPM / current) * fullScale;
-                        if (spannew > 32767)
+                        if ((spannew < 0.0) || (spannew > 65535.0))
                         {
-                            spannew = 32767;
+                            throw new Exception("计算增益超出 0～65535");
                         }
-                        if (spannew < -32768)
-                        {
-                            spannew = -32768;
-                        }
-                        short spannewInt = (short)Math.Round(spannew);
+                        int spannewInt = (int)Math.Round(spannew);
                         string spanHex = spannewInt.ToString("X4");
                         LogMessage?.Invoke($"满量程校准计算参数:");
                         LogMessage?.Invoke($"  从站: {slaveId}");
-                        LogMessage?.Invoke($"  模型006A: {modelRaw} → Span@{spanAddr:X4}");
+                        LogMessage?.Invoke($"  Span@0054");
                         LogMessage?.Invoke($"  标气浓度: {gasConcentrationPPM} ppm");
                         LogMessage?.Invoke($"  当前浓度: {current:F2}");
                         LogMessage?.Invoke($"  满量程强度: {fullScale} (0x{fullScale:X4})");

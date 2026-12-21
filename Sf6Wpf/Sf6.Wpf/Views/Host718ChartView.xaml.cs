@@ -153,6 +153,14 @@ namespace Sf6.Wpf.Views
             }
         }
 
+        private void BtnSave_Click(object sender, RoutedEventArgs e)
+        {
+            if (Host != null)
+            {
+                Host.Host_SaveChart();
+            }
+        }
+
         private void CmbCap_Changed(object sender, SelectionChangedEventArgs e)
         {
             switch (Host == null ? 1 : 0)

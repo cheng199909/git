@@ -47,6 +47,8 @@ namespace Sf6.Wpf.Views
         private string HostPort = "";
         private int HostBaud = 115200;
         private bool WantLink;
+        private int AirGrpNow;
+        private int AirReady;
         private bool HostRetrying;
         private bool PipeOn;
         private int PipeMiss;
@@ -65,6 +67,12 @@ namespace Sf6.Wpf.Views
         private int CapLock;
         private ChartLive Live;
         private Host718ChartView Chart;
+        public Func<int> SensorAdr;
+        private readonly object LogGate = new object();
+        private readonly StringBuilder LogPend = new StringBuilder();
+        private readonly StringBuilder RawPend = new StringBuilder();
+        private int LogPendOn;
+        private int RawPendOn;
         private DateTime NextPoll = DateTime.MinValue;
         private DateTime NextHealth = DateTime.MinValue;
         private DateTime NextChart = DateTime.MinValue;
@@ -113,6 +121,150 @@ namespace Sf6.Wpf.Views
                     FillCapUi();
                     break;
             }
+        }
+
+        public void Host_SaveChart()
+        {
+            DateTime[] ts;
+            double[] conc;
+            double[] temp;
+            string cname;
+            string tname;
+            string dir;
+            string stem;
+            string png;
+            string txt;
+            StringBuilder sb;
+            int n;
+            int adr;
+            if ((Chart == null) || (Chart.Plot == null))
+            {
+                OnLog("没有无线图表");
+                return;
+            }
+            n = CopyHostWin(out ts, out conc, out temp, out cname, out tname);
+            adr = (SensorAdr != null) ? SensorAdr() : 248;
+            dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "SF6标定档案", adr.ToString(CultureInfo.InvariantCulture));
+            Directory.CreateDirectory(dir);
+            stem = adr.ToString(CultureInfo.InvariantCulture) + "-图表-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+            png = Path.Combine(dir, stem + ".png");
+            txt = Path.Combine(dir, stem + ".txt");
+            try
+            {
+                Chart.Plot.Plot.SavePng(png, 1400, 800);
+                sb = new StringBuilder();
+                sb.Append("来源 无线  地址 ").Append(adr.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+                sb.Append("浓度 ").Append(cname).Append("  温度 ").Append(tname).Append("\r\n");
+                sb.Append("噪声只统计温度走平的时段。温度变化单独记滞后，速度 = 幅度 / 用时。\r\n");
+                MainWindow.WriteRuns(sb, 90, ts, conc, temp, null, null, null, null);
+                sb.Append("图 ").Append(png).Append("\r\n");
+                File.WriteAllText(txt, sb.ToString(), Encoding.UTF8);
+                OnLog("已保存图表 " + png);
+            }
+            catch (Exception ex)
+            {
+                OnLog("保存图表失败: " + ex.Message);
+            }
+        }
+
+        private int CopyHostWin(out DateTime[] ts, out double[] conc, out double[] temp, out string cname, out string tname)
+        {
+            string cid;
+            string tid;
+            int n;
+            int cap;
+            int i;
+            int at;
+            int ac;
+            int ah;
+            ts = null;
+            conc = null;
+            temp = null;
+            cid = PickSeries(new string[] { "raw", "conc", "ir1c" });
+            tid = PickSeries(new string[] { "ir1t", "temp", "ir2t" });
+            cname = SeriesName(cid);
+            tname = SeriesName(tid);
+            n = (SeriesT == null) ? 0 : SeriesT.Count;
+            if ((cid != null) && (SeriesY[cid].Count < n))
+            {
+                n = SeriesY[cid].Count;
+            }
+            if ((tid != null) && (SeriesY[tid].Count < n))
+            {
+                n = SeriesY[tid].Count;
+            }
+            cap = (Live != null) ? Live.Cap : CapPts;
+            if (n > cap)
+            {
+                n = cap;
+            }
+            if ((n < 2) || (cid == null) || (tid == null))
+            {
+                return 0;
+            }
+            ts = new DateTime[n];
+            conc = new double[n];
+            temp = new double[n];
+            at = SeriesT.Count - n;
+            ac = SeriesY[cid].Count - n;
+            ah = SeriesY[tid].Count - n;
+            for (i = 0; i < n; i++)
+            {
+                ts[i] = SeriesT[at + i];
+                conc[i] = SeriesY[cid][ac + i];
+                temp[i] = SeriesY[tid][ah + i];
+            }
+            return n;
+        }
+
+        private string PickSeries(string[] ids)
+        {
+            string any;
+            int i;
+            any = null;
+            for (i = 0; i < ids.Length; i++)
+            {
+                if (!SeriesY.ContainsKey(ids[i]) || (SeriesY[ids[i]].Count < 2))
+                {
+                    continue;
+                }
+                if (any == null)
+                {
+                    any = ids[i];
+                }
+                if (ChartChecked(ids[i]) == 1)
+                {
+                    return ids[i];
+                }
+            }
+            return any;
+        }
+
+        private int ChartChecked(string id)
+        {
+            CheckBox c;
+            if (ChkChart.TryGetValue(id, out c) && (c.IsChecked == true))
+            {
+                return 1;
+            }
+            return 0;
+        }
+
+        private string SeriesName(string id)
+        {
+            int i;
+            if (string.IsNullOrEmpty(id))
+            {
+                return "—";
+            }
+            for (i = 0; i < Channels.Count; i++)
+            {
+                if (Channels[i].Id == id)
+                {
+                    return Channels[i].Name;
+                }
+            }
+            return id;
         }
 
         public void Host_ClrChart()
@@ -205,12 +357,16 @@ namespace Sf6.Wpf.Views
 
         public event Action<t_PipeSnap> PipeReady;
         public event Action<string> PipeHint;
+        public event Action<t_CalUc> CalLive;
+        public static Host718View Active { get; private set; }
+        public DeviceHostClient Link { get { return Client; } }
 
         #endregion
 
         public Host718View(Action<string> appLog, PortGuard ports, ConfigStore store, AlarmLog alarms, SessionLog sess)
         {
             InitializeComponent();
+            Active = this;
             AppLog = appLog;
             Ports = ports;
             Store = store;
@@ -226,6 +382,7 @@ namespace Sf6.Wpf.Views
             Client.LogMessage += OnLog;
             Client.RawFrame += OnRaw;
             Client.UplinkSample += map => Dispatcher.BeginInvoke(new Action(() => ApplySamples(map, true)));
+            Client.CalSample += OnCalSample;
             /* 单循环：上报/轮询/健康检查共用，避免三 Timer 抢串口。 */
             LoopTimer.Interval = TimeSpan.FromMilliseconds(200);
             LoopTimer.Tick += async (s, e) =>
@@ -415,19 +572,12 @@ namespace Sf6.Wpf.Views
                     }
                     break;
                 default:
-                    switch (ChkUp.IsChecked == true ? 1 : 0)
+                    await Task.Run(() =>
                     {
-                        case 1:
-                            await Task.Run(() =>
-                            {
-                                Client.QuietLog = true;
-                                Client.DrainUplink();
-                                Client.QuietLog = false;
-                            });
-                            break;
-                        default:
-                            break;
-                    }
+                        Client.QuietLog = true;
+                        Client.DrainUplink();
+                        Client.QuietLog = false;
+                    });
                     switch (LoopPhase(now))
                     {
                         case 1:
@@ -536,6 +686,80 @@ namespace Sf6.Wpf.Views
                 AirSpeed = (byte)Math.Max(0, CmbAir.SelectedIndex)
             };
             await RunCmd(() => Client.ConfigPcA39(cfg));
+        }
+
+        private async void CmbAirGrp_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            int idx;
+            int prev;
+            byte g;
+            bool ok;
+            t_A39Cfg cfg;
+            if (AirReady == 0)
+            {
+                return;
+            }
+            idx = CmbAirGrp.SelectedIndex;
+            if ((idx < 0) || (idx > 3) || (idx == AirGrpNow))
+            {
+                return;
+            }
+            prev = AirGrpNow;
+            if (CalWizardView.Cal_IsRunning())
+            {
+                AirReady = 0;
+                CmbAirGrp.SelectedIndex = prev;
+                AirReady = 1;
+                OnLog("标定采点中，不切换无线组");
+                return;
+            }
+            g = (byte)(16 + idx);
+            TxtLocalG.Text = g.ToString(CultureInfo.InvariantCulture);
+            TxtLocalA.Text = g.ToString(CultureInfo.InvariantCulture);
+            TxtTargetG.Text = g.ToString(CultureInfo.InvariantCulture);
+            TxtTargetA.Text = g.ToString(CultureInfo.InvariantCulture);
+            if (!Client.IsConnected)
+            {
+                AirGrpNow = idx;
+                OnLog("未连接设备，本机无线组已改为 " + g.ToString(CultureInfo.InvariantCulture)
+                    + "/" + g.ToString(CultureInfo.InvariantCulture) + "，连接后需要再配一次 A39");
+                return;
+            }
+            ok = false;
+            try
+            {
+                ok = await Task.Run(() => Client.CmdSetAir(idx));
+            }
+            catch (Exception ex)
+            {
+                OnLog("设备切组失败: " + ex.Message);
+            }
+            if (!ok)
+            {
+                AirReady = 0;
+                CmbAirGrp.SelectedIndex = prev;
+                AirReady = 1;
+                g = (byte)(16 + prev);
+                TxtLocalG.Text = g.ToString(CultureInfo.InvariantCulture);
+                TxtLocalA.Text = g.ToString(CultureInfo.InvariantCulture);
+                TxtTargetG.Text = g.ToString(CultureInfo.InvariantCulture);
+                TxtTargetA.Text = g.ToString(CultureInfo.InvariantCulture);
+                OnLog("设备没有确认切组，地址保持 " + g.ToString(CultureInfo.InvariantCulture));
+                return;
+            }
+            AirGrpNow = idx;
+            cfg = new t_A39Cfg
+            {
+                LocalGroup = g,
+                LocalAddr = g,
+                TargetGroup = g,
+                TargetAddr = g,
+                Channel = (byte)ParseInt(TxtCh.Text, 0),
+                AirSpeed = (byte)Math.Max(0, CmbAir.SelectedIndex)
+            };
+            await RunCmd(() => Client.ConfigPcA39(cfg));
+            OnLog("无线组 " + (idx + 1).ToString(CultureInfo.InvariantCulture)
+                + "  " + g.ToString(CultureInfo.InvariantCulture) + "/" + g.ToString(CultureInfo.InvariantCulture));
         }
 
         private async void BtnLink_Click(object sender, RoutedEventArgs e)
@@ -716,11 +940,161 @@ namespace Sf6.Wpf.Views
         private void PaintSpanRegHint(int concModel)
         {
             int m;
-            m = (concModel == 1) ? 1 : 0;
+            m = ((concModel >= 0) && (concModel <= 3)) ? concModel : 0;
             if (LblSpanReg != null)
             {
-                LblSpanReg.Text = (m == 1) ? "Span 0073" : "Span 0054";
+                LblSpanReg.Text = (m == 0) ? "Span 0054"
+                    : ((m == 1) ? "Span 0073" : "Span 007A");
             }
+        }
+
+        private void OnCalSample(t_CalUc s)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                Action<t_CalUc> h;
+                if (LblCalLive != null)
+                {
+                    LblCalLive.Text = "TEC " + s.ActC.ToString("0.0", CultureInfo.InvariantCulture)
+                        + "℃  设定 " + s.SetC.ToString("0.0", CultureInfo.InvariantCulture)
+                        + "  " + s.Kind
+                        + "  a=" + (s.MissA ? "MISS" : s.A.ToString(CultureInfo.InvariantCulture))
+                        + "  b=" + (s.MissB ? "MISS" : s.B.ToString(CultureInfo.InvariantCulture))
+                        + "  浓度 " + s.RawPpm.ToString("0.00", CultureInfo.InvariantCulture)
+                        + "  探头 " + s.TmodC.ToString("0.00", CultureInfo.InvariantCulture) + "℃";
+                }
+                if ((s.Kind == "C" || s.Kind == "T") && !s.MissA && !s.MissB)
+                {
+                    StampAmp("ref", s.A);
+                    StampAmp("act", s.B);
+                }
+                h = CalLive;
+                if (h != null)
+                {
+                    h(s);
+                }
+            }));
+        }
+
+        private void StampAmp(string id, int raw)
+        {
+            TextBlock tb;
+            RingBuffer<double> ys;
+            LastMap[id] = raw;
+            if (ValLabels.TryGetValue(id, out tb))
+            {
+                tb.Text = raw.ToString(CultureInfo.InvariantCulture);
+            }
+            if (SeriesY.TryGetValue(id, out ys) && (ys.Count > 0))
+            {
+                ys[ys.Count - 1] = raw;
+            }
+        }
+
+        private async void BtnCalTec_Click(object sender, RoutedEventArgs e)
+        {
+            double c;
+            int x10;
+            bool ok;
+            c = ParseDouble(TxtCalTec != null ? TxtCalTec.Text : "25", 25.0);
+            x10 = (int)Math.Round(c * 10.0);
+            ok = await RunCmd(() => Client.CmdSetTecX10(x10));
+            OnLog(ok ? ("已设 TEC " + (x10 / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + " ℃") : "设温失败");
+        }
+
+        private async void BtnCalT_Click(object sender, RoutedEventArgs e)
+        {
+            bool ok = await RunCmd(() => Client.CmdCal("T", 1000));
+            OnLog(ok ? "标定采样 T 已开" : "标定采样 T 失败");
+        }
+
+        private async void BtnCalA_Click(object sender, RoutedEventArgs e)
+        {
+            bool ok = await RunCmd(() => Client.CmdCal("A", 1000));
+            OnLog(ok ? "标定采样 A 已开" : "标定采样 A 失败");
+        }
+
+        private async void BtnCalC_Click(object sender, RoutedEventArgs e)
+        {
+            bool ok = await RunCmd(() => Client.CmdCal("C", 1000));
+            OnLog(ok ? "标定采样 C 已开" : "标定采样 C 失败");
+        }
+
+        private async void BtnCalOff_Click(object sender, RoutedEventArgs e)
+        {
+            bool ok = await RunCmd(() => Client.CmdCalOff());
+            OnLog(ok ? "标定采样已关" : "关闭标定采样失败");
+        }
+
+        private async void BtnHostCalExport_Click(object sender, RoutedEventArgs e)
+        {
+            SaveFileDialog dlg;
+            t_ProbeCalPack pack;
+            List<t_CalRegRead> rows;
+            if (!Client.IsConnected)
+            {
+                OnLog("请先连接 718");
+                return;
+            }
+            rows = await Task.Run(() => Client.ReadCalAll());
+            pack = ProbeCalPack.FromReads(rows);
+            dlg = new SaveFileDialog
+            {
+                Filter = ProbeCalPack.FileFilter,
+                FileName = ProbeCalPack.SuggestFileName(pack, Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory))
+            };
+            if (dlg.ShowDialog() == true)
+            {
+                FileAtom.Write(dlg.FileName, ProbeCalPack.ToJson(pack));
+                OnLog("已导出标定包 " + ProbeCalPack.Summary(pack));
+            }
+        }
+
+        private async void BtnHostCalImport_Click(object sender, RoutedEventArgs e)
+        {
+            OpenFileDialog dlg;
+            t_ProbeCalPack pack;
+            List<KeyValuePair<ushort, ushort>> regs;
+            bool ok;
+            int i;
+            if (!Client.IsConnected)
+            {
+                OnLog("请先连接 718");
+                return;
+            }
+            dlg = new OpenFileDialog { Filter = ProbeCalPack.FileFilter };
+            if (dlg.ShowDialog() != true)
+            {
+                return;
+            }
+            try
+            {
+                pack = ProbeCalPack.FromJson(File.ReadAllText(dlg.FileName, Encoding.UTF8));
+            }
+            catch (Exception ex)
+            {
+                OnLog("打开标定包失败: " + ex.Message);
+                return;
+            }
+            if (MessageBox.Show("经无线写回标定包？\n" + ProbeCalPack.Summary(pack),
+                "导入标定包", MessageBoxButton.YesNo) != MessageBoxResult.Yes)
+            {
+                return;
+            }
+            regs = new List<KeyValuePair<ushort, ushort>>();
+            if (pack.Regs != null)
+            {
+                for (i = 0; i < pack.Regs.Count; i++)
+                {
+                    if ((pack.Regs[i] == null) || ((pack.Regs[i].Def != 0) && (pack.Regs[i].Val == 0)))
+                    {
+                        continue;
+                    }
+                    regs.Add(new KeyValuePair<ushort, ushort>(pack.Regs[i].Addr, pack.Regs[i].Val));
+                }
+            }
+            ok = await Task.Run(() => Client.WriteCalRegs(regs));
+            OnLog(ok ? ("标定包已写回 " + regs.Count + " 个寄存器") : "标定包写回失败");
         }
 
         private async void BtnReadT0_Click(object sender, RoutedEventArgs e)
@@ -853,14 +1227,19 @@ namespace Sf6.Wpf.Views
         {
             int mode = (CmbProbe50Filt.SelectedIndex == 1) ? 1 : 0;
             int lockin = ProbeReg.Pr_ClampLock(ParseInt(TxtProbe50Lock.Text, 3));
-            int model = (CmbConcModelHost != null) && (CmbConcModelHost.SelectedIndex == 1) ? 1 : 0;
+            int model = 0;
+            if ((CmbConcModelHost != null) && (CmbConcModelHost.SelectedIndex >= 0)
+                && (CmbConcModelHost.SelectedIndex <= 3))
+            {
+                model = CmbConcModelHost.SelectedIndex;
+            }
             TxtProbe50Lock.Text = lockin.ToString(CultureInfo.InvariantCulture);
             PaintSpanRegHint(model);
 
             bool ok = await RunCmd(() => Client.CmdSetProbeParm(mode, lockin, model));
             OnLog(ok
                 ? ("探头已写：0065=" + mode + "，0066=" + lockin + "，006A=" + model
-                   + "（Span " + ((model == 1) ? "0073" : "0054") + "）")
+                   + ((model >= 2) ? "（低段满量程 007A）" : ("（Span " + ((model == 1) ? "0073" : "0054") + "）")))
                 : "写探头失败（需 H1_V8 PRB：filt|lock|model；旧固件可只写两参）");
             if (!ok)
             {
@@ -1545,8 +1924,12 @@ namespace Sf6.Wpf.Views
             CmbInterval.SelectedIndex = 2;
             CmbUpMs.ItemsSource = new[] { "200ms", "500ms", "1000ms" };
             CmbUpMs.SelectedIndex = 1;
-            CmbAir.ItemsSource = new[] { "0.3k", "1.2k", "2.4k", "4.8k", "9.6k", "19.2k", "38.4k", "62.5k" };
+            CmbAir.ItemsSource = new[] { "1.2k", "2.4k", "4.8k", "9.6k", "19.2k", "38.4k", "50k", "62.5k" };
             CmbAir.SelectedIndex = 7;
+            CmbAirGrp.ItemsSource = new[] { "16/16", "17/17", "18/18", "19/19" };
+            CmbAirGrp.SelectedIndex = 0;
+            AirGrpNow = 0;
+            AirReady = 1;
             StApply = 1;
             CmbMode.ItemsSource = new[] { "快测", "标准", "精密" };
             CmbMode.SelectedIndex = 0;
@@ -3127,7 +3510,7 @@ namespace Sf6.Wpf.Views
                 {
                     CmbProbe50Filt.SelectedIndex = p.Filt50;
                     TxtProbe50Lock.Text = p.Lock50.ToString(CultureInfo.InvariantCulture);
-                    if ((p.ConcModel >= 0) && (p.ConcModel <= 1) && (CmbConcModelHost != null))
+                    if ((p.ConcModel >= 0) && (p.ConcModel <= 3) && (CmbConcModelHost != null))
                     {
                         CmbConcModelHost.SelectedIndex = p.ConcModel;
                         PaintSpanRegHint(p.ConcModel);
@@ -3538,37 +3921,147 @@ namespace Sf6.Wpf.Views
 
         private void OnLog(string msg)
         {
-            Dispatcher.BeginInvoke(new Action(() =>
+            string line;
+            line = DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + " " + (msg ?? "") + "\r\n";
+            lock (LogGate)
             {
-                switch (TxtLog.Text.Length > 24000 ? 1 : 0)
+                LogPend.Append(line);
+                switch (LogPendOn == 1 ? 1 : 0)
                 {
                     case 1:
-                        TxtLog.Clear();
+                        break;
+                    default:
+                        LogPendOn = 1;
+                        Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(FlushPendLog));
+                        break;
+                }
+            }
+            switch (AppLog == null ? 1 : 0)
+            {
+                case 0:
+                    AppLog("[718] " + msg);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void FlushPendLog()
+        {
+            string chunk;
+            int more;
+            lock (LogGate)
+            {
+                chunk = LogPend.ToString();
+                LogPend.Clear();
+                LogPendOn = 0;
+                more = 0;
+            }
+            switch (chunk.Length > 0 ? 1 : 0)
+            {
+                case 1:
+                    switch (TxtLog.Text.Length > 24000 ? 1 : 0)
+                    {
+                        case 1:
+                            TxtLog.Clear();
+                            break;
+                        default:
+                            break;
+                    }
+                    TxtLog.AppendText(chunk);
+                    TxtLog.ScrollToEnd();
+                    break;
+                default:
+                    break;
+            }
+            lock (LogGate)
+            {
+                switch ((LogPend.Length > 0) && (LogPendOn == 0) ? 1 : 0)
+                {
+                    case 1:
+                        LogPendOn = 1;
+                        more = 1;
                         break;
                     default:
                         break;
                 }
-                TxtLog.AppendText(DateTime.Now.ToString("HH:mm:ss") + " " + msg + "\r\n");
-                TxtLog.ScrollToEnd();
-                AppLog?.Invoke("[718] " + msg);
-            }));
+            }
+            switch (more)
+            {
+                case 1:
+                    Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(FlushPendLog));
+                    break;
+                default:
+                    break;
+            }
         }
 
         private void OnRaw(string hex)
         {
-            Dispatcher.BeginInvoke(new Action(() =>
+            lock (LogGate)
             {
-                switch (TxtRaw.Text.Length > 16000 ? 1 : 0)
+                RawPend.Append(hex ?? "");
+                RawPend.Append("\r\n");
+                switch (RawPendOn == 1 ? 1 : 0)
                 {
                     case 1:
-                        TxtRaw.Clear();
+                        return;
+                    default:
+                        RawPendOn = 1;
+                        break;
+                }
+            }
+            Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(FlushPendRaw));
+        }
+
+        private void FlushPendRaw()
+        {
+            string chunk;
+            int more;
+            lock (LogGate)
+            {
+                chunk = RawPend.ToString();
+                RawPend.Clear();
+                RawPendOn = 0;
+            }
+            switch (chunk.Length > 0 ? 1 : 0)
+            {
+                case 1:
+                    switch (TxtRaw.Text.Length > 16000 ? 1 : 0)
+                    {
+                        case 1:
+                            TxtRaw.Clear();
+                            break;
+                        default:
+                            break;
+                    }
+                    TxtRaw.AppendText(chunk);
+                    TxtRaw.ScrollToEnd();
+                    break;
+                default:
+                    break;
+            }
+            more = 0;
+            lock (LogGate)
+            {
+                switch ((RawPend.Length > 0) && (RawPendOn == 0) ? 1 : 0)
+                {
+                    case 1:
+                        RawPendOn = 1;
+                        more = 1;
                         break;
                     default:
                         break;
                 }
-                TxtRaw.AppendText(hex + "\r\n");
-                TxtRaw.ScrollToEnd();
-            }));
+            }
+            switch (more)
+            {
+                case 1:
+                    Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(FlushPendRaw));
+                    break;
+                default:
+                    break;
+            }
         }
 
         private void OnAlarmRaised(t_AlarmEvt e)

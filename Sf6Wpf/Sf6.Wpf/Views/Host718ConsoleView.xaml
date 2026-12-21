@@ -7,6 +7,7 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <TextBlock Grid.Row="0" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,8"
@@ -50,7 +51,21 @@
                      Loaded="TxtLog_Loaded"/>
         </Border>
 
-        <DockPanel Grid.Row="3" Margin="0,8,0,0">
+        <WrapPanel Grid.Row="3" Margin="0,8,0,0">
+            <Label Content="Model" VerticalAlignment="Center"/>
+            <TextBox x:Name="TxtModel" Width="170" MaxLength="16" MinHeight="28"
+                     VerticalContentAlignment="Center" FontFamily="Consolas"
+                     ToolTip="最多 16 个字符，不能含空格。例如 iSF6-718"/>
+            <Label Content="Serial No" VerticalAlignment="Center" Margin="8,0,0,0"/>
+            <TextBox x:Name="TxtSn" Width="140" MaxLength="16" MinHeight="28"
+                     VerticalContentAlignment="Center" FontFamily="Consolas"
+                     ToolTip="最多 16 个字符，不能含空格。例如 25-0205"/>
+            <Button Content="写入型号和序列号" Style="{StaticResource PrimaryBtn}" Margin="8,0,0,0"
+                    Click="BtnWriteId_Click"
+                    ToolTip="连接调试串口后，发送 set_params，写入设备 EEPROM。"/>
+        </WrapPanel>
+
+        <DockPanel Grid.Row="4" Margin="0,8,0,0">
             <Button DockPanel.Dock="Right" Content="发送" Width="72" Style="{StaticResource PrimaryBtn}"
                     Click="BtnSend_Click" Margin="8,0,0,0" IsDefault="True"/>
             <ComboBox x:Name="CmbQuick" DockPanel.Dock="Right" Width="160" Margin="8,0,0,0"

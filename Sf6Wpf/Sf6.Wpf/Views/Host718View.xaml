@@ -37,6 +37,9 @@
         </WrapPanel>
         <Expander Grid.Row="2" Header="高级通信与维护" Margin="0,2,0,0">
         <WrapPanel Margin="8,4">
+            <Label Content="无线组"/>
+            <ComboBox x:Name="CmbAirGrp" Width="88" SelectionChanged="CmbAirGrp_Changed"
+                      ToolTip="本地和目标一起切换。16/16、17/17、18/18、19/19。标定采点时不能切。"/>
             <Label Content="本地G/A"/>
             <TextBox x:Name="TxtLocalG" Width="44" Text="16"/>
             <TextBox x:Name="TxtLocalA" Width="44" Text="16"/>
@@ -52,7 +55,8 @@
             <CheckBox x:Name="ChkUp" Content="主动上报" VerticalAlignment="Center" Margin="8,0"/>
             <ComboBox x:Name="CmbUpMs" Width="80"/>
             <Button Content="填对称" Style="{StaticResource NeutralBtn}" Click="BtnFill_Click"/>
-            <Button Content="配置A39" Style="{StaticResource OkBtn}" Click="BtnCfg_Click"/>
+            <Button Content="配置A39" Style="{StaticResource OkBtn}" Click="BtnCfg_Click"
+                    ToolTip="配前：MD0+MD1接地@9600。配后：MD0接VCC、MD1接地，断开改115200。信道0、空速62.5k与设备一致。"/>
             <Button Content="测连" Style="{StaticResource NeutralBtn}" Click="BtnLink_Click"/>
             <Button Content="清峰值" Style="{StaticResource NeutralBtn}" Click="BtnClrPeak_Click"/>
             <Button Content="测量页" Tag="2" Style="{StaticResource NeutralBtn}" Click="BtnGotoN_Click"/>
@@ -168,10 +172,12 @@
                         </DockPanel>
                         <DockPanel Margin="0,4,0,0">
                             <Label Content="模型" Foreground="White" Width="52"/>
-                            <ComboBox x:Name="CmbConcModelHost" Width="120" SelectedIndex="0"
-                                      ToolTip="0 Invert→满量程 0054；1 Poly→满量程 0073">
-                                <ComboBoxItem Content="0 Invert"/>
-                                <ComboBoxItem Content="1 Poly"/>
+                            <ComboBox x:Name="CmbConcModelHost" Width="150" SelectedIndex="0"
+                                      ToolTip="0 反演 0054；1 多项式 0073；2 和 3 都是双反演，分界 100 ppm，段位 007B">
+                                <ComboBoxItem Content="0 反演"/>
+                                <ComboBoxItem Content="1 多项式"/>
+                                <ComboBoxItem Content="2 双反演"/>
+                                <ComboBoxItem Content="3 双反演"/>
                             </ComboBox>
                             <TextBlock x:Name="LblSpanReg" Text="Span 0054" Foreground="#FFDC00"
                                        VerticalAlignment="Center" Margin="8,0,0,0"/>
@@ -210,6 +216,23 @@
                         </WrapPanel>
                         <TextBlock Text="0065/0066/006A；T0=0074；零偏 d=0075；门限默认 0.2ppm（低于则显示/峰值/报警/Host 均为 0）。"
                                    Foreground="#888888" TextWrapping="Wrap" FontSize="11" Margin="0,2,0,0"/>
+                        <TextBlock Text="机内无线标定" Foreground="#8BE9FD" Margin="0,12,0,4"/>
+                        <DockPanel Margin="0,2,0,0">
+                            <Label Content="设温" Foreground="White" Width="52"/>
+                            <TextBox x:Name="TxtCalTec" Width="60" Text="25.0"/>
+                            <Button Content="写入℃" Style="{StaticResource OkBtn}" Margin="6,0,0,0" Click="BtnCalTec_Click"/>
+                        </DockPanel>
+                        <WrapPanel Margin="0,4,0,0">
+                            <Button Content="采样T" Style="{StaticResource NeutralBtn}" Margin="0,0,4,4" Click="BtnCalT_Click"/>
+                            <Button Content="采样A" Style="{StaticResource NeutralBtn}" Margin="0,0,4,4" Click="BtnCalA_Click"/>
+                            <Button Content="采样C" Style="{StaticResource NeutralBtn}" Margin="0,0,4,4" Click="BtnCalC_Click"/>
+                            <Button Content="停止采样" Style="{StaticResource NeutralBtn}" Margin="0,0,4,4" Click="BtnCalOff_Click"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="LblCalLive" Text="TEC —  PTC —  幅值 —" Foreground="#AAAAAA" TextWrapping="Wrap" Margin="0,2,0,4"/>
+                        <WrapPanel>
+                            <Button Content="导出标定包" Style="{StaticResource OkBtn}" Margin="0,0,6,0" Click="BtnHostCalExport_Click"/>
+                            <Button Content="导入并写回" Style="{StaticResource PrimaryBtn}" Click="BtnHostCalImport_Click"/>
+                        </WrapPanel>
                         <TextBlock Text="718 主机滤波" Foreground="#8BE9FD" Margin="0,12,0,4"/>
                         <DockPanel Margin="0,4,0,0">
                             <Label Content="α" Foreground="White" Width="48"/>

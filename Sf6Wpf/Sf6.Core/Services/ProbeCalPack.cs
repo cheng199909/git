@@ -75,6 +75,7 @@ namespace ModbusASCIIClient.Services
             new t_Item { Addr = ModbusRegisterMap.FitGainAddr, Name = "拟合增益", Group = "B浓度" },
             new t_Item { Addr = ModbusRegisterMap.FitT0Addr, Name = "T0", Group = "B浓度" },
             new t_Item { Addr = ModbusRegisterMap.ZeroBiasAddr, Name = "零偏d", Group = "零偏" },
+            new t_Item { Addr = ModbusRegisterMap.SegLoFsAddr, Name = "低段满量程", Group = "分段" },
             new t_Item { Addr = ModbusRegisterMap.KtyR25Addr, Name = "PTC R25", Group = "A-PTC" },
             new t_Item { Addr = ModbusRegisterMap.KtyAAddr, Name = "PTC α", Group = "A-PTC" },
             new t_Item { Addr = ModbusRegisterMap.KtyBhAddr, Name = "PTC β高", Group = "A-PTC" },

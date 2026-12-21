@@ -11,7 +11,22 @@ namespace ModbusASCIIClient.Models
         public double Gas;
         public double FaP;
         public double Temp = 25.0;
+        /* 参考、测量。采点窗口内的均值。温度不平均，只留结束时的探头温度。 */
+        public double Y = double.NaN;
+        public double X = double.NaN;
         public int N;
+        /* -1 自动，0 不参加，1 低段，2 高段，3 两边 */
+        public int Role = -1;
+    }
+
+    /* 膨胀校正的温度阶梯。同一浓度、不同温度各留一档。 */
+    public sealed class t_FaExpPt
+    {
+        public double Gas;
+        public double Temp = 25.0;
+        public double FaP;
+        public int N;
+        public int Use = 1;
     }
 
     /* 浓度拟合快照：温度 + a/b/c + 映射采点，供历史回填/删除。 */
@@ -118,6 +133,23 @@ namespace ModbusASCIIClient.Models
         }
     }
 
+    /* 标定页红外对 TEC 的温度修正。没有对应寄存器，只和历史比。 */
+    public sealed class t_IrFixSnap
+    {
+        public string At = "";
+        public double K;
+        public double B;
+        public double Worst;
+        public int N;
+
+        public string Line()
+        {
+            return At + "  k=" + K.ToString("0.0000", CultureInfo.InvariantCulture)
+                + "  b=" + B.ToString("0.00", CultureInfo.InvariantCulture)
+                + "  偏差=" + Worst.ToString("0.00", CultureInfo.InvariantCulture);
+        }
+    }
+
     public class t_MonitorBuf
     {
         public RingBuffer<double> Concentration;
@@ -152,6 +184,9 @@ namespace ModbusASCIIClient.Models
         public double PendingRatio = double.NaN;
         public double PendingFa = double.NaN;
         public double PendingFaC = double.NaN;
+        public int PendingSegSide = -1;
+        public double PendingFwFa0 = double.NaN;
+        public double PendingFwFa = double.NaN;
         public double FaRZero;
         public double FaK0;
         public double FaGain;
@@ -166,8 +201,57 @@ namespace ModbusASCIIClient.Models
         public double FaPhysSpan;
         public double FaPhysB;
         public double FaPhysC;
+        public double SplitFa = 0.255;
+        public double SplitFa0;
+        public double SplitGas = 100.0;
+        public int SplitLoRank = 3;
+        public double SplitLoA = 0.428676;
+        public double SplitLoB = 0.00510573;
+        public double SplitLoC = 1.03239;
+        public double SplitHiSpan = 0.594914;
+        public double SplitHiB = 0.00707348;
+        public double SplitHiC = 0.864587;
+        public bool SplitSpanFree;
+        public int ProbeModel;
+        public double RegInvBLo;
+        public double RegInvCLo;
+        public double RegInvSpanLo;
+        public double RegInvBHi;
+        public double RegInvCHi;
+        public double RegInvSpanHi;
+        public double RegPolyALo;
+        public double RegPolyBLo;
+        public double RegPolyCLo;
+        public double RegSegPpm = 100.0;
+        public double RegGainLo = 10000.0;
+        public double RegGainHi = 10000.0;
+        public double RegHiZero;
         public bool FaDOn;
         public double FaD;
+        /* 新温度校正，默认关。不改原 1+αΔT 与 TempCorr。 */
+        public bool FaExpOn;
+        public double FaExpT0 = 24.1;
+        public double FaExpZ;
+        public double FaExpAlpha;
+        public double FaExpSpan = 10000.0;
+        /* 浓度温漂：由归一后的 FA 反解 FA0，再进两段反演。 */
+        public bool FaQuadOn = true;
+        public double FaQuadT0 = 25.0;
+        public double FaQuadB = 8.26e-5;
+        public double FaQuadP = -0.003208;
+        public double FaQuadQ = 0.011781;
+        /* 正向拟合：FA = FA0 + (α0+α1 FA0+α2 FA0²)ΔT + (β0+β1 FA0)ΔT²。运行时反解 FA0。 */
+        public double FaQuadA0 = 9.8968838e-5;
+        public double FaQuadA1 = -0.0017075873;
+        public double FaQuadA2 = 0.014483347;
+        public double FaQuadBt0 = -9.0628586e-7;
+        public double FaQuadBt1 = -5.5565344e-6;
+        /* 温漂试验：z = b + K·FA0，FA′ = (FA − bΔT)/(1+KΔT)。b 为零气斜率。只显示，不改浓度。 */
+        public int DriftKb;
+        public double DriftK;
+        public double DriftB;
+        public double DriftT0 = 28.0;
+        public List<t_FaExpPt> FaExpPts = new List<t_FaExpPt>();
         public List<t_FaFitPt> FaFitPts = new List<t_FaFitPt>();
         public bool ChEn;
         public bool ChToFa = true;
@@ -186,6 +270,7 @@ namespace ModbusASCIIClient.Models
         public double PendingPa1Star = double.NaN;
         public double PendingRatioStar = double.NaN;
         public double PendingFaStar = double.NaN;
+        public double PendingFa0 = double.NaN;
         public double PendingCStar = double.NaN;
         public double PendingTecTemp = double.NaN;
         public bool HasPendingTec;
@@ -246,6 +331,9 @@ namespace ModbusASCIIClient.Models
             HasPendingSample = false;
             HasPendingPtc = false;
             HasPendingTec = false;
+            PendingSegSide = -1;
+            PendingFwFa0 = double.NaN;
+            PendingFwFa = double.NaN;
             PendingConc = double.NaN;
             PendingTemp = double.NaN;
             PendingTecTemp = double.NaN;
@@ -261,6 +349,7 @@ namespace ModbusASCIIClient.Models
             PendingPa1Star = double.NaN;
             PendingRatioStar = double.NaN;
             PendingFaStar = double.NaN;
+            PendingFa0 = double.NaN;
             PendingCStar = double.NaN;
             ChNeedRebuild = false;
         }
@@ -287,6 +376,54 @@ namespace ModbusASCIIClient.Models
             TimeStamps.KeepRange(start, endExclusive);
             ChartSyncedCount = 0;
             ChNeedRebuild = true;
+        }
+
+        /* 只删一个时刻。各通道按同一下标对齐，不重算后面的点。 */
+        public void DropAt(int index)
+        {
+            int n;
+            n = TimeStamps.Count;
+            DropBuf(Concentration, index, n);
+            DropBuf(Temperature, index, n);
+            DropBuf(CorrectedConc, index, n);
+            DropBuf(ConcRaw, index, n);
+            DropBuf(TempRaw, index, n);
+            DropBuf(Pa0, index, n);
+            DropBuf(Pa1, index, n);
+            DropBuf(Ratio, index, n);
+            DropBuf(Fa, index, n);
+            DropBuf(FaC, index, n);
+            DropBuf(Pa0Hat, index, n);
+            DropBuf(Pa1Hat, index, n);
+            DropBuf(Pa0Star, index, n);
+            DropBuf(Pa1Star, index, n);
+            DropBuf(RatioStar, index, n);
+            DropBuf(FaStar, index, n);
+            DropBuf(CStar, index, n);
+            DropBuf(TimeStamps, index, n);
+            ChartSyncedCount = 0;
+            ChNeedRebuild = true;
+        }
+
+        private static void DropBuf<T>(RingBuffer<T> xs, int index, int nMon)
+        {
+            int j;
+            switch ((xs == null) || (nMon < 1) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            j = index - (nMon - xs.Count);
+            switch ((j >= 0) && (j < xs.Count) ? 1 : 0)
+            {
+                case 1:
+                    xs.DropAt(j);
+                    break;
+                default:
+                    break;
+            }
         }
 
         public void ClrTecTrail()
@@ -343,6 +480,18 @@ namespace ModbusASCIIClient.Models
             SimFiltered.KeepRange(start, endExclusive);
             ChartSyncedCount = 0;
         }
+
+        public void DropAt(int index)
+        {
+            Raw.DropAt(index);
+            MedianExp.DropAt(index);
+            Kalman.DropAt(index);
+            MedianKalman.DropAt(index);
+            Std718.DropAt(index);
+            TimeStamps.DropAt(index);
+            SimFiltered.DropAt(index);
+            ChartSyncedCount = 0;
+        }
     }
 
     public class t_ChartFlags
@@ -376,6 +525,102 @@ namespace ModbusASCIIClient.Models
         public string Text = "";
     }
 
+    /* 可选寄存器连续超时。浓度和温度不进入这里。满 3 次标为无，本连接不再读。 */
+    public sealed class t_RegMiss
+    {
+        public const int StopAfter = 3;
+        private readonly object _gate = new object();
+        private readonly Dictionary<int, int> _n = new Dictionary<int, int>();
+        private readonly HashSet<int> _dead = new HashSet<int>();
+
+        public static int Keep(ushort addr)
+        {
+            int keep;
+            keep = 0;
+            switch (addr)
+            {
+                case ModbusRegisterMap.ConcAddr:
+                case ModbusRegisterMap.TempAddr:
+                    keep = 1;
+                    break;
+                default:
+                    break;
+            }
+            return keep;
+        }
+
+        public void Clear()
+        {
+            lock (_gate)
+            {
+                _n.Clear();
+                _dead.Clear();
+            }
+        }
+
+        public int Dead(ushort addr)
+        {
+            int on;
+            lock (_gate)
+            {
+                on = _dead.Contains(addr) ? 1 : 0;
+            }
+            return on;
+        }
+
+        /* 返回累计次数。已停或浓度/温度返回 0。刚满 3 次时次数为 StopAfter。 */
+        public int Fail(ushort addr)
+        {
+            int n;
+            n = 0;
+            switch (Keep(addr))
+            {
+                case 1:
+                    return 0;
+                default:
+                    break;
+            }
+            lock (_gate)
+            {
+                switch (_dead.Contains(addr) ? 1 : 0)
+                {
+                    case 1:
+                        return 0;
+                    default:
+                        break;
+                }
+                switch (_n.TryGetValue(addr, out n) ? 1 : 0)
+                {
+                    case 0:
+                        n = 0;
+                        break;
+                    default:
+                        break;
+                }
+                n = n + 1;
+                _n[addr] = n;
+                switch (n >= StopAfter ? 1 : 0)
+                {
+                    case 1:
+                        _dead.Add(addr);
+                        break;
+                    default:
+                        break;
+                }
+            }
+            return n;
+        }
+
+        public void Ok(ushort addr)
+        {
+            lock (_gate)
+            {
+                _n.Remove(addr);
+                _dead.Remove(addr);
+            }
+        }
+    }
+
     // ==================== 区域：全局应用状态 ====================
     /* 单机监控/滤波/图表/自定义通道/多传感器列表收纳于此。 */
     public class t_AppState
@@ -385,6 +630,7 @@ namespace ModbusASCIIClient.Models
         public t_ChartFlags Chart;
         public t_MonitorFlags Run;
         public t_ProbeLive Probe;
+        public t_RegMiss RegMiss;
         public readonly object DataLock = new object();
         public List<SensorConfig> Sensors = new List<SensorConfig>();
         public bool IsMultiMode;
@@ -397,6 +643,7 @@ namespace ModbusASCIIClient.Models
             Chart = new t_ChartFlags();
             Run = new t_MonitorFlags();
             Probe = new t_ProbeLive();
+            RegMiss = new t_RegMiss();
         }
     }
 }

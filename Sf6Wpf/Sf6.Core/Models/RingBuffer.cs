@@ -148,6 +148,52 @@ namespace ModbusASCIIClient.Models
             }
         }
 
+        /* 删掉一个下标，其余点的数值和顺序不变。 */
+        public void DropAt(int index)
+        {
+            int n;
+            int i;
+            int k;
+            T[] tmp;
+            n = _count;
+            switch ((index < 0) || (index >= n) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            switch (n == 1 ? 1 : 0)
+            {
+                case 1:
+                    Clear();
+                    return;
+                default:
+                    break;
+            }
+            tmp = new T[n - 1];
+            k = 0;
+            for (i = 0; i < n; i++)
+            {
+                switch (i == index ? 1 : 0)
+                {
+                    case 1:
+                        break;
+                    default:
+                        tmp[k] = this[i];
+                        k++;
+                        break;
+                }
+            }
+            _head = 0;
+            _count = k;
+            Array.Clear(_buf, 0, _cap);
+            for (i = 0; i < k; i++)
+            {
+                _buf[i] = tmp[i];
+            }
+        }
+
         public List<T> ToList()
         {
             List<T> list = new List<T>(_count);

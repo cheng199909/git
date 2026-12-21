@@ -40,6 +40,13 @@ namespace ModbusASCIIClient.Models
             ChartPointCount = 0;
         }
 
+        public void DropAt(int index)
+        {
+            Data.DropAt(index);
+            TimeStamps.DropAt(index);
+            ChartPointCount = 0;
+        }
+
         #endregion
     }
 }

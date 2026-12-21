@@ -52,6 +52,7 @@ namespace ModbusASCIIClient.Models
         public const int SnapCount = 17;
         /* H1_V4 快读: raw(未线性) disp(界面) peak temp bat warn */
         public const int FastCount = 6;
+        public const int AmpFastIndex = 6;
         public const int SnapACount = 8;
         public const ushort SnapBBase = 0x3008;
         public const int SnapBCount = 9;
@@ -75,13 +76,15 @@ namespace ModbusASCIIClient.Models
                 new t_HostChannel { Id = "warn", Name = "告警", Address = WarnSta, Scale = 1.0, MonitorDefault = true, ChartDefault = false, CanChart = false, SnapIndex = 4, FastIndex = 5 },
                 new t_HostChannel { Id = "meas", Name = "测量状态", Address = MeasSta, Scale = 1.0, MonitorDefault = true, ChartDefault = false, CanChart = false, SnapIndex = 5, FastIndex = -1 },
                 new t_HostChannel { Id = "ir1c", Name = "50ppm浓度", Address = Ir1Conc, Scale = 100.0, MonitorDefault = true, ChartDefault = false, CanChart = true, SnapIndex = 9, FastIndex = -1 },
-                new t_HostChannel { Id = "ir1t", Name = "50ppm红外温度", Address = Ir1Temp, Scale = 10.0, MonitorDefault = true, ChartDefault = true, CanChart = true, SnapIndex = 10, FastIndex = -1 },
+                new t_HostChannel { Id = "ir1t", Name = "50ppm红外温度", Address = Ir1Temp, Scale = 100.0, MonitorDefault = true, ChartDefault = true, CanChart = true, SnapIndex = 10, FastIndex = -1 },
                 new t_HostChannel { Id = "ir1z", Name = "50ppm零点强度", Address = Ir1Zero, Scale = 1.0, IsRaw = true, MonitorDefault = true, ChartDefault = false, CanChart = true, SnapIndex = 11, FastIndex = -1 },
                 new t_HostChannel { Id = "ir1s", Name = "50ppm Span", Address = Ir1Span, Scale = 1.0, IsRaw = true, MonitorDefault = false, ChartDefault = false, CanChart = true, SnapIndex = 12, FastIndex = -1 },
                 new t_HostChannel { Id = "ir2c", Name = "1000ppm浓度", Address = Ir2Conc, Scale = 100.0, MonitorDefault = true, ChartDefault = false, CanChart = true, SnapIndex = 13, FastIndex = -1 },
                 new t_HostChannel { Id = "ir2t", Name = "1000ppm红外温度", Address = Ir2Temp, Scale = 10.0, MonitorDefault = false, ChartDefault = false, CanChart = true, SnapIndex = 14, FastIndex = -1 },
                 new t_HostChannel { Id = "ir2z", Name = "1000ppm零点强度", Address = Ir2Zero, Scale = 1.0, IsRaw = true, MonitorDefault = true, ChartDefault = false, CanChart = true, SnapIndex = 15, FastIndex = -1 },
                 new t_HostChannel { Id = "ir2s", Name = "1000ppm Span", Address = Ir2Span, Scale = 1.0, IsRaw = true, MonitorDefault = false, ChartDefault = false, CanChart = true, SnapIndex = 16, FastIndex = -1 },
+                new t_HostChannel { Id = "ref", Name = "参考通道", Address = 0x0067, Scale = 1.0, IsRaw = true, MonitorDefault = true, ChartDefault = false, CanChart = true, SnapIndex = -1, FastIndex = 6 },
+                new t_HostChannel { Id = "act", Name = "测量通道", Address = 0x0068, Scale = 1.0, IsRaw = true, MonitorDefault = true, ChartDefault = false, CanChart = true, SnapIndex = -1, FastIndex = 7 },
             };
         }
     }

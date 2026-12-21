@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Text.Json;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using ModbusASCIIClient;
@@ -83,6 +84,78 @@ namespace Sf6.Wpf
         public int Filt;
     }
 
+    /* 浓度算法整包。只含算法页的数，不含串口和滤波。 */
+    public sealed class t_FaAlgoFile
+    {
+        public string Kind = "sf6-fa-algo";
+        public int ChEn;
+        public int ChToFa;
+        public int ChMode;
+        public double ChT0 = 25;
+        public double ChY0;
+        public double ChYk1;
+        public double ChYk2;
+        public double ChX0;
+        public double ChXk1;
+        public double ChXk2;
+        public double R0;
+        public int Cmode;
+        public double Alpha = 0.001;
+        public double AlphaPhys = 0.001;
+        public double AlphaFit = 0.001;
+        public double FitA;
+        public double FitB;
+        public double FitC;
+        public double PhysSpan;
+        public double PhysB;
+        public double PhysC;
+        public double Gain;
+        public double GainFit;
+        public double GainPhys;
+        public double CalGas = 50;
+        public double AvgSec = 10;
+        public int DOn;
+        public double D;
+        public int ExpOn;
+        public double ExpT0 = 24.1;
+        public double ExpZ;
+        public double ExpA;
+        public double ExpSpan = 10000;
+        public int QuadOn = 1;
+        public double QuadT0 = 25;
+        public double A0;
+        public double A1;
+        public double A2;
+        public double Bt0;
+        public double Bt1;
+        public double SplitFa = 0.255;
+        public double SplitGas = 100;
+        public double SplitFa0;
+        public int SplitLoRank = 3;
+        public double SplitLoA;
+        public double SplitLoB;
+        public double SplitLoC;
+        public double SplitHiSpan;
+        public double SplitHiB;
+        public double SplitHiC;
+        public int SplitSpanFree;
+        public t_FaFitPt[] Pts;
+        public t_FaExpPt[] ExpPts;
+    }
+
+    public sealed class t_RegFileItem
+    {
+        public int Addr;
+        public int Val;
+        public string Name = "";
+    }
+
+    public sealed class t_RegFile
+    {
+        public string Kind = "sf6-regs";
+        public t_RegFileItem[] Items;
+    }
+
     // ==================== 区域：主窗口 ====================
     /* 工作模式首页互斥 Tab；UI 定时器只刷新当前页；图表走 ChartLive 尾部增量。 */
     public partial class MainWindow : Window
@@ -128,8 +201,22 @@ namespace Sf6.Wpf
         private double FaSampSec;
         private double FaSampGas;
         private double FaSampSum;
-        private double FaSampTsum;
+        private double FaSampTemp = double.NaN;
+        private double FaSampYsum;
+        private double FaSampXsum;
+        private int FaSampChN;
+        private double FaSampMin;
+        private double FaSampMax;
         private int FaSampN;
+        private int ExpSampOn;
+        private DateTime ExpSampT0;
+        private double ExpSampSec;
+        private double ExpSampGas;
+        private readonly List<double> ExpSampFa = new List<double>();
+        private readonly List<double> ExpSampT = new List<double>();
+        private int ExpListBusy;
+        private int SplitListBusy;
+        private int FaFitListBusy;
         private bool EnMed = true;
         private bool EnKal;
         private bool EnMk;
@@ -144,6 +231,35 @@ namespace Sf6.Wpf
         private bool PickArm = false;
         private bool CropArm = false;
         private System.Windows.Point CropDown;
+        private double BasePa0 = double.NaN;
+        private double BasePa1 = double.NaN;
+        private double BasePa0s = double.NaN;
+        private double BasePa1s = double.NaN;
+        private int TrendSeen = -1;
+        private int FltSeen = -1;
+        private int RelSeen = -1;
+        private int RelKindSeen = -2;
+        private int RecSeen = -1;
+        private int GridPend;
+        private int DrawPend;
+        private int DrawForce;
+        private readonly object LogLock = new object();
+        private readonly List<t_LogLn> LogLines = new List<t_LogLn>();
+        private int LogHead;
+        private int LogShown;
+        private int LogFlushOn;
+        private int LogKeepMin = 10;
+        private const int LogMaxLines = 8000;
+        private DateTime NextNoise = DateTime.MinValue;
+        private int NoiseSeen = -1;
+        private string NoiseKey = "";
+        private System.Collections.ObjectModel.ObservableCollection<t_RecRow> RecRows;
+
+        private sealed class t_LogLn
+        {
+            public DateTime T;
+            public string S;
+        }
 
         #endregion
 
@@ -250,6 +366,7 @@ namespace Sf6.Wpf
                     CalFillPoly,
                     CalFillCh);
                 TabCal.Content = CalPage;
+                CalPage.ConcDo = Cal_Conc;
             }
             catch (Exception ex)
             {
@@ -390,6 +507,15 @@ namespace Sf6.Wpf
             LblConnBig.Foreground = LblConn.Foreground;
             BtnStartMon.IsEnabled = on;
             BtnStopMon.IsEnabled = on && Hub.Monitor.Mon_IsRunning;
+            switch (on ? 1 : 0)
+            {
+                case 0:
+                    Hub.State.RegMiss.Clear();
+                    WipeWu();
+                    break;
+                default:
+                    break;
+            }
         }
 
         private async void BtnScan_Click(object sender, RoutedEventArgs e)
@@ -623,6 +749,52 @@ namespace Sf6.Wpf
             if (ok) { ReadFull(); }
         }
 
+        private void BtnWriteFull_Click(object sender, RoutedEventArgs e)
+        {
+            int gain;
+            switch (Hub.Proto.IsConnected ? 0 : 1)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            switch (int.TryParse((TxtFullDec.Text ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out gain) ? 0 : 1)
+            {
+                case 1:
+                    MessageBox.Show("增益请填 0～65535 的整数");
+                    return;
+                default:
+                    break;
+            }
+            switch ((gain < 0) || (gain > 65535) ? 1 : 0)
+            {
+                case 1:
+                    MessageBox.Show("增益请填 0～65535 的整数");
+                    return;
+                default:
+                    break;
+            }
+            switch (MessageBox.Show("把增益 " + gain.ToString(CultureInfo.InvariantCulture) + " 写入 0054？", "满量程", MessageBoxButton.YesNo) == MessageBoxResult.Yes ? 0 : 1)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            try
+            {
+                Hub.Proto.WriteSingleRegister(ModbusRegisterMap.FullAddr, (ushort)gain);
+                Hub.Hub_RecOp("校准", "写入0054=" + gain.ToString(CultureInfo.InvariantCulture), CurTab());
+                ReadFull();
+                MessageBox.Show("成功");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("失败: " + ex.Message);
+            }
+        }
+
         private void BtnStartMon_Click(object sender, RoutedEventArgs e)
         {
             SyncMonOpt();
@@ -641,6 +813,7 @@ namespace Sf6.Wpf
                     Tip("请先连接串口");
                     break;
                 default:
+                    WipeWu();
                     BtnStopMon.IsEnabled = true;
                     Hub.Hub_RecOp("监控", "开始", CurTab());
                     RefreshStatus();
@@ -1533,6 +1706,7 @@ namespace Sf6.Wpf
         {
             string tab;
             t_MonitorBuf m;
+            int dirty;
             if (!Ready)
             {
                 return;
@@ -1541,6 +1715,7 @@ namespace Sf6.Wpf
             SyncFaParm();
             SyncChParm();
             AccFaFitSamp();
+            AccFaExpSamp();
             m = Hub.State.Monitor;
             switch (Corr.NeedRebuild ? 1 : 0)
             {
@@ -1565,7 +1740,8 @@ namespace Sf6.Wpf
                     break;
             }
             tab = CurTab();
-            switch ((UiDirty || m.HasPendingSample || Hub.Monitor.Mon_IsRunning) ? 1 : 0)
+            dirty = (UiDirty || m.HasPendingSample) ? 1 : 0;
+            switch ((dirty == 1) || Hub.Monitor.Mon_IsRunning ? 1 : 0)
             {
                 case 0:
                     RefreshStatus();
@@ -1578,14 +1754,30 @@ namespace Sf6.Wpf
                         case "通信设置":
                             break;
                         case "数据趋势":
-                            RefreshTrend();
-                            SyncCustomBoxes();
+                            switch ((dirty == 1) || (m.TimeStamps.Count != TrendSeen) ? 1 : 0)
+                            {
+                                case 1:
+                                    RefreshTrend();
+                                    SyncCustomBoxes();
+                                    TrendSeen = m.TimeStamps.Count;
+                                    break;
+                                default:
+                                    break;
+                            }
                             break;
                         case "滤波分析":
-                            RefreshFlt();
+                            switch ((dirty == 1) || (Hub.State.Filter.TimeStamps.Count != FltSeen) ? 1 : 0)
+                            {
+                                case 1:
+                                    RefreshFlt();
+                                    FltSeen = Hub.State.Filter.TimeStamps.Count;
+                                    break;
+                                default:
+                                    break;
+                            }
                             break;
                         case "温差关系":
-                            RefreshRel();
+                            RefreshRel(dirty);
                             break;
                         case "信号分析":
                             RefreshSig();
@@ -1594,7 +1786,7 @@ namespace Sf6.Wpf
                             if (TecPage != null) { TecPage.Tec_Live(); }
                             break;
                         case "数据记录":
-                            RefreshGrid();
+                            RefreshGrid(0);
                             break;
                         case "多传感器":
                             if (Multi != null) { Multi.Mv_Live(); }
@@ -1642,6 +1834,67 @@ namespace Sf6.Wpf
                 default:
                     break;
             }
+            PaintMiss();
+        }
+
+        private void PaintMiss()
+        {
+            t_RegMiss miss;
+            miss = (Hub != null) ? Hub.State.RegMiss : null;
+            switch (miss == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            MarkWu(TxtSegLive, miss, ModbusRegisterMap.SegSideAddr);
+            MarkWu(TxtSegSide, miss, ModbusRegisterMap.SegSideAddr);
+            MarkWu(TxtSegSideRaw, miss, ModbusRegisterMap.SegSideAddr);
+            MarkWu(TxtFwFa, miss, ModbusRegisterMap.FwFaAddr);
+            MarkWu(TxtFwFa0, miss, ModbusRegisterMap.FwFa0Addr);
+            MarkWu(TxtPtc2, miss, ModbusRegisterMap.PtcAddr);
+            MarkWu(TxtRegPtc, miss, ModbusRegisterMap.PtcAddr);
+            MarkWu(TxtRawY, miss, ModbusRegisterMap.RefAmpAddr);
+            MarkWu(TxtRegPa0, miss, ModbusRegisterMap.RefAmpAddr);
+            MarkWu(TxtRawX, miss, ModbusRegisterMap.ActAmpAddr);
+            MarkWu(TxtRegPa1, miss, ModbusRegisterMap.ActAmpAddr);
+            MarkWu(TxtRegFlag, miss, ModbusRegisterMap.FlagAddr);
+        }
+
+        private static void MarkWu(TextBox box, t_RegMiss miss, ushort addr)
+        {
+            switch ((box == null) || (miss.Dead(addr) == 0) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    box.Text = "无";
+                    break;
+            }
+        }
+
+        private void WipeWu()
+        {
+            TextBox[] boxes;
+            int i;
+            boxes = new TextBox[]
+            {
+                TxtSegLive, TxtSegSide, TxtSegSideRaw, TxtFwFa, TxtFwFa0,
+                TxtPtc2, TxtRegPtc, TxtRawY, TxtRegPa0, TxtRawX, TxtRegPa1, TxtRegFlag,
+                TxtB1, TxtB2, TxtB3, TxtB4
+            };
+            for (i = 0; i < boxes.Length; i++)
+            {
+                switch ((boxes[i] != null) && (boxes[i].Text == "无") ? 1 : 0)
+                {
+                    case 1:
+                        boxes[i].Text = "—";
+                        break;
+                    default:
+                        break;
+                }
+            }
         }
 
         private void FillConcUi(double c, short raw)
@@ -1684,16 +1937,37 @@ namespace Sf6.Wpf
         {
             t_MonitorBuf m;
             double v;
+            m = (Hub != null) ? Hub.State.Monitor : null;
             switch (Corr.En && !double.IsNaN(c) && !double.IsNaN(t) ? 1 : 0)
             {
                 case 1:
-                    m = Hub.State.Monitor;
                     v = ((m != null) && (m.CorrectedConc.Count > 0))
                         ? m.CorrectedConc.Last() : CorrAt(c, t);
                     TxtCorr2.Text = v.ToString("F2");
                     break;
                 default:
                     TxtCorr2.Text = "—";
+                    break;
+            }
+            switch ((TxtSegLive == null) || (m == null) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    switch (m.PendingSegSide)
+                    {
+                        case 0:
+                            TxtSegLive.Text = "低段";
+                            TxtSegSide.Text = "0 低段反演";
+                            break;
+                        case 1:
+                            TxtSegLive.Text = "高段";
+                            TxtSegSide.Text = "1 高段反演";
+                            break;
+                        default:
+                            TxtSegLive.Text = "—";
+                            break;
+                    }
                     break;
             }
         }
@@ -1705,9 +1979,34 @@ namespace Sf6.Wpf
             TxtFlt2.Text = double.IsNaN(v) ? "—" : v.ToString("F2");
         }
 
+        private void PaintHostSeg(t_MonitorBuf m, double fa)
+        {
+            int high;
+            high = 0;
+            switch (LblHostSeg == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            switch (((m.FaCmode == MonitorService.FaModeSplit) || (m.ProbeModel == 2) || (m.ProbeModel == 3))
+                && !double.IsNaN(fa) ? 1 : 0)
+            {
+                case 1:
+                    MonitorService.InvSegConc(m, fa, out high);
+                    LblHostSeg.Text = (high != 0) ? "高段" : "低段";
+                    break;
+                default:
+                    LblHostSeg.Text = "";
+                    break;
+            }
+        }
+
         private void PaintFaBox(t_MonitorBuf m)
         {
             double fa;
+            double faP;
             double c;
             switch (m == null ? 1 : 0)
             {
@@ -1716,17 +2015,54 @@ namespace Sf6.Wpf
                 default:
                     fa = m.PendingFa;
                     c = m.PendingFaC;
+                    faP = double.NaN;
                     switch ((m.ChEn && m.ChToFa) ? 1 : 0)
                     {
                         case 1:
                             fa = m.PendingFaStar;
+                            faP = m.PendingFa0;
                             c = m.PendingCStar;
                             break;
                         default:
                             break;
                     }
+                    switch (TxtRawY != null ? 1 : 0)
+                    {
+                        case 1:
+                            TxtRawY.Text = double.IsNaN(m.PendingPa0) ? "—" : m.PendingPa0.ToString("0", CultureInfo.InvariantCulture);
+                            TxtRawX.Text = double.IsNaN(m.PendingPa1) ? "—" : m.PendingPa1.ToString("0", CultureInfo.InvariantCulture);
+                            break;
+                        default:
+                            break;
+                    }
                     TxtFa.Text = double.IsNaN(fa) ? "—" : fa.ToString("F6", CultureInfo.InvariantCulture);
+                    TxtFa.ToolTip = "归一后的 FA = 1 − (X*/Y*) / R0。还没有解 FA₀。";
+                    switch (TxtFaP != null ? 1 : 0)
+                    {
+                        case 1:
+                            TxtFaP.Text = double.IsNaN(faP) ? "—" : faP.ToString("F6", CultureInfo.InvariantCulture);
+                            TxtFaP.ToolTip = m.FaQuadOn
+                                ? ("FA₀：α0=" + m.FaQuadA0.ToString("G4", CultureInfo.InvariantCulture)
+                                    + " α1=" + m.FaQuadA1.ToString("G4", CultureInfo.InvariantCulture)
+                                    + " α2=" + m.FaQuadA2.ToString("G4", CultureInfo.InvariantCulture)
+                                    + " β0=" + m.FaQuadBt0.ToString("G4", CultureInfo.InvariantCulture)
+                                    + " β1=" + m.FaQuadBt1.ToString("G4", CultureInfo.InvariantCulture))
+                                : "浓度温漂关闭。";
+                            break;
+                        default:
+                            break;
+                    }
                     TxtFaC.Text = double.IsNaN(c) ? "—" : c.ToString("F2", CultureInfo.InvariantCulture);
+                    PaintHostSeg(m, ((m.ChEn && m.ChToFa) && !double.IsNaN(faP)) ? faP : fa);
+                    switch (TxtFwFa0 != null ? 1 : 0)
+                    {
+                        case 1:
+                            TxtFwFa0.Text = double.IsNaN(m.PendingFwFa0) ? "—" : m.PendingFwFa0.ToString("F6", CultureInfo.InvariantCulture);
+                            TxtFwFa.Text = double.IsNaN(m.PendingFwFa) ? "—" : m.PendingFwFa.ToString("F6", CultureInfo.InvariantCulture);
+                            break;
+                        default:
+                            break;
+                    }
                     switch (double.IsNaN(m.PendingPa0) ? 1 : 0)
                     {
                         case 0:
@@ -1752,6 +2088,7 @@ namespace Sf6.Wpf
             int n;
             t_MonitorBuf mon;
             t_FaFitPt pt;
+            t_FaExpPt exp;
             k0 = cfg.FaK0;
             legacy = cfg.FaGain;
             fitG = cfg.FaGainFit;
@@ -1765,7 +2102,7 @@ namespace Sf6.Wpf
                 default:
                     break;
             }
-            mode = ClampIdx(cfg.FaCmode, MonitorService.FaModePhys);
+            mode = ClampIdx(cfg.FaCmode, MonitorService.FaModeSplit);
             switch (((fitG <= 1.0e-12) && (physG <= 1.0e-12) && (legacy > 1.0e-12)) ? 1 : 0)
             {
                 case 1:
@@ -1822,6 +2159,51 @@ namespace Sf6.Wpf
             TxtFaGain.Text = (span > 0) ? span.ToString("G7", CultureInfo.InvariantCulture) : "";
             ChkFaDOn.IsChecked = cfg.FaDOn;
             TxtFaD.Text = cfg.FaD.ToString("G7", CultureInfo.InvariantCulture);
+            ChkFaExp.IsChecked = cfg.FaExpOn;
+            ChkFaQuad.IsChecked = cfg.FaQuadOn;
+            TxtFaQuadT0.Text = ((cfg.FaQuadT0 >= 1.0) ? cfg.FaQuadT0 : 25.0).ToString("G7", CultureInfo.InvariantCulture);
+            TxtFaQuadA0.Text = cfg.FaQuadA0.ToString("G7", CultureInfo.InvariantCulture);
+            TxtFaQuadA1.Text = cfg.FaQuadA1.ToString("G7", CultureInfo.InvariantCulture);
+            TxtFaQuadA2.Text = cfg.FaQuadA2.ToString("G7", CultureInfo.InvariantCulture);
+            TxtFaQuadBt0.Text = cfg.FaQuadBt0.ToString("G7", CultureInfo.InvariantCulture);
+            TxtFaQuadBt1.Text = cfg.FaQuadBt1.ToString("G7", CultureInfo.InvariantCulture);
+            TxtFaExpT0.Text = ((cfg.FaExpT0 >= 1.0) ? cfg.FaExpT0 : 24.1).ToString("G7", CultureInfo.InvariantCulture);
+            TxtFaExpZ.Text = cfg.FaExpZ.ToString("G7", CultureInfo.InvariantCulture);
+            TxtFaExpA.Text = MonitorService.FaExpAlphaOf(
+                (cfg.FaExpT0 >= 1.0) ? cfg.FaExpT0 : 24.1, cfg.FaExpAlpha).ToString("G7", CultureInfo.InvariantCulture);
+            TxtFaExpSpan.Text = ((cfg.FaExpSpan >= 1.0) ? cfg.FaExpSpan : 10000.0).ToString("G7", CultureInfo.InvariantCulture);
+            if (TxtSegHiZero != null)
+            {
+                TxtSegHiZero.Text = cfg.RegHiZero.ToString("G7", CultureInfo.InvariantCulture);
+            }
+            switch (((cfg.SplitHiSpan < 0.2) || (Math.Abs(cfg.SplitHiSpan - 0.592) < 0.02)
+                || (Math.Abs(cfg.SplitHiSpan - 0.6108) < 0.02)
+                || (Math.Abs(cfg.SplitHiSpan - 0.615319) < 0.008)
+                || (cfg.SplitLoA < 0.05) || (cfg.SplitLoA > 2.0)) ? 1 : 0)
+            {
+                case 1:
+                    cfg.SplitGas = 100.0;
+                    cfg.SplitLoA = 0.428676;
+                    cfg.SplitLoB = 0.00510573;
+                    cfg.SplitLoC = 1.03239;
+                    cfg.SplitHiSpan = 0.594914;
+                    cfg.SplitHiB = 0.00707348;
+                    cfg.SplitHiC = 0.864587;
+                    break;
+                default:
+                    break;
+            }
+            TxtSplitFa.Text = ((cfg.SplitFa > 0.0) ? cfg.SplitFa : 0.255).ToString("G7", CultureInfo.InvariantCulture);
+            TxtSplitGas.Text = ((cfg.SplitGas > 1.0) ? cfg.SplitGas : 100.0).ToString("G7", CultureInfo.InvariantCulture);
+            TxtSplitFa0.Text = cfg.SplitFa0.ToString("G7", CultureInfo.InvariantCulture);
+            CmbSplitRank.SelectedIndex = ((cfg.SplitLoRank >= 1) && (cfg.SplitLoRank <= 3)) ? (cfg.SplitLoRank - 1) : 2;
+            TxtSplitLoA.Text = cfg.SplitLoA.ToString("G7", CultureInfo.InvariantCulture);
+            TxtSplitLoB.Text = cfg.SplitLoB.ToString("G7", CultureInfo.InvariantCulture);
+            TxtSplitLoC.Text = cfg.SplitLoC.ToString("G7", CultureInfo.InvariantCulture);
+            TxtSplitHiSpan.Text = ((cfg.SplitHiSpan > 0.05) ? cfg.SplitHiSpan : 0.594914).ToString("G7", CultureInfo.InvariantCulture);
+            TxtSplitHiB.Text = ((cfg.SplitHiB > 0.0) ? cfg.SplitHiB : 0.00707348).ToString("G7", CultureInfo.InvariantCulture);
+            TxtSplitHiC.Text = ((cfg.SplitHiC > 0.0) ? cfg.SplitHiC : 0.864587).ToString("G7", CultureInfo.InvariantCulture);
+            ChkSplitSpan.IsChecked = cfg.SplitSpanFree;
             ApplyFaCmodeUi();
             FaUiFill = 0;
             mon = Hub.State.Monitor;
@@ -1843,6 +2225,34 @@ namespace Sf6.Wpf
                 mon.FaPhysC = cfg.FaPhysC;
                 mon.FaDOn = cfg.FaDOn;
                 mon.FaD = cfg.FaD;
+                mon.FaExpOn = cfg.FaExpOn;
+                mon.FaQuadOn = cfg.FaQuadOn;
+                mon.FaQuadT0 = (cfg.FaQuadT0 >= 1.0) ? cfg.FaQuadT0 : 25.0;
+                mon.FaQuadA0 = cfg.FaQuadA0;
+                mon.FaQuadA1 = cfg.FaQuadA1;
+                mon.FaQuadA2 = cfg.FaQuadA2;
+                mon.FaQuadBt0 = cfg.FaQuadBt0;
+                mon.FaQuadBt1 = cfg.FaQuadBt1;
+                mon.FaExpT0 = (cfg.FaExpT0 >= 1.0) ? cfg.FaExpT0 : 24.1;
+                mon.FaExpZ = cfg.FaExpZ;
+                mon.FaExpAlpha = MonitorService.FaExpAlphaOf(mon.FaExpT0, cfg.FaExpAlpha);
+                mon.FaExpSpan = (cfg.FaExpSpan >= 1.0) ? cfg.FaExpSpan : 10000.0;
+                mon.DriftKb = (cfg.DriftKb != 0) ? 1 : 0;
+                mon.DriftK = cfg.DriftK;
+                mon.DriftB = cfg.DriftB;
+                mon.DriftT0 = (cfg.DriftT0 >= 1.0) ? cfg.DriftT0 : 28.0;
+                mon.RegHiZero = cfg.RegHiZero;
+                mon.SplitFa = (cfg.SplitFa > 0.0) ? cfg.SplitFa : 0.255;
+                mon.SplitGas = (cfg.SplitGas > 1.0) ? cfg.SplitGas : 100.0;
+                mon.SplitFa0 = cfg.SplitFa0;
+                mon.SplitLoRank = ((cfg.SplitLoRank >= 1) && (cfg.SplitLoRank <= 3)) ? cfg.SplitLoRank : 3;
+                mon.SplitLoA = cfg.SplitLoA;
+                mon.SplitLoB = cfg.SplitLoB;
+                mon.SplitLoC = cfg.SplitLoC;
+                mon.SplitHiSpan = (cfg.SplitHiSpan > 0.05) ? cfg.SplitHiSpan : 0.594914;
+                mon.SplitHiB = (cfg.SplitHiB > 0.0) ? cfg.SplitHiB : 0.00707348;
+                mon.SplitHiC = (cfg.SplitHiC > 0.0) ? cfg.SplitHiC : 0.864587;
+                mon.SplitSpanFree = cfg.SplitSpanFree;
                 mon.FaFitPts.Clear();
                 n = 0;
                 switch (((cfg.FaFitGas != null) && (cfg.FaFitFaP != null)) ? 1 : 0)
@@ -1856,7 +2266,8 @@ namespace Sf6.Wpf
                 }
                 for (i = 0; i < n; i++)
                 {
-                    switch ((cfg.FaFitGas[i] <= 0.0) || (Math.Abs(cfg.FaFitFaP[i]) < 1.0e-9) ? 1 : 0)
+                    switch (((cfg.FaFitGas[i] < 0.0)
+                        || ((cfg.FaFitGas[i] > 0.05) && (Math.Abs(cfg.FaFitFaP[i]) < 1.0e-9))) ? 1 : 0)
                     {
                         case 1:
                             break;
@@ -1866,13 +2277,54 @@ namespace Sf6.Wpf
                             pt.FaP = cfg.FaFitFaP[i];
                             pt.Temp = ((cfg.FaFitT != null) && (i < cfg.FaFitT.Length) && (cfg.FaFitT[i] > 0.0))
                                 ? cfg.FaFitT[i] : ModbusRegisterMap.PtcT0;
+                            pt.Y = ((cfg.FaFitY != null) && (i < cfg.FaFitY.Length))
+                                ? cfg.FaFitY[i] : double.NaN;
+                            pt.X = ((cfg.FaFitX != null) && (i < cfg.FaFitX.Length))
+                                ? cfg.FaFitX[i] : double.NaN;
+                            pt.Role = ((cfg.FaFitRole != null) && (i < cfg.FaFitRole.Length))
+                                ? cfg.FaFitRole[i] : MonitorService.SplitAuto;
                             mon.FaFitPts.Add(pt);
                             break;
                     }
                 }
+                mon.FaExpPts.Clear();
+                n = 0;
+                switch (((cfg.FaExpPtGas != null) && (cfg.FaExpPtFa != null) && (cfg.FaExpPtT != null)) ? 1 : 0)
+                {
+                    case 1:
+                        n = cfg.FaExpPtGas.Length;
+                        n = (cfg.FaExpPtFa.Length < n) ? cfg.FaExpPtFa.Length : n;
+                        n = (cfg.FaExpPtT.Length < n) ? cfg.FaExpPtT.Length : n;
+                        break;
+                    default:
+                        break;
+                }
+                for (i = 0; i < n; i++)
+                {
+                    exp = new t_FaExpPt();
+                    exp.Gas = cfg.FaExpPtGas[i];
+                    exp.FaP = cfg.FaExpPtFa[i];
+                    exp.Temp = cfg.FaExpPtT[i];
+                    exp.N = ((cfg.FaExpPtN != null) && (i < cfg.FaExpPtN.Length)) ? cfg.FaExpPtN[i] : 0;
+                    exp.Use = ((cfg.FaExpPtUse != null) && (i < cfg.FaExpPtUse.Length)) ? cfg.FaExpPtUse[i] : 1;
+                    mon.FaExpPts.Add(exp);
+                }
             }
             ShowFaFitPts();
+            ShowFaExpPts();
             FillChTxt(cfg);
+        }
+
+        private void CmbConcModel_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            switch ((Hub == null) || (Hub.State == null) || (CmbConcModel == null) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    ReadProbeSeg(Hub.State.Monitor);
+                    break;
+            }
         }
 
         private void CmbFaCmode_Changed(object sender, SelectionChangedEventArgs e)
@@ -1903,11 +2355,29 @@ namespace Sf6.Wpf
         private void ApplyFaCmodeUi()
         {
             int mode;
-            mode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModePhys);
-            PnlFaFit.Visibility = (mode == MonitorService.FaModeFit)
-                ? Visibility.Visible : Visibility.Collapsed;
+            mode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModeSplit);
+            PnlFaFit.Visibility = (mode == MonitorService.FaModePhys)
+                ? Visibility.Collapsed : Visibility.Visible;
+            switch (PnlFaPoly != null ? 1 : 0)
+            {
+                case 1:
+                    PnlFaPoly.Visibility = (mode == MonitorService.FaModeFit)
+                        ? Visibility.Visible : Visibility.Collapsed;
+                    break;
+                default:
+                    break;
+            }
             PnlFaPhys.Visibility = (mode == MonitorService.FaModePhys)
                 ? Visibility.Visible : Visibility.Collapsed;
+            switch (PnlFaSplit != null ? 1 : 0)
+            {
+                case 1:
+                    PnlFaSplit.Visibility = (mode == MonitorService.FaModeSplit)
+                        ? Visibility.Visible : Visibility.Collapsed;
+                    break;
+                default:
+                    break;
+            }
             LblFaGain.Content = (mode == MonitorService.FaModePhys) ? "物理增益" : "拟合增益";
             switch (LblFaAlpha != null ? 1 : 0)
             {
@@ -1951,7 +2421,7 @@ namespace Sf6.Wpf
             double a;
             int mode;
             m = Hub.State.Monitor;
-            mode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModePhys);
+            mode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModeSplit);
             a = (mode == MonitorService.FaModePhys) ? m.FaAlphaPhys : m.FaAlphaFit;
             TxtFaAlpha.Text = a.ToString("G7", CultureInfo.InvariantCulture);
         }
@@ -1962,7 +2432,7 @@ namespace Sf6.Wpf
             double g;
             int mode;
             m = Hub.State.Monitor;
-            mode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModePhys);
+            mode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModeSplit);
             g = (mode == MonitorService.FaModePhys) ? m.FaGainPhys : m.FaGainFit;
             TxtFaGain.Text = (g > 0) ? g.ToString("G7", CultureInfo.InvariantCulture) : "";
         }
@@ -1972,7 +2442,7 @@ namespace Sf6.Wpf
             t_MonitorBuf m;
             int mode;
             m = Hub.State.Monitor;
-            mode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModePhys);
+            mode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModeSplit);
             TxtFaGain.Text = span.ToString("G7", CultureInfo.InvariantCulture);
             lock (Hub.State.DataLock)
             {
@@ -1987,6 +2457,640 @@ namespace Sf6.Wpf
                         break;
                 }
             }
+        }
+
+        private void BtnFaQuadFill_Click(object sender, RoutedEventArgs e)
+        {
+            TxtFaQuadT0.Text = "25";
+            TxtFaQuadA0.Text = "9.8968838e-5";
+            TxtFaQuadA1.Text = "-0.0017075873";
+            TxtFaQuadA2.Text = "0.014483347";
+            TxtFaQuadBt0.Text = "-9.0628586e-7";
+            TxtFaQuadBt1.Text = "-5.5565344e-6";
+            switch (TxtDriftA0 != null ? 1 : 0)
+            {
+                case 1:
+                    TxtDriftA0.Text = TxtFaQuadA0.Text;
+                    TxtDriftA1.Text = TxtFaQuadA1.Text;
+                    TxtDriftA2.Text = TxtFaQuadA2.Text;
+                    TxtDriftB0.Text = TxtFaQuadBt0.Text;
+                    TxtDriftB1.Text = TxtFaQuadBt1.Text;
+                    break;
+                default:
+                    break;
+            }
+            SyncFaParm();
+            UiDirty = true;
+            Log("已填入本次温漂 T0=25 α0=" + TxtFaQuadA0.Text
+                + " α1=" + TxtFaQuadA1.Text
+                + " α2=" + TxtFaQuadA2.Text
+                + " β0=" + TxtFaQuadBt0.Text
+                + " β1=" + TxtFaQuadBt1.Text);
+            Tip("已填入温漂 α/β。寄存器页 00F0–00F9 已同步，写入探头需再点写入。");
+        }
+
+        private void SyncFaQuadToDrift()
+        {
+            switch (TxtDriftA0 != null ? 1 : 0)
+            {
+                case 1:
+                    TxtDriftA0.Text = (TxtFaQuadA0 != null) ? TxtFaQuadA0.Text : "";
+                    TxtDriftA1.Text = (TxtFaQuadA1 != null) ? TxtFaQuadA1.Text : "";
+                    TxtDriftA2.Text = (TxtFaQuadA2 != null) ? TxtFaQuadA2.Text : "";
+                    TxtDriftB0.Text = (TxtFaQuadBt0 != null) ? TxtFaQuadBt0.Text : "";
+                    TxtDriftB1.Text = (TxtFaQuadBt1 != null) ? TxtFaQuadBt1.Text : "";
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private async void BtnFaQuadWriteReg_Click(object sender, RoutedEventArgs e)
+        {
+            int ok;
+            switch (NeedLink() ? 1 : 0)
+            {
+                case 1:
+                    SyncFaQuadToDrift();
+                    ok = 1;
+                    ok = (PutDrift(TxtDriftA0, TxtFaQuadA0,
+                        ModbusRegisterMap.DriftA0HAddr, ModbusRegisterMap.DriftA0LAddr, "温漂α0") == 1) ? ok : 0;
+                    ok = (PutDrift(TxtDriftA1, TxtFaQuadA1,
+                        ModbusRegisterMap.DriftA1HAddr, ModbusRegisterMap.DriftA1LAddr, "温漂α1") == 1) ? ok : 0;
+                    ok = (PutDrift(TxtDriftA2, TxtFaQuadA2,
+                        ModbusRegisterMap.DriftA2HAddr, ModbusRegisterMap.DriftA2LAddr, "温漂α2") == 1) ? ok : 0;
+                    ok = (PutDrift(TxtDriftB0, TxtFaQuadBt0,
+                        ModbusRegisterMap.DriftB0HAddr, ModbusRegisterMap.DriftB0LAddr, "温漂β0") == 1) ? ok : 0;
+                    ok = (PutDrift(TxtDriftB1, TxtFaQuadBt1,
+                        ModbusRegisterMap.DriftB1HAddr, ModbusRegisterMap.DriftB1LAddr, "温漂β1") == 1) ? ok : 0;
+                    switch (ok)
+                    {
+                        case 1:
+                            Hub.Hub_RecOp("写寄存器", "温漂αβ", CurTab());
+                            await ReadDriftRegsAsync();
+                            Tip("温漂 α/β 已写入 00F0–00F9，并已读回。");
+                            break;
+                        default:
+                            Tip("温漂系数请填十进制物理量");
+                            break;
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private async void BtnFaQuadReadReg_Click(object sender, RoutedEventArgs e)
+        {
+            switch (NeedLink() ? 1 : 0)
+            {
+                case 1:
+                    await ReadDriftRegsAsync();
+                    Tip("已从 00F0–00F9 读回温漂 α/β。");
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private async Task ReadDriftRegsAsync()
+        {
+            string[] hi;
+            string[] lo;
+            ushort[] addr;
+            int i;
+            hi = new string[5];
+            lo = new string[5];
+            addr = new ushort[]
+            {
+                ModbusRegisterMap.DriftA0HAddr, ModbusRegisterMap.DriftA0LAddr,
+                ModbusRegisterMap.DriftA1HAddr, ModbusRegisterMap.DriftA1LAddr,
+                ModbusRegisterMap.DriftA2HAddr, ModbusRegisterMap.DriftA2LAddr,
+                ModbusRegisterMap.DriftB0HAddr, ModbusRegisterMap.DriftB0LAddr,
+                ModbusRegisterMap.DriftB1HAddr, ModbusRegisterMap.DriftB1LAddr
+            };
+            Tip("正在读取温漂寄存器…");
+            try
+            {
+                await Task.Run(() =>
+                {
+                    for (i = 0; i < 5; i++)
+                    {
+                        hi[i] = ReadOptText(addr[i * 2], 2);
+                        lo[i] = ReadOptText(addr[i * 2 + 1], 2);
+                    }
+                });
+                SetDriftHl(TxtDriftA0H, TxtDriftA0L, hi[0], lo[0]);
+                SetDriftHl(TxtDriftA1H, TxtDriftA1L, hi[1], lo[1]);
+                SetDriftHl(TxtDriftA2H, TxtDriftA2L, hi[2], lo[2]);
+                SetDriftHl(TxtDriftB0H, TxtDriftB0L, hi[3], lo[3]);
+                SetDriftHl(TxtDriftB1H, TxtDriftB1L, hi[4], lo[4]);
+                FillDriftFromHl();
+                Log("温漂寄存器已读取 α0=" + ((TxtFaQuadA0 != null) ? TxtFaQuadA0.Text : "")
+                    + " α1=" + ((TxtFaQuadA1 != null) ? TxtFaQuadA1.Text : "")
+                    + " α2=" + ((TxtFaQuadA2 != null) ? TxtFaQuadA2.Text : "")
+                    + " β0=" + ((TxtFaQuadBt0 != null) ? TxtFaQuadBt0.Text : "")
+                    + " β1=" + ((TxtFaQuadBt1 != null) ? TxtFaQuadBt1.Text : ""));
+                Hub.Hub_RecOp("读寄存器", "温漂αβ", CurTab());
+            }
+            catch (Exception ex)
+            {
+                Tip("读温漂寄存器失败: " + ex.Message);
+            }
+        }
+
+        private static void SetDriftHl(TextBox hiBox, TextBox loBox, string hi, string lo)
+        {
+            switch (hiBox != null ? 1 : 0)
+            {
+                case 1:
+                    hiBox.Text = hi ?? "";
+                    break;
+                default:
+                    break;
+            }
+            switch (loBox != null ? 1 : 0)
+            {
+                case 1:
+                    loBox.Text = lo ?? "";
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void ChkFaQuad_Changed(object sender, RoutedEventArgs e)
+        {
+            switch ((Ready && (FaUiFill == 0) && (ChkFaQuad != null)) ? 1 : 0)
+            {
+                case 1:
+                    SyncFaParm();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void ChkFaExp_Changed(object sender, RoutedEventArgs e)
+        {
+            switch (PnlFaExpBody == null ? 1 : 0)
+            {
+                case 0:
+                    PnlFaExpBody.Visibility = (ChkFaExp.IsChecked == true)
+                        ? Visibility.Visible : Visibility.Collapsed;
+                    break;
+                default:
+                    break;
+            }
+            switch ((Ready && (FaUiFill == 0) && (ChkFaExp != null)) ? 1 : 0)
+            {
+                case 1:
+                    SyncFaParm();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void BtnFaExpA_Click(object sender, RoutedEventArgs e)
+        {
+            double t0;
+            double alpha;
+            t0 = ParseDouble(TxtFaExpT0.Text, 24.1);
+            alpha = MonitorService.FaExpAlphaOf(t0, 0.0);
+            TxtFaExpA.Text = alpha.ToString("G7", CultureInfo.InvariantCulture);
+            SyncFaParm();
+            Log("理想气体膨胀系数 α=" + TxtFaExpA.Text + " /℃");
+            UiDirty = true;
+        }
+
+        private void BtnFaExpSamp_Click(object sender, RoutedEventArgs e)
+        {
+            double sec;
+            double gas;
+            switch (ExpSampOn)
+            {
+                case 1:
+                    ExpSampOn = 0;
+                    BtnFaExpSamp.Content = "本档采点";
+                    LblFaExpLive.Text = "已停止";
+                    return;
+                default:
+                    break;
+            }
+            gas = ParseDouble(TxtFaExpGas.Text, 0);
+            switch (gas < 0.0 ? 1 : 0)
+            {
+                case 1:
+                    Tip("标气不能小于 0");
+                    return;
+                default:
+                    break;
+            }
+            sec = ParseDouble(TxtFaExpSec.Text, 10);
+            sec = (sec < 1.0) ? 1.0 : sec;
+            ExpSampGas = gas;
+            ExpSampSec = sec;
+            ExpSampFa.Clear();
+            ExpSampT.Clear();
+            ExpSampT0 = DateTime.Now;
+            ExpSampOn = 1;
+            BtnFaExpSamp.Content = "停止";
+            LblFaExpLive.Text = "采点中 0/" + sec.ToString("G4", CultureInfo.InvariantCulture) + " s";
+        }
+
+        private void BtnFaExpClr_Click(object sender, RoutedEventArgs e)
+        {
+            ExpSampOn = 0;
+            switch (BtnFaExpSamp == null ? 1 : 0)
+            {
+                case 0:
+                    BtnFaExpSamp.Content = "本档采点";
+                    break;
+                default:
+                    break;
+            }
+            lock (Hub.State.DataLock)
+            {
+                Hub.State.Monitor.FaExpPts.Clear();
+            }
+            ShowFaExpPts();
+            LblFaExpLive.Text = "已清除阶梯";
+            UiDirty = true;
+        }
+
+        private void AccFaExpSamp()
+        {
+            t_MonitorBuf m;
+            t_FaExpPt pt;
+            double fa;
+            double t;
+            double sec;
+            double faM;
+            double tM;
+            double[] faA;
+            double[] tA;
+            int kept;
+            int i;
+            int hit;
+            int ok;
+            switch (ExpSampOn)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            m = Hub.State.Monitor;
+            fa = ((m.ChEn && m.ChToFa) ? m.PendingFaStar : m.PendingFa);
+            t = double.IsNaN(m.PendingTemp) ? m.LastTemperature : m.PendingTemp;
+            switch ((m.HasPendingSample && !double.IsNaN(fa) && !double.IsNaN(t)) ? 1 : 0)
+            {
+                case 1:
+                    ExpSampFa.Add(fa);
+                    ExpSampT.Add(t);
+                    break;
+                default:
+                    break;
+            }
+            sec = (DateTime.Now - ExpSampT0).TotalSeconds;
+            LblFaExpLive.Text = "采点中 " + sec.ToString("F1", CultureInfo.InvariantCulture)
+                + "/" + ExpSampSec.ToString("G4", CultureInfo.InvariantCulture)
+                + " s  n=" + ExpSampFa.Count.ToString(CultureInfo.InvariantCulture);
+            switch (sec >= ExpSampSec ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            ExpSampOn = 0;
+            BtnFaExpSamp.Content = "本档采点";
+            faA = ExpSampFa.ToArray();
+            tA = ExpSampT.ToArray();
+            ok = MonitorService.TrimPair(faA, tA, faA.Length, out faM, out tM, out kept);
+            switch (ok)
+            {
+                case 0:
+                    LblFaExpLive.Text = "有效点数不足 5，温度稳住后再采";
+                    Tip("有效点数不足 5，温度稳住后再采");
+                    return;
+                default:
+                    break;
+            }
+            hit = -1;
+            lock (Hub.State.DataLock)
+            {
+                for (i = 0; i < m.FaExpPts.Count; i++)
+                {
+                    switch ((Math.Abs(m.FaExpPts[i].Gas - ExpSampGas) < 0.05)
+                        && (Math.Abs(m.FaExpPts[i].Temp - tM) < 0.5) ? 1 : 0)
+                    {
+                        case 1:
+                            hit = i;
+                            break;
+                        default:
+                            break;
+                    }
+                }
+                switch (hit >= 0 ? 1 : 0)
+                {
+                    case 1:
+                        m.FaExpPts[hit].FaP = faM;
+                        m.FaExpPts[hit].Temp = tM;
+                        m.FaExpPts[hit].N = kept;
+                        m.FaExpPts[hit].Use = 1;
+                        break;
+                    default:
+                        pt = new t_FaExpPt();
+                        pt.Gas = ExpSampGas;
+                        pt.FaP = faM;
+                        pt.Temp = tM;
+                        pt.N = kept;
+                        pt.Use = 1;
+                        m.FaExpPts.Add(pt);
+                        break;
+                }
+            }
+            ShowFaExpPts();
+            LblFaExpLive.Text = ExpSampGas.ToString("G7", CultureInfo.InvariantCulture)
+                + " ppm  " + tM.ToString("F2", CultureInfo.InvariantCulture)
+                + "℃  FA=" + faM.ToString("G6", CultureInfo.InvariantCulture)
+                + "  保留 " + kept.ToString(CultureInfo.InvariantCulture);
+            Log(LblFaExpLive.Text);
+            UiDirty = true;
+        }
+
+        private void ShowFaExpPts()
+        {
+            t_MonitorBuf m;
+            t_FaExpPt pt;
+            DockPanel row;
+            CheckBox box;
+            TextBlock lab;
+            Button del;
+            int i;
+            switch ((SpFaExpPts == null) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            ExpListBusy = 1;
+            SpFaExpPts.Children.Clear();
+            m = Hub.State.Monitor;
+            lock (Hub.State.DataLock)
+            {
+                for (i = 0; i < m.FaExpPts.Count; i++)
+                {
+                    pt = m.FaExpPts[i];
+                    row = new DockPanel();
+                    row.Margin = new Thickness(0, 2, 0, 2);
+                    del = new Button();
+                    del.Content = "删除";
+                    del.Style = (Style)FindResource("DangerBtn");
+                    del.Tag = pt;
+                    del.Click += FaExpDel_Click;
+                    DockPanel.SetDock(del, Dock.Right);
+                    box = new CheckBox();
+                    box.Content = "参加";
+                    box.IsChecked = pt.Use != 0;
+                    box.Tag = pt;
+                    box.Margin = new Thickness(0, 0, 8, 0);
+                    box.Checked += FaExpUse_Changed;
+                    box.Unchecked += FaExpUse_Changed;
+                    DockPanel.SetDock(box, Dock.Left);
+                    lab = new TextBlock();
+                    lab.VerticalAlignment = VerticalAlignment.Center;
+                    lab.Text = pt.Gas.ToString("G7", CultureInfo.InvariantCulture) + " ppm  "
+                        + pt.Temp.ToString("F2", CultureInfo.InvariantCulture) + "℃  FA="
+                        + pt.FaP.ToString("G6", CultureInfo.InvariantCulture)
+                        + "  n=" + pt.N.ToString(CultureInfo.InvariantCulture);
+                    row.Children.Add(del);
+                    row.Children.Add(box);
+                    row.Children.Add(lab);
+                    SpFaExpPts.Children.Add(row);
+                }
+            }
+            ExpListBusy = 0;
+        }
+
+        private void FaExpUse_Changed(object sender, RoutedEventArgs e)
+        {
+            CheckBox box;
+            t_FaExpPt pt;
+            switch (ExpListBusy)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            box = sender as CheckBox;
+            pt = (box != null) ? (box.Tag as t_FaExpPt) : null;
+            switch (pt == null ? 1 : 0)
+            {
+                case 0:
+                    pt.Use = (box.IsChecked == true) ? 1 : 0;
+                    UiDirty = true;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void FaExpDel_Click(object sender, RoutedEventArgs e)
+        {
+            Button btn;
+            t_FaExpPt pt;
+            btn = sender as Button;
+            pt = (btn != null) ? (btn.Tag as t_FaExpPt) : null;
+            switch (pt == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            lock (Hub.State.DataLock)
+            {
+                Hub.State.Monitor.FaExpPts.Remove(pt);
+            }
+            ShowFaExpPts();
+            UiDirty = true;
+        }
+
+        private int CopyExpPts(int zero, out double[] gas, out double[] temp, out double[] fa)
+        {
+            t_MonitorBuf m;
+            t_FaExpPt pt;
+            int i;
+            int n;
+            gas = null;
+            temp = null;
+            fa = null;
+            n = 0;
+            m = Hub.State.Monitor;
+            lock (Hub.State.DataLock)
+            {
+                gas = new double[m.FaExpPts.Count];
+                temp = new double[m.FaExpPts.Count];
+                fa = new double[m.FaExpPts.Count];
+                for (i = 0; i < m.FaExpPts.Count; i++)
+                {
+                    pt = m.FaExpPts[i];
+                    switch ((pt.Use != 0) && ((zero != 0) ? (pt.Gas <= 0.05) : (pt.Gas > 0.05)) ? 1 : 0)
+                    {
+                        case 1:
+                            gas[n] = pt.Gas;
+                            temp[n] = pt.Temp;
+                            fa[n] = pt.FaP;
+                            n += 1;
+                            break;
+                        default:
+                            break;
+                    }
+                }
+            }
+            return n;
+        }
+
+        private void BtnFaExpZ_Click(object sender, RoutedEventArgs e)
+        {
+            double[] gas;
+            double[] temp;
+            double[] fa;
+            double z;
+            double rmse;
+            string msg;
+            int n;
+            int ok;
+            n = CopyExpPts(1, out gas, out temp, out fa);
+            ok = MonitorService.FitExpZ(temp, fa, n, out z, out rmse, out msg);
+            switch (ok)
+            {
+                case 0:
+                    LblFaExpZ.Text = msg;
+                    Tip(msg);
+                    return;
+                default:
+                    break;
+            }
+            TxtFaExpZ.Text = z.ToString("G7", CultureInfo.InvariantCulture);
+            SyncFaParm();
+            LblFaExpZ.Text = msg;
+            Log(msg);
+            UiDirty = true;
+        }
+
+        private void BtnFaExpAlpha_Click(object sender, RoutedEventArgs e)
+        {
+            t_MonitorBuf m;
+            double[] gas;
+            double[] temp;
+            double[] fa;
+            double alpha;
+            string msg;
+            int n;
+            int ok;
+            n = CopyExpPts(0, out gas, out temp, out fa);
+            m = Hub.State.Monitor;
+            SyncFaParm();
+            ok = MonitorService.FitExpAlpha(m, gas, temp, fa, n, out alpha, out msg);
+            switch (ok)
+            {
+                case 0:
+                    LblFaExpA.Text = msg;
+                    Tip(msg);
+                    return;
+                default:
+                    break;
+            }
+            TxtFaExpA.Text = alpha.ToString("G7", CultureInfo.InvariantCulture);
+            SyncFaParm();
+            LblFaExpA.Text = msg;
+            Log(msg);
+            UiDirty = true;
+        }
+
+        private void BtnFaExpSpan_Click(object sender, RoutedEventArgs e)
+        {
+            double gas;
+            double fa;
+            double temp;
+            double c0;
+            double span;
+            double neu;
+            int nMed;
+            t_MonitorBuf m;
+            switch (TakeFaMed(out fa, out temp, out nMed))
+            {
+                case 0:
+                    Tip("扫描窗内没有有效 FA，请先监控并通入标气");
+                    return;
+                default:
+                    break;
+            }
+            gas = ParseDouble(TxtFaExpGas.Text, 0);
+            switch (gas > 0.05 ? 0 : 1)
+            {
+                case 1:
+                    gas = ParseDouble(TxtFaCalGas.Text, 50);
+                    break;
+                default:
+                    break;
+            }
+            switch (gas > 0.0 ? 1 : 0)
+            {
+                case 0:
+                    Tip("标气浓度要大于 0");
+                    return;
+                default:
+                    break;
+            }
+            m = Hub.State.Monitor;
+            SyncFaParm();
+            span = m.FaExpSpan;
+            switch (span < 1.0 ? 1 : 0)
+            {
+                case 1:
+                    span = ModbusRegisterMap.FaSpanScale;
+                    break;
+                default:
+                    break;
+            }
+            lock (Hub.State.DataLock)
+            {
+                m.FaExpOn = true;
+                m.FaExpSpan = ModbusRegisterMap.FaSpanScale;
+                c0 = MonitorService.FaConc(m, fa, temp);
+                m.FaExpSpan = span;
+                m.FaExpOn = ChkFaExp.IsChecked == true;
+            }
+            switch ((double.IsNaN(c0) || (Math.Abs(c0) < 1.0e-9)) ? 1 : 0)
+            {
+                case 1:
+                    Tip("当前算不出 C，请先填好拟合曲线");
+                    return;
+                default:
+                    break;
+            }
+            neu = span * gas / c0;
+            switch ((neu < 1.0) || (neu > 1000000.0) ? 1 : 0)
+            {
+                case 1:
+                    Tip("满度超出 1～1000000");
+                    return;
+                default:
+                    break;
+            }
+            TxtFaExpSpan.Text = neu.ToString("G7", CultureInfo.InvariantCulture);
+            ChkFaExp.IsChecked = true;
+            SyncFaParm();
+            Log("膨胀校正满度=" + TxtFaExpSpan.Text
+                + " 标气 " + gas.ToString("G7", CultureInfo.InvariantCulture) + " ppm");
+            UiDirty = true;
         }
 
         private void SyncFaParm()
@@ -2011,7 +3115,7 @@ namespace Sf6.Wpf
             m = Hub.State.Monitor;
             z = ParseDouble(TxtRZero.Text, 0);
             g = ParseDouble(TxtFaGain.Text, 0);
-            mode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModePhys);
+            mode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModeSplit);
             fitA = ParseDouble(TxtFaFitA.Text, 0);
             fitB = ParseDouble(TxtFaFitB.Text, 0);
             fitC = ParseDouble(TxtFaFitC.Text, 0);
@@ -2020,6 +3124,25 @@ namespace Sf6.Wpf
             pC = ParseDouble(TxtFaPhysC.Text, 0);
             d = ParseDouble(TxtFaD.Text, 0);
             dOn = (ChkFaDOn.IsChecked == true) ? 1 : 0;
+            m.FaExpOn = ChkFaExp.IsChecked == true;
+            switch (TxtFaQuadA0 != null ? 1 : 0)
+            {
+                case 1:
+                    m.FaQuadOn = ChkFaQuad.IsChecked == true;
+                    m.FaQuadT0 = ParseDouble(TxtFaQuadT0.Text, 25);
+                    m.FaQuadA0 = ParseDouble(TxtFaQuadA0.Text, 9.8968838e-5);
+                    m.FaQuadA1 = ParseDouble(TxtFaQuadA1.Text, -0.0017075873);
+                    m.FaQuadA2 = ParseDouble(TxtFaQuadA2.Text, 0.014483347);
+                    m.FaQuadBt0 = ParseDouble(TxtFaQuadBt0.Text, -9.0628586e-7);
+                    m.FaQuadBt1 = ParseDouble(TxtFaQuadBt1.Text, -5.5565344e-6);
+                    break;
+                default:
+                    break;
+            }
+            m.FaExpT0 = ParseDouble(TxtFaExpT0.Text, 24.1);
+            m.FaExpZ = ParseDouble(TxtFaExpZ.Text, 0);
+            m.FaExpAlpha = MonitorService.FaExpAlphaOf(m.FaExpT0, ParseDouble(TxtFaExpA.Text, 0));
+            m.FaExpSpan = ParseDouble(TxtFaExpSpan.Text, 10000);
             alphaP = m.FaAlphaPhys;
             alphaF = m.FaAlphaFit;
             switch (mode == MonitorService.FaModePhys ? 1 : 0)
@@ -2067,6 +3190,8 @@ namespace Sf6.Wpf
                         m.FaPhysC = pC;
                         m.FaDOn = (dOn != 0);
                         m.FaD = d;
+                        ReadSplitUi(m);
+                        ReadProbeSeg(m);
                     }
                     TxtConcTrim.Text = alphaP.ToString("G7", CultureInfo.InvariantCulture);
                     TxtFitAlpha.Text = alphaF.ToString("G7", CultureInfo.InvariantCulture);
@@ -2356,8 +3481,10 @@ namespace Sf6.Wpf
             double xStar;
             double ratio;
             double fa;
+            double fa0;
             double c;
             double t;
+            int side;
             lock (Hub.State.DataLock)
             {
                 m = Hub.State.Monitor;
@@ -2391,6 +3518,7 @@ namespace Sf6.Wpf
                             TempCorr.AmpEval(m.ChMode, m.Pa1[i], t, m.ChT0,
                                 m.Pa1X0, m.Pa1K1, m.Pa1K2, out xHat, out xStar);
                             MonitorService.FaEvalD(xStar, yStar, m.FaRZero, m, t, out ratio, out fa, out c);
+                            MonitorService.NormToConc(m, fa, t, out fa0, out c, out side);
                             m.Pa0Hat[i] = yHat;
                             m.Pa1Hat[i] = xHat;
                             m.Pa0Star[i] = yStar;
@@ -3067,7 +4195,12 @@ namespace Sf6.Wpf
                             FaSampSec = sec;
                             FaSampGas = gas;
                             FaSampSum = 0.0;
-                            FaSampTsum = 0.0;
+                            FaSampTemp = double.NaN;
+                            FaSampYsum = 0.0;
+                            FaSampXsum = 0.0;
+                            FaSampChN = 0;
+                            FaSampMin = 1.0e99;
+                            FaSampMax = -1.0e99;
                             FaSampN = 0;
                             BtnFaFitAdd.Content = "停止";
                             LblFaFitPts.Text = "采点中 0/" + sec.ToString("G4", CultureInfo.InvariantCulture)
@@ -3086,7 +4219,10 @@ namespace Sf6.Wpf
             FaSampOn = 0;
             FaSampN = 0;
             FaSampSum = 0.0;
-            FaSampTsum = 0.0;
+            FaSampTemp = double.NaN;
+            FaSampYsum = 0.0;
+            FaSampXsum = 0.0;
+            FaSampChN = 0;
             BtnFaFitAdd.Content = "采点";
         }
 
@@ -3097,7 +4233,9 @@ namespace Sf6.Wpf
             double faP;
             double sec;
             double mean;
-            double tMean;
+            double tOne;
+            double yMean;
+            double xMean;
             int i;
             int hit;
             switch (FaSampOn)
@@ -3111,7 +4249,26 @@ namespace Sf6.Wpf
                     {
                         case 1:
                             FaSampSum += faP;
-                            FaSampTsum += double.IsNaN(m.PendingTemp) ? ModbusRegisterMap.PtcT0 : m.PendingTemp;
+                            switch (double.IsNaN(m.PendingTemp) ? 1 : 0)
+                            {
+                                case 0:
+                                    FaSampTemp = m.PendingTemp;
+                                    break;
+                                default:
+                                    break;
+                            }
+                            switch ((double.IsNaN(m.PendingPa0) || double.IsNaN(m.PendingPa1)) ? 1 : 0)
+                            {
+                                case 0:
+                                    FaSampYsum += m.PendingPa0;
+                                    FaSampXsum += m.PendingPa1;
+                                    FaSampChN += 1;
+                                    break;
+                                default:
+                                    break;
+                            }
+                            FaSampMin = (faP < FaSampMin) ? faP : FaSampMin;
+                            FaSampMax = (faP > FaSampMax) ? faP : FaSampMax;
                             FaSampN += 1;
                             break;
                         default:
@@ -3136,7 +4293,18 @@ namespace Sf6.Wpf
                                     break;
                                 default:
                                     mean = FaSampSum / FaSampN;
-                                    tMean = FaSampTsum / FaSampN;
+                                    tOne = m.PendingTemp;
+                                    switch (double.IsNaN(tOne) ? 1 : 0)
+                                    {
+                                        case 1:
+                                            tOne = double.IsNaN(FaSampTemp)
+                                                ? ModbusRegisterMap.PtcT0 : FaSampTemp;
+                                            break;
+                                        default:
+                                            break;
+                                    }
+                                    yMean = (FaSampChN > 0) ? (FaSampYsum / FaSampChN) : double.NaN;
+                                    xMean = (FaSampChN > 0) ? (FaSampXsum / FaSampChN) : double.NaN;
                                     hit = -1;
                                     lock (Hub.State.DataLock)
                                     {
@@ -3145,7 +4313,15 @@ namespace Sf6.Wpf
                                             switch (Math.Abs(m.FaFitPts[i].Gas - FaSampGas) < 0.05 ? 1 : 0)
                                             {
                                                 case 1:
-                                                    hit = i;
+                                                    switch ((FaSampGas <= 0.05)
+                                                        && (Math.Abs(m.FaFitPts[i].Temp - tOne) >= 0.5) ? 1 : 0)
+                                                    {
+                                                        case 1:
+                                                            break;
+                                                        default:
+                                                            hit = i;
+                                                            break;
+                                                    }
                                                     break;
                                                 default:
                                                     break;
@@ -3155,21 +4331,37 @@ namespace Sf6.Wpf
                                         {
                                             case 1:
                                                 m.FaFitPts[hit].FaP = mean;
-                                                m.FaFitPts[hit].Temp = tMean;
+                                                m.FaFitPts[hit].Temp = tOne;
+                                                m.FaFitPts[hit].Y = yMean;
+                                                m.FaFitPts[hit].X = xMean;
                                                 m.FaFitPts[hit].N = FaSampN;
                                                 break;
                                             default:
                                                 pt = new t_FaFitPt();
                                                 pt.Gas = FaSampGas;
                                                 pt.FaP = mean;
-                                                pt.Temp = tMean;
+                                                pt.Temp = tOne;
+                                                pt.Y = yMean;
+                                                pt.X = xMean;
                                                 pt.N = FaSampN;
                                                 m.FaFitPts.Add(pt);
                                                 break;
                                         }
                                     }
+                                    switch (((FaSampGas > 20.0) && (FaSampGas < 80.0)
+                                        && ((FaSampMax - FaSampMin) > 0.001)) ? 1 : 0)
+                                    {
+                                        case 1:
+                                            Log("50 ppm 附近 FA 极差 "
+                                                + (FaSampMax - FaSampMin).ToString("G4", CultureInfo.InvariantCulture)
+                                                + "，实时读数可能过不了 1%");
+                                            break;
+                                        default:
+                                            break;
+                                    }
                                     Log("拟合采点 " + FaSampGas.ToString("G7", CultureInfo.InvariantCulture)
-                                        + " ppm  FA=" + mean.ToString("G7", CultureInfo.InvariantCulture)
+                                        + " ppm  T=" + tOne.ToString("F2", CultureInfo.InvariantCulture)
+                                        + "  FA=" + mean.ToString("G7", CultureInfo.InvariantCulture)
                                         + "  n=" + FaSampN.ToString(CultureInfo.InvariantCulture)
                                         + "  " + FaSampSec.ToString("G4", CultureInfo.InvariantCulture) + " s");
                                     Hub.Hub_RecOp("FA", "采点均值 " + FaSampGas.ToString("G7", CultureInfo.InvariantCulture) + " ppm", CurTab());
@@ -3199,6 +4391,853 @@ namespace Sf6.Wpf
             UiDirty = true;
         }
 
+        private void BtnFaFitCsv_Click(object sender, RoutedEventArgs e)
+        {
+            SaveFileDialog dlg;
+            StringBuilder sb;
+            t_MonitorBuf m;
+            t_FaFitPt pt;
+            int n;
+            int i;
+            switch (FaSampOn)
+            {
+                case 1:
+                    Tip("请等采点结束，或先点停止");
+                    return;
+                default:
+                    break;
+            }
+            m = Hub.State.Monitor;
+            sb = new StringBuilder();
+            sb.AppendLine("标气ppm,温度℃,参考,测量,FA,点数");
+            lock (Hub.State.DataLock)
+            {
+                n = m.FaFitPts.Count;
+                for (i = 0; i < n; i++)
+                {
+                    pt = m.FaFitPts[i];
+                    sb.Append(pt.Gas.ToString("G7", CultureInfo.InvariantCulture));
+                    sb.Append(',');
+                    sb.Append(pt.Temp.ToString("F2", CultureInfo.InvariantCulture));
+                    sb.Append(',');
+                    sb.Append(FaCsvNum(pt.Y));
+                    sb.Append(',');
+                    sb.Append(FaCsvNum(pt.X));
+                    sb.Append(',');
+                    sb.Append(pt.FaP.ToString("G7", CultureInfo.InvariantCulture));
+                    sb.Append(',');
+                    sb.AppendLine(pt.N.ToString(CultureInfo.InvariantCulture));
+                }
+            }
+            switch (n < 1 ? 1 : 0)
+            {
+                case 1:
+                    Tip("还没有采点");
+                    return;
+                default:
+                    break;
+            }
+            dlg = new SaveFileDialog
+            {
+                Filter = "CSV|*.csv",
+                FileName = "浓度采点_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture) + ".csv"
+            };
+            switch (dlg.ShowDialog() == true ? 1 : 0)
+            {
+                case 1:
+                    File.WriteAllText(dlg.FileName, sb.ToString(), Encoding.UTF8);
+                    Log("采点文件 " + dlg.FileName);
+                    Hub.Hub_RecOp("FA", "生成采点文件", CurTab());
+                    Tip("已保存: " + dlg.FileName);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private static string FaCsvNum(double v)
+        {
+            string s;
+            switch (double.IsNaN(v) ? 1 : 0)
+            {
+                case 1:
+                    s = "";
+                    break;
+                default:
+                    s = v.ToString("G7", CultureInfo.InvariantCulture);
+                    break;
+            }
+            return s;
+        }
+
+        private void BtnFaFitCsvLoad_Click(object sender, RoutedEventArgs e)
+        {
+            OpenFileDialog dlg;
+            string body;
+            List<t_FaFitPt> pts;
+            int skip;
+            int n;
+            switch (FaSampOn)
+            {
+                case 1:
+                    Tip("请等采点结束，或先点停止");
+                    return;
+                default:
+                    break;
+            }
+            dlg = new OpenFileDialog { Filter = "CSV 或算法文件|*.csv;*.json|CSV|*.csv|JSON|*.json" };
+            switch (dlg.ShowDialog() == true ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            try
+            {
+                body = File.ReadAllText(dlg.FileName, Encoding.UTF8);
+            }
+            catch (Exception ex)
+            {
+                Tip("打不开采点文件: " + ex.Message);
+                return;
+            }
+            pts = ReadFaPtsFile(body, out skip);
+            n = (pts != null) ? pts.Count : 0;
+            switch (n < 1 ? 1 : 0)
+            {
+                case 1:
+                    Tip("文件里没有可用的采点");
+                    return;
+                default:
+                    break;
+            }
+            lock (Hub.State.DataLock)
+            {
+                Hub.State.Monitor.FaFitPts.Clear();
+                Hub.State.Monitor.FaFitPts.AddRange(pts);
+            }
+            ShowFaFitPts();
+            UiDirty = true;
+            Log("从文件取点 " + n.ToString(CultureInfo.InvariantCulture)
+                + " 个，跳过 " + skip.ToString(CultureInfo.InvariantCulture));
+            Hub.Hub_RecOp("FA", "从文件取点", CurTab());
+            Tip("已取 " + n.ToString(CultureInfo.InvariantCulture)
+                + " 个点，跳过 " + skip.ToString(CultureInfo.InvariantCulture) + " 行");
+        }
+
+        private static List<t_FaFitPt> ReadFaPtsFile(string body, out int skip)
+        {
+            List<t_FaFitPt> pts;
+            t_FaAlgoFile algo;
+            string t;
+            int i;
+            skip = 0;
+            pts = new List<t_FaFitPt>();
+            t = (body != null) ? body.TrimStart('\uFEFF', ' ', '\t', '\r', '\n') : "";
+            switch ((t.Length > 0) && (t[0] == '{') ? 1 : 0)
+            {
+                case 1:
+                    try
+                    {
+                        algo = JsonSerializer.Deserialize<t_FaAlgoFile>(t, PackOpt());
+                    }
+                    catch
+                    {
+                        algo = null;
+                    }
+                    switch ((algo != null) && (algo.Pts != null) ? 1 : 0)
+                    {
+                        case 1:
+                            for (i = 0; i < algo.Pts.Length; i++)
+                            {
+                                switch ((algo.Pts[i] == null) || (algo.Pts[i].Gas < 0.0) ? 1 : 0)
+                                {
+                                    case 1:
+                                        skip = skip + 1;
+                                        break;
+                                    default:
+                                        pts.Add(algo.Pts[i]);
+                                        break;
+                                }
+                            }
+                            break;
+                        default:
+                            skip = skip + 1;
+                            break;
+                    }
+                    break;
+                default:
+                    pts = ReadFaPtsCsv(t, out skip);
+                    break;
+            }
+            return pts;
+        }
+
+        private static List<t_FaFitPt> ReadFaPtsCsv(string body, out int skip)
+        {
+            List<t_FaFitPt> pts;
+            string[] lines;
+            string[] col;
+            t_FaFitPt pt;
+            double gas;
+            double fa;
+            int i;
+            fa = 0.0;
+            int n;
+            skip = 0;
+            pts = new List<t_FaFitPt>();
+            lines = (body != null) ? body.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries) : new string[0];
+            for (i = 0; i < lines.Length; i++)
+            {
+                col = lines[i].Split(',');
+                n = col.Length;
+                switch (n < 5 ? 1 : 0)
+                {
+                    case 1:
+                        skip = skip + ((col[0].IndexOf("标气", StringComparison.Ordinal) >= 0) ? 0 : 1);
+                        break;
+                    default:
+                        switch (FaCsvDbl(col[0], out gas) && FaCsvDbl(col[4], out fa) && (gas >= 0.0) ? 1 : 0)
+                        {
+                            case 0:
+                                skip = skip + ((col[0].IndexOf("标气", StringComparison.Ordinal) >= 0) ? 0 : 1);
+                                break;
+                            default:
+                                pt = new t_FaFitPt();
+                                pt.Gas = gas;
+                                pt.FaP = fa;
+                                pt.Temp = FaCsvDblOr(n > 1 ? col[1] : "", 25.0);
+                                pt.Y = FaCsvDblOrNaN(n > 2 ? col[2] : "");
+                                pt.X = FaCsvDblOrNaN(n > 3 ? col[3] : "");
+                                pt.N = (int)FaCsvDblOr(n > 5 ? col[5] : "", 0.0);
+                                pts.Add(pt);
+                                break;
+                        }
+                        break;
+                }
+            }
+            return pts;
+        }
+
+        private static bool FaCsvDbl(string s, out double v)
+        {
+            string t;
+            int ok;
+            v = 0.0;
+            t = (s != null) ? s.Trim().Trim('"') : "";
+            switch (t.Length == 0 ? 1 : 0)
+            {
+                case 1:
+                    return false;
+                default:
+                    break;
+            }
+            ok = double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out v) ? 1 : 0;
+            switch (ok)
+            {
+                case 0:
+                    ok = double.TryParse(t, NumberStyles.Float, CultureInfo.CurrentCulture, out v) ? 1 : 0;
+                    break;
+                default:
+                    break;
+            }
+            return ok != 0;
+        }
+
+        private static double FaCsvDblOr(string s, double def)
+        {
+            double v;
+            switch (FaCsvDbl(s, out v) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    v = def;
+                    break;
+            }
+            return v;
+        }
+
+        private static double FaCsvDblOrNaN(string s)
+        {
+            double v;
+            switch (FaCsvDbl(s, out v) ? 1 : 0)
+            {
+                case 0:
+                    v = double.NaN;
+                    break;
+                default:
+                    break;
+            }
+            return v;
+        }
+
+        private static JsonSerializerOptions PackOpt()
+        {
+            JsonSerializerOptions opt;
+            opt = new JsonSerializerOptions();
+            opt.IncludeFields = true;
+            opt.WriteIndented = true;
+            return opt;
+        }
+
+        private t_FaAlgoFile TakeFaAlgo()
+        {
+            t_FaAlgoFile f;
+            t_MonitorBuf m;
+            int n;
+            int i;
+            SyncFaParm();
+            SyncChParm();
+            m = Hub.State.Monitor;
+            f = new t_FaAlgoFile();
+            f.ChEn = (ChkChCorr.IsChecked == true) ? 1 : 0;
+            f.ChToFa = (ChkChToFa.IsChecked == true) ? 1 : 0;
+            f.ChMode = ChModeIdx(CmbChMode.SelectedIndex);
+            f.ChT0 = ParseDouble(TxtChT0.Text, 25);
+            f.ChY0 = m.Pa0Y0;
+            f.ChYk1 = m.Pa0K1;
+            f.ChYk2 = m.Pa0K2;
+            f.ChX0 = m.Pa1X0;
+            f.ChXk1 = m.Pa1K1;
+            f.ChXk2 = m.Pa1K2;
+            f.R0 = ParseDouble(TxtRZero.Text, 0);
+            f.Cmode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModeSplit);
+            f.Alpha = ParseDouble(TxtFaAlpha.Text, 0.001);
+            f.AlphaPhys = m.FaAlphaPhys;
+            f.AlphaFit = m.FaAlphaFit;
+            f.FitA = ParseDouble(TxtFaFitA.Text, 0);
+            f.FitB = ParseDouble(TxtFaFitB.Text, 0);
+            f.FitC = ParseDouble(TxtFaFitC.Text, 0);
+            f.PhysSpan = ParseDouble(TxtFaPhysSpan.Text, 0);
+            f.PhysB = ParseDouble(TxtFaPhysB.Text, 0);
+            f.PhysC = ParseDouble(TxtFaPhysC.Text, 0);
+            f.Gain = ParseDouble(TxtFaGain.Text, 0);
+            f.GainFit = m.FaGainFit;
+            f.GainPhys = m.FaGainPhys;
+            f.CalGas = ParseDouble(TxtFaCalGas.Text, 50);
+            f.AvgSec = ParseDouble(TxtFaFitSec.Text, 10);
+            f.DOn = (ChkFaDOn.IsChecked == true) ? 1 : 0;
+            f.D = ParseDouble(TxtFaD.Text, 0);
+            f.ExpOn = (ChkFaExp.IsChecked == true) ? 1 : 0;
+            f.ExpT0 = ParseDouble(TxtFaExpT0.Text, 24.1);
+            f.ExpZ = ParseDouble(TxtFaExpZ.Text, 0);
+            f.ExpA = ParseDouble(TxtFaExpA.Text, 0);
+            f.ExpSpan = ParseDouble(TxtFaExpSpan.Text, 10000);
+            f.QuadOn = (ChkFaQuad.IsChecked == true) ? 1 : 0;
+            f.QuadT0 = ParseDouble(TxtFaQuadT0.Text, 25);
+            f.A0 = ParseDouble(TxtFaQuadA0.Text, 0);
+            f.A1 = ParseDouble(TxtFaQuadA1.Text, 0);
+            f.A2 = ParseDouble(TxtFaQuadA2.Text, 0);
+            f.Bt0 = ParseDouble(TxtFaQuadBt0.Text, 0);
+            f.Bt1 = ParseDouble(TxtFaQuadBt1.Text, 0);
+            f.SplitFa = ParseDouble(TxtSplitFa.Text, 0.255);
+            f.SplitGas = ParseDouble(TxtSplitGas.Text, 100);
+            f.SplitFa0 = ParseDouble(TxtSplitFa0.Text, 0);
+            f.SplitLoRank = CmbSplitRank.SelectedIndex + 1;
+            f.SplitLoA = ParseDouble(TxtSplitLoA.Text, 0);
+            f.SplitLoB = ParseDouble(TxtSplitLoB.Text, 0);
+            f.SplitLoC = ParseDouble(TxtSplitLoC.Text, 0);
+            f.SplitHiSpan = ParseDouble(TxtSplitHiSpan.Text, 0);
+            f.SplitHiB = ParseDouble(TxtSplitHiB.Text, 0);
+            f.SplitHiC = ParseDouble(TxtSplitHiC.Text, 0);
+            f.SplitSpanFree = (ChkSplitSpan.IsChecked == true) ? 1 : 0;
+            lock (Hub.State.DataLock)
+            {
+                n = m.FaFitPts.Count;
+                f.Pts = new t_FaFitPt[n];
+                for (i = 0; i < n; i++)
+                {
+                    f.Pts[i] = m.FaFitPts[i];
+                }
+                n = m.FaExpPts.Count;
+                f.ExpPts = new t_FaExpPt[n];
+                for (i = 0; i < n; i++)
+                {
+                    f.ExpPts[i] = m.FaExpPts[i];
+                }
+            }
+            return f;
+        }
+
+        private t_AppConfig AlgoToCfg(t_FaAlgoFile f, out int skip)
+        {
+            t_AppConfig cfg;
+            List<t_FaFitPt> pts;
+            List<t_FaExpPt> exps;
+            int i;
+            int n;
+            cfg = new t_AppConfig();
+            skip = 0;
+            try
+            {
+                cfg.ChEn = f.ChEn != 0;
+                cfg.ChToFa = f.ChToFa != 0;
+                cfg.ChMode = f.ChMode;
+                cfg.ChT0 = f.ChT0;
+                cfg.ChY0 = f.ChY0;
+                cfg.ChYk1 = f.ChYk1;
+                cfg.ChYk2 = f.ChYk2;
+                cfg.ChX0 = f.ChX0;
+                cfg.ChXk1 = f.ChXk1;
+                cfg.ChXk2 = f.ChXk2;
+                cfg.FaRZero = f.R0;
+                cfg.FaCmode = f.Cmode;
+                cfg.FaAlpha = f.Alpha;
+                cfg.FaAlphaPhys = f.AlphaPhys;
+                cfg.FaAlphaFit = f.AlphaFit;
+                cfg.FaFitA = f.FitA;
+                cfg.FaFitB = f.FitB;
+                cfg.FaK0 = f.FitC;
+                cfg.FaPhysSpan = f.PhysSpan;
+                cfg.FaPhysB = f.PhysB;
+                cfg.FaPhysC = f.PhysC;
+                cfg.FaGain = f.Gain;
+                cfg.FaGainFit = f.GainFit;
+                cfg.FaGainPhys = f.GainPhys;
+                cfg.FaCalGas = f.CalGas;
+                cfg.FaFitAvgSec = f.AvgSec;
+                cfg.FaDOn = f.DOn != 0;
+                cfg.FaD = f.D;
+                cfg.FaExpOn = f.ExpOn != 0;
+                cfg.FaExpT0 = f.ExpT0;
+                cfg.FaExpZ = f.ExpZ;
+                cfg.FaExpAlpha = f.ExpA;
+                cfg.FaExpSpan = f.ExpSpan;
+                cfg.FaQuadOn = f.QuadOn != 0;
+                cfg.FaQuadT0 = f.QuadT0;
+                cfg.FaQuadA0 = f.A0;
+                cfg.FaQuadA1 = f.A1;
+                cfg.FaQuadA2 = f.A2;
+                cfg.FaQuadBt0 = f.Bt0;
+                cfg.FaQuadBt1 = f.Bt1;
+                cfg.SplitFa = f.SplitFa;
+                cfg.SplitGas = f.SplitGas;
+                cfg.SplitFa0 = f.SplitFa0;
+                cfg.SplitLoRank = f.SplitLoRank;
+                cfg.SplitLoA = f.SplitLoA;
+                cfg.SplitLoB = f.SplitLoB;
+                cfg.SplitLoC = f.SplitLoC;
+                cfg.SplitHiSpan = f.SplitHiSpan;
+                cfg.SplitHiB = f.SplitHiB;
+                cfg.SplitHiC = f.SplitHiC;
+                cfg.SplitSpanFree = f.SplitSpanFree != 0;
+            }
+            catch
+            {
+                skip = skip + 1;
+            }
+            pts = new List<t_FaFitPt>();
+            n = (f.Pts != null) ? f.Pts.Length : 0;
+            for (i = 0; i < n; i++)
+            {
+                try
+                {
+                    switch ((f.Pts[i] == null) || (f.Pts[i].Gas < 0.0) ? 1 : 0)
+                    {
+                        case 1:
+                            skip = skip + 1;
+                            break;
+                        default:
+                            pts.Add(f.Pts[i]);
+                            break;
+                    }
+                }
+                catch
+                {
+                    skip = skip + 1;
+                }
+            }
+            cfg.FaFitGas = new double[pts.Count];
+            cfg.FaFitFaP = new double[pts.Count];
+            cfg.FaFitT = new double[pts.Count];
+            cfg.FaFitY = new double[pts.Count];
+            cfg.FaFitX = new double[pts.Count];
+            cfg.FaFitRole = new int[pts.Count];
+            for (i = 0; i < pts.Count; i++)
+            {
+                cfg.FaFitGas[i] = pts[i].Gas;
+                cfg.FaFitFaP[i] = pts[i].FaP;
+                cfg.FaFitT[i] = pts[i].Temp;
+                cfg.FaFitY[i] = pts[i].Y;
+                cfg.FaFitX[i] = pts[i].X;
+                cfg.FaFitRole[i] = pts[i].Role;
+            }
+            exps = new List<t_FaExpPt>();
+            n = (f.ExpPts != null) ? f.ExpPts.Length : 0;
+            for (i = 0; i < n; i++)
+            {
+                try
+                {
+                    switch (f.ExpPts[i] == null ? 1 : 0)
+                    {
+                        case 1:
+                            skip = skip + 1;
+                            break;
+                        default:
+                            exps.Add(f.ExpPts[i]);
+                            break;
+                    }
+                }
+                catch
+                {
+                    skip = skip + 1;
+                }
+            }
+            cfg.FaExpPtGas = new double[exps.Count];
+            cfg.FaExpPtFa = new double[exps.Count];
+            cfg.FaExpPtT = new double[exps.Count];
+            cfg.FaExpPtN = new int[exps.Count];
+            cfg.FaExpPtUse = new int[exps.Count];
+            for (i = 0; i < exps.Count; i++)
+            {
+                cfg.FaExpPtGas[i] = exps[i].Gas;
+                cfg.FaExpPtFa[i] = exps[i].FaP;
+                cfg.FaExpPtT[i] = exps[i].Temp;
+                cfg.FaExpPtN[i] = exps[i].N;
+                cfg.FaExpPtUse[i] = exps[i].Use;
+            }
+            return cfg;
+        }
+
+        private void BtnFaAlgoSave_Click(object sender, RoutedEventArgs e)
+        {
+            SaveFileDialog dlg;
+            t_FaAlgoFile f;
+            string body;
+            switch (FaSampOn)
+            {
+                case 1:
+                    Tip("请等采点结束，或先点停止");
+                    return;
+                default:
+                    break;
+            }
+            f = TakeFaAlgo();
+            body = JsonSerializer.Serialize(f, PackOpt());
+            dlg = new SaveFileDialog
+            {
+                Filter = "JSON|*.json",
+                FileName = "浓度算法_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture) + ".json"
+            };
+            switch (dlg.ShowDialog() == true ? 1 : 0)
+            {
+                case 1:
+                    File.WriteAllText(dlg.FileName, body, Encoding.UTF8);
+                    Log("已保存浓度算法 " + dlg.FileName);
+                    Hub.Hub_RecOp("FA", "保存算法", CurTab());
+                    Tip("已保存: " + dlg.FileName);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void BtnFaAlgoLoad_Click(object sender, RoutedEventArgs e)
+        {
+            OpenFileDialog dlg;
+            t_FaAlgoFile f;
+            t_AppConfig cfg;
+            string body;
+            int skip;
+            switch (FaSampOn)
+            {
+                case 1:
+                    Tip("请等采点结束，或先点停止");
+                    return;
+                default:
+                    break;
+            }
+            dlg = new OpenFileDialog { Filter = "JSON|*.json" };
+            switch (dlg.ShowDialog() == true ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            try
+            {
+                body = File.ReadAllText(dlg.FileName, Encoding.UTF8);
+                f = JsonSerializer.Deserialize<t_FaAlgoFile>(body, PackOpt());
+            }
+            catch (Exception ex)
+            {
+                Tip("打不开算法文件: " + ex.Message);
+                return;
+            }
+            switch ((f == null) || (f.Kind != "sf6-fa-algo") ? 1 : 0)
+            {
+                case 1:
+                    Tip("这不是浓度算法文件");
+                    return;
+                default:
+                    break;
+            }
+            cfg = AlgoToCfg(f, out skip);
+            try
+            {
+                FillFaTxt(cfg);
+            }
+            catch (Exception ex)
+            {
+                skip = skip + 1;
+                Log("导入算法时有一项失败: " + ex.Message);
+            }
+            Log("已导入浓度算法，跳过 " + skip.ToString(CultureInfo.InvariantCulture) + " 项");
+            Hub.Hub_RecOp("FA", "导入算法", CurTab());
+            Tip("算法已导入。跳过 " + skip.ToString(CultureInfo.InvariantCulture) + " 项");
+            UiDirty = true;
+        }
+
+        private void BtnRegPackSave_Click(object sender, RoutedEventArgs e)
+        {
+            SaveFileDialog dlg;
+            t_RegFile file;
+            t_RegW[] rows;
+            t_RegFileItem it;
+            int i;
+            int n;
+            rows = RegWriteList();
+            file = new t_RegFile();
+            n = 0;
+            for (i = 0; i < rows.Length; i++)
+            {
+                switch ((rows[i].Addr == ModbusRegisterMap.ZeroAddr) && (rows[i].Val == 1) ? 1 : 0)
+                {
+                    case 1:
+                        break;
+                    default:
+                        n = n + 1;
+                        break;
+                }
+            }
+            file.Items = new t_RegFileItem[n];
+            n = 0;
+            for (i = 0; i < rows.Length; i++)
+            {
+                switch ((rows[i].Addr == ModbusRegisterMap.ZeroAddr) && (rows[i].Val == 1) ? 1 : 0)
+                {
+                    case 1:
+                        break;
+                    default:
+                        it = new t_RegFileItem();
+                        it.Addr = rows[i].Addr;
+                        it.Val = rows[i].Val;
+                        it.Name = rows[i].Name ?? "";
+                        file.Items[n] = it;
+                        n = n + 1;
+                        break;
+                }
+            }
+            dlg = new SaveFileDialog
+            {
+                Filter = "JSON|*.json",
+                FileName = "可写寄存器_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture) + ".json"
+            };
+            switch (dlg.ShowDialog() == true ? 1 : 0)
+            {
+                case 1:
+                    File.WriteAllText(dlg.FileName, JsonSerializer.Serialize(file, PackOpt()), Encoding.UTF8);
+                    Log("已保存可写寄存器 " + dlg.FileName + "  共 " + n.ToString(CultureInfo.InvariantCulture));
+                    Hub.Hub_RecOp("写寄存器", "保存可写项", CurTab());
+                    Tip("已保存 " + n.ToString(CultureInfo.InvariantCulture) + " 项: " + dlg.FileName);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private async void BtnRegPackLoad_Click(object sender, RoutedEventArgs e)
+        {
+            OpenFileDialog dlg;
+            t_RegFile file;
+            string body;
+            List<ushort> bad;
+            List<string> badName;
+            int i;
+            int k;
+            int wrote;
+            switch (NeedLink() ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            dlg = new OpenFileDialog { Filter = "JSON|*.json" };
+            switch (dlg.ShowDialog() == true ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            try
+            {
+                body = File.ReadAllText(dlg.FileName, Encoding.UTF8);
+                file = JsonSerializer.Deserialize<t_RegFile>(body, PackOpt());
+            }
+            catch (Exception ex)
+            {
+                Tip("打不开寄存器文件: " + ex.Message);
+                return;
+            }
+            switch ((file == null) || (file.Kind != "sf6-regs") || (file.Items == null) ? 1 : 0)
+            {
+                case 1:
+                    Tip("这不是可写寄存器文件");
+                    return;
+                default:
+                    break;
+            }
+            bad = new List<ushort>();
+            badName = new List<string>();
+            wrote = 0;
+            Tip("正在导入寄存器…");
+            await Task.Run(() =>
+            {
+                int j;
+                int hit;
+                ushort a;
+                ushort v;
+                for (j = 0; j < file.Items.Length; j++)
+                {
+                    switch ((file.Items[j] == null) ? 1 : 0)
+                    {
+                        case 1:
+                            continue;
+                        default:
+                            break;
+                    }
+                    a = (ushort)file.Items[j].Addr;
+                    v = (ushort)file.Items[j].Val;
+                    switch ((a == ModbusRegisterMap.ZeroAddr) && (v == 1) ? 1 : 0)
+                    {
+                        case 1:
+                            bad.Add(a);
+                            badName.Add("0047 触发零点");
+                            continue;
+                        default:
+                            break;
+                    }
+                    hit = 0;
+                    for (k = 0; k < 3; k++)
+                    {
+                        switch (Hub.Proto.TryWriteOnce(a, v))
+                        {
+                            case 1:
+                                hit = 1;
+                                k = 3;
+                                break;
+                            default:
+                                break;
+                        }
+                    }
+                    switch (hit)
+                    {
+                        case 1:
+                            wrote = wrote + 1;
+                            break;
+                        default:
+                            bad.Add(a);
+                            badName.Add(file.Items[j].Name ?? "");
+                            break;
+                    }
+                }
+            });
+            for (i = 0; i < bad.Count; i++)
+            {
+                MarkRegWu(bad[i]);
+                Log("导入跳过 0x" + bad[i].ToString("X4") + " " + badName[i]);
+            }
+            Log("寄存器导入 写入 " + wrote.ToString(CultureInfo.InvariantCulture)
+                + "  跳过 " + bad.Count.ToString(CultureInfo.InvariantCulture));
+            Hub.Hub_RecOp("写寄存器", "导入可写项", CurTab());
+            Tip("写入 " + wrote.ToString(CultureInfo.InvariantCulture)
+                + " 项，跳过 " + bad.Count.ToString(CultureInfo.InvariantCulture) + " 项");
+        }
+
+        private void MarkRegWu(ushort addr)
+        {
+            t_RegBox[] rows;
+            int i;
+            rows = RegReadList();
+            for (i = 0; i < rows.Length; i++)
+            {
+                switch ((rows[i].Addr == addr) && (rows[i].Box != null) ? 1 : 0)
+                {
+                    case 1:
+                        rows[i].Box.Text = "无";
+                        break;
+                    default:
+                        break;
+                }
+            }
+            switch (addr)
+            {
+                case ModbusRegisterMap.RefTcAmpHAddr:
+                case ModbusRegisterMap.RefTcAmpLAddr:
+                    TxtOptRefAmp.Text = "无";
+                    break;
+                case ModbusRegisterMap.RefTcAHAddr:
+                case ModbusRegisterMap.RefTcALAddr:
+                    TxtOptRefA.Text = "无";
+                    break;
+                case ModbusRegisterMap.RefTcBHAddr:
+                case ModbusRegisterMap.RefTcBLAddr:
+                    TxtOptRefB.Text = "无";
+                    break;
+                case ModbusRegisterMap.ActTcAmpHAddr:
+                case ModbusRegisterMap.ActTcAmpLAddr:
+                    TxtOptActAmp.Text = "无";
+                    break;
+                case ModbusRegisterMap.ActTcAHAddr:
+                case ModbusRegisterMap.ActTcALAddr:
+                    TxtOptActA.Text = "无";
+                    break;
+                case ModbusRegisterMap.ActTcBHAddr:
+                case ModbusRegisterMap.ActTcBLAddr:
+                    TxtOptActB.Text = "无";
+                    break;
+                case ModbusRegisterMap.PolyAHAddr:
+                case ModbusRegisterMap.PolyALAddr:
+                    TxtPolyA.Text = "无";
+                    break;
+                case ModbusRegisterMap.PolyBHAddr:
+                case ModbusRegisterMap.PolyBLAddr:
+                    TxtPolyB.Text = "无";
+                    break;
+                case ModbusRegisterMap.PolyCHAddr:
+                case ModbusRegisterMap.PolyCLAddr:
+                    TxtPolyC.Text = "无";
+                    break;
+                case ModbusRegisterMap.DriftA0HAddr:
+                case ModbusRegisterMap.DriftA0LAddr:
+                    TxtDriftA0.Text = "无";
+                    break;
+                case ModbusRegisterMap.DriftA1HAddr:
+                case ModbusRegisterMap.DriftA1LAddr:
+                    TxtDriftA1.Text = "无";
+                    break;
+                case ModbusRegisterMap.DriftA2HAddr:
+                case ModbusRegisterMap.DriftA2LAddr:
+                    TxtDriftA2.Text = "无";
+                    break;
+                case ModbusRegisterMap.DriftB0HAddr:
+                case ModbusRegisterMap.DriftB0LAddr:
+                    TxtDriftB0.Text = "无";
+                    break;
+                case ModbusRegisterMap.DriftB1HAddr:
+                case ModbusRegisterMap.DriftB1LAddr:
+                    TxtDriftB1.Text = "无";
+                    break;
+                default:
+                    break;
+            }
+        }
+
         private void BtnFaFitGo_Click(object sender, RoutedEventArgs e)
         {
             t_MonitorBuf m;
@@ -3220,14 +5259,27 @@ namespace Sf6.Wpf
             m = Hub.State.Monitor;
             lock (Hub.State.DataLock)
             {
-                n = m.FaFitPts.Count;
+                n = 0;
+                for (i = 0; i < m.FaFitPts.Count; i++)
+                {
+                    n += (m.FaFitPts[i].Role == MonitorService.SplitOff) ? 0 : 1;
+                }
                 x = new double[n];
                 y = new double[n];
-                for (i = 0; i < n; i++)
+                n = 0;
+                for (i = 0; i < m.FaFitPts.Count; i++)
                 {
-                    x[i] = m.FaFitPts[i].FaP;
-                    den = MonitorService.FaDens(m, m.FaFitPts[i].Temp);
-                    y[i] = double.IsNaN(den) ? double.NaN : (m.FaFitPts[i].Gas / den);
+                    switch (m.FaFitPts[i].Role == MonitorService.SplitOff ? 1 : 0)
+                    {
+                        case 1:
+                            break;
+                        default:
+                            x[n] = m.FaFitPts[i].FaP;
+                            den = MonitorService.FaDens(m, m.FaFitPts[i].Temp);
+                            y[n] = double.IsNaN(den) ? double.NaN : (m.FaFitPts[i].Gas / den);
+                            n += 1;
+                            break;
+                    }
                 }
             }
             ans = MonitorService.FitFaPoly(x, y, n);
@@ -3276,7 +5328,8 @@ namespace Sf6.Wpf
                 for (i = 0; i < n; i++)
                 {
                     s += (i == 0) ? "" : "；";
-                    s += m.FaFitPts[i].Gas.ToString("G4", CultureInfo.InvariantCulture) + " ppm  FA="
+                    s += m.FaFitPts[i].Gas.ToString("G4", CultureInfo.InvariantCulture) + " ppm  "
+                        + m.FaFitPts[i].Temp.ToString("F2", CultureInfo.InvariantCulture) + "℃  FA="
                         + m.FaFitPts[i].FaP.ToString("G6", CultureInfo.InvariantCulture);
                     switch (m.FaFitPts[i].N > 0 ? 1 : 0)
                     {
@@ -3302,6 +5355,709 @@ namespace Sf6.Wpf
         private void ShowFaFitPts()
         {
             LblFaFitPts.Text = FaFitPtsLine();
+            RefreshFaFitChecks();
+            RefreshSplitPts();
+        }
+
+        private void RefreshFaFitChecks()
+        {
+            t_MonitorBuf m;
+            List<t_FaFitPt> pts;
+            t_FaFitPt pt;
+            DockPanel row;
+            CheckBox box;
+            TextBlock lab;
+            int i;
+            switch (SpFaFitPts == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            pts = new List<t_FaFitPt>();
+            m = Hub.State.Monitor;
+            lock (Hub.State.DataLock)
+            {
+                for (i = 0; i < m.FaFitPts.Count; i++)
+                {
+                    pts.Add(m.FaFitPts[i]);
+                }
+            }
+            pts.Sort(delegate (t_FaFitPt a, t_FaFitPt b) { return a.Gas.CompareTo(b.Gas); });
+            FaFitListBusy = 1;
+            SpFaFitPts.Children.Clear();
+            for (i = 0; i < pts.Count; i++)
+            {
+                pt = pts[i];
+                row = new DockPanel();
+                row.Margin = new Thickness(0, 1, 0, 1);
+                box = new CheckBox();
+                box.Content = "参加";
+                box.IsChecked = pt.Role != MonitorService.SplitOff;
+                box.Tag = pt;
+                box.Margin = new Thickness(0, 0, 8, 0);
+                box.Checked += FaFitUse_Changed;
+                box.Unchecked += FaFitUse_Changed;
+                DockPanel.SetDock(box, Dock.Left);
+                lab = new TextBlock();
+                lab.Text = pt.Gas.ToString("G4", CultureInfo.InvariantCulture) + " ppm  "
+                    + pt.Temp.ToString("F1", CultureInfo.InvariantCulture) + "℃  FA="
+                    + pt.FaP.ToString("G5", CultureInfo.InvariantCulture);
+                lab.VerticalAlignment = VerticalAlignment.Center;
+                row.Children.Add(box);
+                row.Children.Add(lab);
+                SpFaFitPts.Children.Add(row);
+            }
+            FaFitListBusy = 0;
+        }
+
+        private void FaFitUse_Changed(object sender, RoutedEventArgs e)
+        {
+            CheckBox box;
+            t_FaFitPt pt;
+            switch (FaFitListBusy)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            box = sender as CheckBox;
+            pt = (box != null) ? (box.Tag as t_FaFitPt) : null;
+            switch (pt == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            switch (box.IsChecked == true ? 1 : 0)
+            {
+                case 1:
+                    switch (pt.Role == MonitorService.SplitOff ? 1 : 0)
+                    {
+                        case 1:
+                            pt.Role = MonitorService.SplitAuto;
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                default:
+                    pt.Role = MonitorService.SplitOff;
+                    break;
+            }
+            RefreshSplitPts();
+            UiDirty = true;
+        }
+
+        private void ReadProbeSeg(t_MonitorBuf m)
+        {
+            int model;
+            switch ((m == null) || (CmbConcModel == null) || (TxtInvBLo == null) || (TxtSegTh == null) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            model = CmbConcModel.SelectedIndex;
+            m.ProbeModel = ((model >= 0) && (model <= 3)) ? model : 0;
+            m.RegInvBLo = ParseDouble(TxtInvBLo.Text, 0);
+            m.RegInvCLo = ParseDouble(TxtInvCLo.Text, 0);
+            m.RegInvSpanLo = ParseDouble(TxtInvSpanLo.Text, 0);
+            m.RegInvBHi = ParseDouble(TxtInvBHi.Text, 0);
+            m.RegInvCHi = ParseDouble(TxtInvCHi.Text, 0);
+            m.RegInvSpanHi = ParseDouble(TxtInvSpanHi.Text, 0);
+            m.RegPolyALo = ParseDouble(TxtPolyALo.Text, 0);
+            m.RegPolyBLo = ParseDouble(TxtPolyBLo.Text, 0);
+            m.RegPolyCLo = ParseDouble(TxtPolyCLo.Text, 0);
+            m.RegSegPpm = ParseDouble(TxtSegTh.Text, 100);
+            m.RegGainLo = ParseDouble(TxtSegGainLo.Text, 10000);
+            m.RegGainHi = ParseDouble(TxtSegGainHi.Text, 10000);
+            m.RegHiZero = (TxtSegHiZero != null) ? ParseDouble(TxtSegHiZero.Text, 0) : m.RegHiZero;
+            m.SplitGas = (m.RegSegPpm > 0.0) ? m.RegSegPpm : 100.0;
+        }
+
+        private void BtnSegThCal_Click(object sender, RoutedEventArgs e)
+        {
+            t_MonitorBuf m;
+            double th;
+            double fa;
+            double t;
+            double lo;
+            double hi;
+            double d;
+            double neu;
+            int g;
+            m = Hub.State.Monitor;
+            switch (Hub.Proto.IsConnected ? 0 : 1)
+            {
+                case 1:
+                    MessageBox.Show("未连接探头");
+                    return;
+                default:
+                    break;
+            }
+            ReadProbeSeg(m);
+            th = (m.RegSegPpm > 0.0) ? m.RegSegPpm : 100.0;
+            fa = m.PendingFa;
+            t = m.LastTemperature;
+            switch ((double.IsNaN(fa) || (fa <= 0.0)) ? 1 : 0)
+            {
+                case 1:
+                    MessageBox.Show("还没有 FA，请先开始监测");
+                    return;
+                default:
+                    break;
+            }
+            switch (MessageBox.Show(
+                "通临界标气 " + th.ToString("F1", CultureInfo.InvariantCulture)
+                + " ppm。写入低段满量程 0104，并把高段零点定在这个浓度。继续？",
+                "临界校准", MessageBoxButton.YesNo) == MessageBoxResult.Yes ? 0 : 1)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            g = (int)Math.Round(m.RegGainLo);
+            try
+            {
+                g = Hub.Proto.ReadHoldingRegister(ModbusRegisterMap.SegGainLoAddr);
+            }
+            catch (Exception ex)
+            {
+                Log("读 0104 失败，用界面值: " + ex.Message);
+            }
+            switch (g < 0 ? 1 : 0)
+            {
+                case 1:
+                    g = g & 0xFFFF;
+                    break;
+                default:
+                    break;
+            }
+            switch (g < 1 ? 1 : 0)
+            {
+                case 1:
+                    g = 10000;
+                    break;
+                default:
+                    break;
+            }
+            m.RegGainLo = g;
+            lo = MonitorService.SegSideCore(m, fa, t, 0);
+            hi = MonitorService.SegSideCore(m, fa, t, 1);
+            d = m.FaDOn ? m.FaD : 0.0;
+            switch ((double.IsNaN(lo) || (Math.Abs(lo) < 1.0e-6) || double.IsNaN(hi)) ? 1 : 0)
+            {
+                case 1:
+                    MessageBox.Show("当前低段或高段浓度算不出来");
+                    return;
+                default:
+                    break;
+            }
+            neu = ((th - d) / lo) * g;
+            switch ((neu < 0.0) || (neu > 65535.0) ? 1 : 0)
+            {
+                case 1:
+                    MessageBox.Show("0104 超出 0～65535：" + neu.ToString("F0", CultureInfo.InvariantCulture));
+                    return;
+                default:
+                    break;
+            }
+            g = (int)Math.Round(neu);
+            try
+            {
+                Hub.Proto.WriteSingleRegister(ModbusRegisterMap.SegGainLoAddr, (ushort)g);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("写 0104 失败: " + ex.Message);
+                return;
+            }
+            m.RegHiZero = th - hi;
+            TxtSegGainLo.Text = g.ToString(CultureInfo.InvariantCulture);
+            TxtSegHiZero.Text = m.RegHiZero.ToString("G7", CultureInfo.InvariantCulture);
+            ReadProbeSeg(m);
+            Log("临界校准 0104=" + g.ToString(CultureInfo.InvariantCulture)
+                + " 高段零偏=" + m.RegHiZero.ToString("G7", CultureInfo.InvariantCulture));
+            MessageBox.Show("已写 0104=" + g.ToString(CultureInfo.InvariantCulture)
+                + "\n高段零偏 " + m.RegHiZero.ToString("G6", CultureInfo.InvariantCulture) + " ppm");
+        }
+
+        private int SegRegOn()
+        {
+            switch ((CmbConcModel != null) && (CmbConcModel.SelectedIndex >= 2) ? 1 : 0)
+            {
+                case 1:
+                    return 1;
+                default:
+                    return 0;
+            }
+        }
+
+        private int FitSegInvSide(t_MonitorBuf m, List<t_FaFitPt> use, int low)
+        {
+            t_FaFitAns ans;
+            double[] fa;
+            double[] y;
+            double[] w;
+            double den;
+            int i;
+            int n;
+            n = use.Count;
+            fa = new double[n];
+            y = new double[n];
+            w = new double[n];
+            for (i = 0; i < n; i++)
+            {
+                den = MonitorService.FaDens(m, use[i].Temp);
+                fa[i] = use[i].FaP;
+                y[i] = double.IsNaN(den) ? double.NaN : (use[i].Gas / den);
+                w[i] = 1.0 / (SplitTol(use[i].Gas) * SplitTol(use[i].Gas));
+            }
+            ans = MonitorService.FitSplitInv(fa, y, w, n, (low != 0) ? ParseDouble(TxtInvSpanLo.Text, 0.5) : m.SplitHiSpan, 1);
+            switch (ans.Ok)
+            {
+                case 0:
+                    return 0;
+                default:
+                    break;
+            }
+            switch (low)
+            {
+                case 1:
+                    TxtInvBLo.Text = ans.A.ToString("G7", CultureInfo.InvariantCulture);
+                    TxtInvCLo.Text = ans.B.ToString("G7", CultureInfo.InvariantCulture);
+                    TxtInvSpanLo.Text = ans.C.ToString("G7", CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
+            ReadProbeSeg(m);
+            Log(ans.Msg);
+            return 1;
+        }
+
+        private void ReadSplitUi(t_MonitorBuf m)
+        {
+            int rank;
+            switch ((TxtSplitFa == null) || (m == null) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    m.SplitFa = ParseDouble(TxtSplitFa.Text, 0.255);
+                    m.SplitFa = (m.SplitFa > 0.0) ? m.SplitFa : 0.255;
+                    m.SplitGas = ParseDouble(TxtSplitGas.Text, 100.0);
+                    m.SplitGas = (m.SplitGas > 0.0) ? m.SplitGas : 100.0;
+                    m.SplitFa0 = ParseDouble(TxtSplitFa0.Text, 0.0);
+                    rank = CmbSplitRank.SelectedIndex + 1;
+                    m.SplitLoRank = ((rank >= 1) && (rank <= 3)) ? rank : 3;
+                    m.SplitLoA = ParseDouble(TxtSplitLoA.Text, 0.0);
+                    m.SplitLoB = ParseDouble(TxtSplitLoB.Text, 0.0);
+                    m.SplitLoC = ParseDouble(TxtSplitLoC.Text, 0.0);
+                    m.SplitHiSpan = ParseDouble(TxtSplitHiSpan.Text, 0.594914);
+                    m.SplitHiB = ParseDouble(TxtSplitHiB.Text, 0.00707348);
+                    m.SplitHiC = ParseDouble(TxtSplitHiC.Text, 0.864587);
+                    m.SplitSpanFree = ChkSplitSpan.IsChecked == true;
+                    break;
+            }
+        }
+
+        private void WriteSplitLo(t_MonitorBuf m)
+        {
+            TxtSplitLoA.Text = m.SplitLoA.ToString("G7", CultureInfo.InvariantCulture);
+            TxtSplitLoB.Text = m.SplitLoB.ToString("G7", CultureInfo.InvariantCulture);
+            TxtSplitLoC.Text = m.SplitLoC.ToString("G7", CultureInfo.InvariantCulture);
+        }
+
+        private void WriteSplitHi(t_MonitorBuf m)
+        {
+            TxtSplitHiSpan.Text = m.SplitHiSpan.ToString("G7", CultureInfo.InvariantCulture);
+            TxtSplitHiB.Text = m.SplitHiB.ToString("G7", CultureInfo.InvariantCulture);
+            TxtSplitHiC.Text = m.SplitHiC.ToString("G7", CultureInfo.InvariantCulture);
+        }
+
+        private static double SplitTol(double gas)
+        {
+            double tol;
+            switch (Math.Abs(gas - 50.0) < 1.0 ? 1 : 0)
+            {
+                case 1:
+                    tol = 0.5;
+                    break;
+                default:
+                    switch (gas >= 500.0 ? 1 : 0)
+                    {
+                        case 1:
+                            tol = (0.03 * gas);
+                            tol = (tol < 20.0) ? 20.0 : tol;
+                            break;
+                        default:
+                            tol = 0.05 * gas;
+                            tol = (tol < 5.0) ? 5.0 : tol;
+                            break;
+                    }
+                    break;
+            }
+            return tol;
+        }
+
+        private void BtnSplitLo_Click(object sender, RoutedEventArgs e)
+        {
+            t_MonitorBuf m;
+            t_FaFitAns ans;
+            List<t_FaFitPt> use;
+            double[] fa;
+            double[] y;
+            double[] w;
+            double den;
+            string msg;
+            int i;
+            int n;
+            m = Hub.State.Monitor;
+            ReadSplitUi(m);
+            ReadProbeSeg(m);
+            use = SplitPick(m, 1);
+            n = use.Count;
+            switch (n < 2 ? 1 : 0)
+            {
+                case 1:
+                    LblFaSplit.Text = "低段至少两档";
+                    return;
+                default:
+                    break;
+            }
+            fa = new double[n];
+            y = new double[n];
+            w = new double[n];
+            for (i = 0; i < n; i++)
+            {
+                den = MonitorService.FaDens(m, use[i].Temp);
+                fa[i] = use[i].FaP;
+                y[i] = double.IsNaN(den) ? double.NaN : (use[i].Gas / den);
+                w[i] = 1.0 / (SplitTol(use[i].Gas) * SplitTol(use[i].Gas));
+            }
+            ans = MonitorService.FitSplitInv(fa, y, w, n, m.SplitLoA, 1);
+            switch (ans.Ok)
+            {
+                case 0:
+                    LblFaSplit.Text = ans.Msg;
+                    return;
+                default:
+                    break;
+            }
+            m.SplitLoB = ans.A;
+            m.SplitLoC = ans.B;
+            m.SplitLoA = ans.C;
+            WriteSplitLo(m);
+            msg = ans.Msg.Replace("高段反演", "低段反演");
+            LblFaSplit.Text = msg + "\n" + SplitCheckLine(m);
+            Log(msg);
+            UiDirty = true;
+        }
+
+        private void BtnSplitHi_Click(object sender, RoutedEventArgs e)
+        {
+            t_MonitorBuf m;
+            t_FaFitAns ans;
+            List<t_FaFitPt> use;
+            double[] fa;
+            double[] y;
+            double[] w;
+            double den;
+            double jump;
+            string msg;
+            int i;
+            int n;
+            m = Hub.State.Monitor;
+            ReadSplitUi(m);
+            ReadProbeSeg(m);
+            use = SplitPick(m, 0);
+            n = use.Count;
+            switch (n < 2 ? 1 : 0)
+            {
+                case 1:
+                    LblFaSplit.Text = "高段至少两档";
+                    return;
+                default:
+                    break;
+            }
+            fa = new double[n];
+            y = new double[n];
+            w = new double[n];
+            for (i = 0; i < n; i++)
+            {
+                den = MonitorService.FaDens(m, use[i].Temp);
+                fa[i] = use[i].FaP;
+                y[i] = double.IsNaN(den) ? double.NaN : (use[i].Gas / den);
+                w[i] = 1.0 / (SplitTol(use[i].Gas) * SplitTol(use[i].Gas));
+            }
+            ans = MonitorService.FitSplitInv(fa, y, w, n, m.SplitHiSpan, 1);
+            switch (ans.Ok)
+            {
+                case 0:
+                    LblFaSplit.Text = ans.Msg;
+                    return;
+                default:
+                    break;
+            }
+            m.SplitHiB = ans.A;
+            m.SplitHiC = ans.B;
+            m.SplitHiSpan = ans.C;
+            WriteSplitHi(m);
+            switch ((CmbConcModel != null) && (CmbConcModel.SelectedIndex >= 2) ? 1 : 0)
+            {
+                case 1:
+                    TxtInvBHi.Text = ans.A.ToString("G7", CultureInfo.InvariantCulture);
+                    TxtInvCHi.Text = ans.B.ToString("G7", CultureInfo.InvariantCulture);
+                    TxtInvSpanHi.Text = ans.C.ToString("G7", CultureInfo.InvariantCulture);
+                    ReadProbeSeg(m);
+                    msg = ans.Msg;
+                    break;
+                default:
+                    msg = ans.Msg;
+                    break;
+            }
+            jump = SplitJump(m);
+            switch (double.IsNaN(jump) ? 1 : 0)
+            {
+                case 0:
+                    msg += "  切换处差 " + jump.ToString("F2", CultureInfo.InvariantCulture) + " ppm";
+                    break;
+                default:
+                    break;
+            }
+            LblFaSplit.Text = msg + "\n" + SplitCheckLine(m);
+            Log(msg);
+            UiDirty = true;
+        }
+
+        private List<t_FaFitPt> SplitPick(t_MonitorBuf m, int low)
+        {
+            List<t_FaFitPt> raw;
+            List<t_FaFitPt> use;
+            t_FaFitPt pt;
+            int i;
+            int role;
+            int take;
+            raw = new List<t_FaFitPt>();
+            lock (Hub.State.DataLock)
+            {
+                for (i = 0; i < m.FaFitPts.Count; i++)
+                {
+                    raw.Add(m.FaFitPts[i]);
+                }
+            }
+            raw.Sort(delegate (t_FaFitPt a, t_FaFitPt b) { return a.Gas.CompareTo(b.Gas); });
+            use = new List<t_FaFitPt>();
+            for (i = 0; i < raw.Count; i++)
+            {
+                pt = raw[i];
+                role = MonitorService.SplitRoleOf(pt, m.SplitGas);
+                take = 0;
+                switch (low)
+                {
+                    case 1:
+                        take = ((role == MonitorService.SplitLow) || (role == MonitorService.SplitBoth)) ? 1 : 0;
+                        break;
+                    default:
+                        take = ((role == MonitorService.SplitHigh) || (role == MonitorService.SplitBoth)) ? 1 : 0;
+                        break;
+                }
+                switch ((take == 1) && (i > 0) && (pt.FaP <= raw[i - 1].FaP) ? 1 : 0)
+                {
+                    case 1:
+                        Log(pt.Gas.ToString("G4", CultureInfo.InvariantCulture)
+                            + " ppm 的 FA 不高于上一档，本次不参加");
+                        take = 0;
+                        break;
+                    default:
+                        break;
+                }
+                switch (take)
+                {
+                    case 1:
+                        use.Add(pt);
+                        break;
+                    default:
+                        break;
+                }
+            }
+            return use;
+        }
+
+        private double SplitGasErr(t_MonitorBuf m, List<t_FaFitPt> use, double a, double b, double c, double gas)
+        {
+            double den;
+            double pred;
+            double g;
+            int i;
+            g = (m.FaGainFit > 1.0e-12) ? m.FaGainFit : ModbusRegisterMap.FaSpanScale;
+            for (i = 0; i < use.Count; i++)
+            {
+                switch (Math.Abs(use[i].Gas - gas) < 1.0 ? 1 : 0)
+                {
+                    case 1:
+                        den = MonitorService.FaDens(m, use[i].Temp);
+                        pred = MonitorService.PolyPrime(use[i].FaP - m.SplitFa0, a, b, c);
+                        pred = pred * den * (g / ModbusRegisterMap.FaSpanScale);
+                        return pred - use[i].Gas;
+                    default:
+                        break;
+                }
+            }
+            return double.NaN;
+        }
+
+        private double SplitJump(t_MonitorBuf m)
+        {
+            double lo;
+            double hi;
+            double den;
+            double g;
+            switch (((Math.Abs(m.SplitLoA) + Math.Abs(m.SplitLoB) + Math.Abs(m.SplitLoC)) < 1.0e-8)
+                || (m.SplitHiSpan <= 0.0) || (m.SplitHiB <= 1.0e-8) ? 1 : 0)
+            {
+                case 1:
+                    return double.NaN;
+                default:
+                    break;
+            }
+            den = MonitorService.FaDens(m, ModbusRegisterMap.PtcT0);
+            g = (m.FaGainFit > 1.0e-12) ? m.FaGainFit : ModbusRegisterMap.FaSpanScale;
+            lo = MonitorService.PolyPrime(m.SplitFa - m.SplitFa0, m.SplitLoA, m.SplitLoB, m.SplitLoC);
+            hi = MonitorService.InvPrime(m.SplitFa, m.SplitHiSpan, m.SplitHiB, m.SplitHiC);
+            switch ((double.IsNaN(lo) || double.IsNaN(hi) || double.IsNaN(den)) ? 1 : 0)
+            {
+                case 1:
+                    return double.NaN;
+                default:
+                    return (lo - hi) * den * (g / ModbusRegisterMap.FaSpanScale);
+            }
+        }
+
+        private string SplitCheckLine(t_MonitorBuf m)
+        {
+            StringBuilder sb;
+            t_FaFitPt pt;
+            double den;
+            double pred;
+            double err;
+            double g;
+            int i;
+            int role;
+            sb = new StringBuilder();
+            g = (m.FaGainFit > 1.0e-12) ? m.FaGainFit : ModbusRegisterMap.FaSpanScale;
+            lock (Hub.State.DataLock)
+            {
+                for (i = 0; i < m.FaFitPts.Count; i++)
+                {
+                    pt = m.FaFitPts[i];
+                    role = MonitorService.SplitRoleOf(pt, m.SplitGas);
+                    switch (role == MonitorService.SplitOff ? 1 : 0)
+                    {
+                        case 1:
+                            den = MonitorService.FaDens(m, pt.Temp);
+                            pred = (pt.FaP < m.SplitFa)
+                                ? MonitorService.PolyPrime(pt.FaP - m.SplitFa0, m.SplitLoA, m.SplitLoB, m.SplitLoC)
+                                : MonitorService.InvPrime(pt.FaP, m.SplitHiSpan, m.SplitHiB, m.SplitHiC);
+                            switch ((double.IsNaN(pred) || double.IsNaN(den)) ? 1 : 0)
+                            {
+                                case 1:
+                                    break;
+                                default:
+                                    err = pred * den * (g / ModbusRegisterMap.FaSpanScale) - pt.Gas;
+                                    sb.Append(pt.Gas.ToString("G4", CultureInfo.InvariantCulture));
+                                    sb.Append(" 核查 ");
+                                    sb.Append(err.ToString("F2", CultureInfo.InvariantCulture));
+                                    sb.Append(" ppm  ");
+                                    break;
+                            }
+                            break;
+                        default:
+                            break;
+                    }
+                }
+            }
+            return sb.ToString();
+        }
+
+        private void RefreshSplitPts()
+        {
+            t_MonitorBuf m;
+            t_FaFitPt pt;
+            DockPanel row;
+            TextBlock lab;
+            ComboBox box;
+            int i;
+            int role;
+            string[] names;
+            switch ((SpFaSplitPts == null) || (PnlFaSplit == null)
+                || (PnlFaSplit.Visibility != Visibility.Visible) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            names = new string[] { "自动", "不参加", "低段", "高段", "两边" };
+            SplitListBusy = 1;
+            SpFaSplitPts.Children.Clear();
+            m = Hub.State.Monitor;
+            lock (Hub.State.DataLock)
+            {
+                for (i = 0; i < m.FaFitPts.Count; i++)
+                {
+                    pt = m.FaFitPts[i];
+                    row = new DockPanel();
+                    row.Margin = new Thickness(0, 2, 0, 2);
+                    box = new ComboBox();
+                    box.Width = 88;
+                    box.Tag = pt;
+                    box.ItemsSource = names;
+                    role = pt.Role;
+                    box.SelectedIndex = (role < 0) ? 0 : (role + 1);
+                    box.SelectionChanged += SplitRole_Changed;
+                    DockPanel.SetDock(box, Dock.Right);
+                    lab = new TextBlock();
+                    lab.Text = pt.Gas.ToString("G4", CultureInfo.InvariantCulture)
+                        + " ppm  FA=" + pt.FaP.ToString("G5", CultureInfo.InvariantCulture);
+                    lab.VerticalAlignment = VerticalAlignment.Center;
+                    row.Children.Add(box);
+                    row.Children.Add(lab);
+                    SpFaSplitPts.Children.Add(row);
+                }
+            }
+            SplitListBusy = 0;
+        }
+
+        private void SplitRole_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            ComboBox box;
+            t_FaFitPt pt;
+            switch (SplitListBusy)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            box = sender as ComboBox;
+            pt = (box != null) ? (box.Tag as t_FaFitPt) : null;
+            switch ((pt == null) || (box.SelectedIndex < 0) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    pt.Role = box.SelectedIndex - 1;
+                    RefreshFaFitChecks();
+                    break;
+            }
         }
 
         private void SaveFaFitPts(t_AppConfig cfg)
@@ -3316,11 +6072,42 @@ namespace Sf6.Wpf
                 cfg.FaFitGas = new double[n];
                 cfg.FaFitFaP = new double[n];
                 cfg.FaFitT = new double[n];
+                cfg.FaFitY = new double[n];
+                cfg.FaFitX = new double[n];
+                cfg.FaFitRole = new int[n];
                 for (i = 0; i < n; i++)
                 {
                     cfg.FaFitGas[i] = m.FaFitPts[i].Gas;
                     cfg.FaFitFaP[i] = m.FaFitPts[i].FaP;
                     cfg.FaFitT[i] = m.FaFitPts[i].Temp;
+                    cfg.FaFitY[i] = m.FaFitPts[i].Y;
+                    cfg.FaFitX[i] = m.FaFitPts[i].X;
+                    cfg.FaFitRole[i] = m.FaFitPts[i].Role;
+                }
+            }
+        }
+
+        private void SaveFaExpPts(t_AppConfig cfg)
+        {
+            t_MonitorBuf m;
+            int n;
+            int i;
+            m = Hub.State.Monitor;
+            lock (Hub.State.DataLock)
+            {
+                n = m.FaExpPts.Count;
+                cfg.FaExpPtGas = new double[n];
+                cfg.FaExpPtFa = new double[n];
+                cfg.FaExpPtT = new double[n];
+                cfg.FaExpPtN = new int[n];
+                cfg.FaExpPtUse = new int[n];
+                for (i = 0; i < n; i++)
+                {
+                    cfg.FaExpPtGas[i] = m.FaExpPts[i].Gas;
+                    cfg.FaExpPtFa[i] = m.FaExpPts[i].FaP;
+                    cfg.FaExpPtT[i] = m.FaExpPts[i].Temp;
+                    cfg.FaExpPtN[i] = m.FaExpPts[i].N;
+                    cfg.FaExpPtUse[i] = m.FaExpPts[i].Use;
                 }
             }
         }
@@ -4144,6 +6931,7 @@ namespace Sf6.Wpf
                         PutTrend("c", "浓度", m.TimeStamps, m.Concentration, 0, ChartOn(ChkShowConc));
                         PutTrend("k", "修正", m.TimeStamps, m.CorrectedConc, 0, ChartOn(ChkShowCorr));
                         PutTrend("t", "温度", m.TimeStamps, m.Temperature, 1, ChartOn(ChkShowTemp));
+                        PutTrend("tec", "TEC", m.TimeStamps, m.TecTemp, 1, ChartOn(ChkShowTec));
                         PutTrend("fa", "FA", m.TimeStamps,
                             ((m.ChEn && m.ChToFa) ? m.FaStar : m.Fa), 1, ChartOn(ChkShowFa));
                         PutTrend("fac", "C", m.TimeStamps,
@@ -4156,16 +6944,42 @@ namespace Sf6.Wpf
                         break;
                 }
             }
+            PaintNoise();
+            PaintTecWarn();
             switch (TrendLive != null ? 1 : 0)
             {
                 case 1:
-                    TrendLive.Ch_Refresh();
                     if (LblBand != null)
                     {
                         LblBand.Text = PickArm ? TrendLive.Ch_PickRead() : LblBand.Text;
                     }
+                    ScheduleDraw();
                     break;
                 default:
+                    break;
+            }
+        }
+
+        private void PaintTecWarn()
+        {
+            int on;
+            int linked;
+            on = ChartOn(ChkShowTec) ? 1 : 0;
+            linked = ((Hub != null) && (Hub.Tec != null) && Hub.Tec.IsConnected) ? 1 : 0;
+            switch (LblTecWarn == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            switch ((on == 1) && (linked == 0) ? 1 : 0)
+            {
+                case 1:
+                    LblTecWarn.Text = "TEC 未连接，没有 TEC 温度";
+                    break;
+                default:
+                    LblTecWarn.Text = "";
                     break;
             }
         }
@@ -4203,15 +7017,15 @@ namespace Sf6.Wpf
                 case 1:
                     break;
                 default:
-                    PutOneAmpDelta(m, "pa0d", "参考Δ", m.Pa0, ChartOn(ChkShowPa0d));
-                    PutOneAmpDelta(m, "pa1d", "测量Δ", m.Pa1, ChartOn(ChkShowPa1d));
-                    PutOneAmpDelta(m, "pa0s", "参考补偿Δ", m.Pa0Star, ChartOn(ChkShowPa0s));
-                    PutOneAmpDelta(m, "pa1s", "测量补偿Δ", m.Pa1Star, ChartOn(ChkShowPa1s));
+                    PutOneAmpDelta(m, "pa0d", "参考Δ", m.Pa0, ChartOn(ChkShowPa0d), ref BasePa0);
+                    PutOneAmpDelta(m, "pa1d", "测量Δ", m.Pa1, ChartOn(ChkShowPa1d), ref BasePa1);
+                    PutOneAmpDelta(m, "pa0s", "参考补偿Δ", m.Pa0Star, ChartOn(ChkShowPa0s), ref BasePa0s);
+                    PutOneAmpDelta(m, "pa1s", "测量补偿Δ", m.Pa1Star, ChartOn(ChkShowPa1s), ref BasePa1s);
                     break;
             }
         }
 
-        private void PutOneAmpDelta(t_MonitorBuf m, string id, string name, RingBuffer<double> ys, bool on)
+        private void PutOneAmpDelta(t_MonitorBuf m, string id, string name, RingBuffer<double> ys, bool on, ref double sticky)
         {
             DateTime[] ts;
             double[] d;
@@ -4242,7 +7056,7 @@ namespace Sf6.Wpf
                         default:
                             ts = new DateTime[n];
                             d = new double[n];
-                            FillAmpDelta(m.TimeStamps, ys, n, ts, d);
+                            FillAmpDelta(m.TimeStamps, ys, n, ts, d, ref sticky);
                             TrendLive.Ch_PutArr(id, name, ts, d, n, 2);
                             break;
                     }
@@ -4251,29 +7065,38 @@ namespace Sf6.Wpf
         }
 
         private static void FillAmpDelta(RingBuffer<DateTime> tsSrc, RingBuffer<double> ys,
-            int n, DateTime[] ts, double[] dst)
+            int n, DateTime[] ts, double[] dst, ref double sticky)
         {
             int i;
             int t0;
             int y0;
-            double b;
             double v;
+            switch (double.IsNaN(sticky) ? 1 : 0)
+            {
+                case 1:
+                    for (i = 0; i < ys.Count; i++)
+                    {
+                        switch (double.IsNaN(ys[i]) ? 1 : 0)
+                        {
+                            case 0:
+                                sticky = ys[i];
+                                i = ys.Count;
+                                break;
+                            default:
+                                break;
+                        }
+                    }
+                    break;
+                default:
+                    break;
+            }
             t0 = tsSrc.Count - n;
             y0 = ys.Count - n;
-            b = double.NaN;
             for (i = 0; i < n; i++)
             {
                 ts[i] = tsSrc[t0 + i];
                 v = ys[y0 + i];
-                switch ((double.IsNaN(b) && !double.IsNaN(v)) ? 1 : 0)
-                {
-                    case 1:
-                        b = v;
-                        break;
-                    default:
-                        break;
-                }
-                dst[i] = (double.IsNaN(v) || double.IsNaN(b)) ? double.NaN : (v - b);
+                dst[i] = (double.IsNaN(v) || double.IsNaN(sticky)) ? double.NaN : (v - sticky);
             }
         }
 
@@ -4297,7 +7120,7 @@ namespace Sf6.Wpf
             }
             if (FltLive != null)
             {
-                FltLive.Ch_Refresh();
+                ScheduleDraw();
             }
         }
 
@@ -4306,15 +7129,16 @@ namespace Sf6.Wpf
             switch (Ready ? 1 : 0)
             {
                 case 1:
+                    RelSeen = -1;
                     UiDirty = true;
-                    RefreshRel();
+                    RefreshRel(1);
                     break;
                 default:
                     break;
             }
         }
 
-        private void RefreshRel()
+        private void RefreshRel(int force)
         {
             t_RelPack p;
             t_MonitorBuf m;
@@ -4326,11 +7150,21 @@ namespace Sf6.Wpf
             int onRaw;
             int onCorr;
             int onMod;
+            int kind;
             switch (RelLive == null ? 1 : 0)
             {
                 case 1:
                     break;
                 default:
+                    kind = ClampIdx(CmbRelKind.SelectedIndex, 2);
+                    n = Hub.State.Monitor.TimeStamps.Count;
+                    switch ((force == 0) && (n == RelSeen) && (kind == RelKindSeen) ? 1 : 0)
+                    {
+                        case 1:
+                            return;
+                        default:
+                            break;
+                    }
                     cap = RelLive.Cap;
                     c = new double[cap];
                     t = new double[cap];
@@ -4341,7 +7175,7 @@ namespace Sf6.Wpf
                         n = CopyTail(m.Concentration, c, cap);
                         n = Min3(n, CopyTail(m.Temperature, t, cap), CopyTail(m.CorrectedConc, k, cap));
                     }
-                    p = TempCorr.RelPack(ClampIdx(CmbRelKind.SelectedIndex, 2),
+                    p = TempCorr.RelPack(kind,
                         Corr.RefT, Corr.Mode, Corr.K1, Corr.K2, c, t, k, n);
                     onRaw = (ChkRelRaw.IsChecked == true) ? 1 : 0;
                     onCorr = (ChkRelCorr.IsChecked == true) ? 1 : 0;
@@ -4350,7 +7184,9 @@ namespace Sf6.Wpf
                     PutRel("dk", "修正 ΔC", p.Dt, p.Dk, p.N, onCorr);
                     PutRel("mdl", "温补模型", p.Mx, p.My, p.Mn, onMod);
                     LblRel.Text = p.Msg;
-                    RelLive.Ch_Flush();
+                    RelSeen = Hub.State.Monitor.TimeStamps.Count;
+                    RelKindSeen = kind;
+                    ScheduleDraw();
                     break;
             }
         }
@@ -4591,8 +7427,7 @@ namespace Sf6.Wpf
                     SigFft.Ch_PutXy("fft", "频谱", p.Hz, p.Amp, p.Fn);
                     SigFft.Ch_VLine("lo", Math.Min(SigAnal.LoHz, p.Nyq), "#E67E22", "低 0.05Hz≈20s");
                     SigFft.Ch_VLine("mid", Math.Min(SigAnal.MidHz, p.Nyq), "#8E24AA", "中 0.3Hz≈3s");
-                    SigTime.Ch_Flush();
-                    SigFft.Ch_Flush();
+                    ScheduleDraw();
                     break;
                 default:
                     PutSigTxt(p);
@@ -4750,23 +7585,199 @@ namespace Sf6.Wpf
             }
         }
 
-        private void RefreshGrid()
+        private void ScheduleDraw()
+        {
+            switch (DrawPend == 1 ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    DrawPend = 1;
+                    Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(DrawCharts));
+                    break;
+            }
+        }
+
+        /* 数据已经写进曲线。缩放和绘制放到本次界面操作之后，先让页面画出来。 */
+        private void DrawCharts()
+        {
+            string tab;
+            int force;
+            DrawPend = 0;
+            force = DrawForce;
+            DrawForce = 0;
+            tab = CurTab();
+            switch (tab)
+            {
+                case "数据趋势":
+                    switch (TrendLive == null ? 1 : 0)
+                    {
+                        case 0:
+                            switch (force == 1 ? 1 : 0)
+                            {
+                                case 1:
+                                    TrendLive.Ch_Flush();
+                                    break;
+                                default:
+                                    TrendLive.Ch_Refresh();
+                                    break;
+                            }
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                case "滤波分析":
+                    switch (FltLive == null ? 1 : 0)
+                    {
+                        case 0:
+                            switch (force == 1 ? 1 : 0)
+                            {
+                                case 1:
+                                    FltLive.Ch_Flush();
+                                    break;
+                                default:
+                                    FltLive.Ch_Refresh();
+                                    break;
+                            }
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                case "温差关系":
+                    switch (RelLive == null ? 1 : 0)
+                    {
+                        case 0:
+                            switch (force == 1 ? 1 : 0)
+                            {
+                                case 1:
+                                    RelLive.Ch_Flush();
+                                    break;
+                                default:
+                                    RelLive.Ch_Refresh();
+                                    break;
+                            }
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                case "信号分析":
+                    switch (SigTime == null ? 1 : 0)
+                    {
+                        case 0:
+                            switch (force == 1 ? 1 : 0)
+                            {
+                                case 1:
+                                    SigTime.Ch_Flush();
+                                    break;
+                                default:
+                                    SigTime.Ch_Refresh();
+                                    break;
+                            }
+                            break;
+                        default:
+                            break;
+                    }
+                    switch (SigFft == null ? 1 : 0)
+                    {
+                        case 0:
+                            switch (force == 1 ? 1 : 0)
+                            {
+                                case 1:
+                                    SigFft.Ch_Flush();
+                                    break;
+                                default:
+                                    SigFft.Ch_Refresh();
+                                    break;
+                            }
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void RefreshGrid(int now)
         {
             t_MonitorBuf m;
-            List<t_RecRow> rows;
             int from;
-            int i;
             int n;
-            ApplyRecCols();
+            int i;
             m = Hub.State.Monitor;
             n = m.TimeStamps.Count;
-            rows = new List<t_RecRow>();
             from = Math.Max(0, n - 400);
+            switch (RecRows == null ? 1 : 0)
+            {
+                case 1:
+                    RecRows = new System.Collections.ObjectModel.ObservableCollection<t_RecRow>();
+                    break;
+                default:
+                    break;
+            }
+            switch ((n == RecSeen) && (GridRec.ItemsSource == RecRows) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            switch ((RecSeen >= 0) && (n == RecSeen + 1) && (RecRows.Count > 0) ? 1 : 0)
+            {
+                case 1:
+                    RecRows.Add(MakeRecRow(m, n - 1, n));
+                    switch (RecRows.Count > 400 ? 1 : 0)
+                    {
+                        case 1:
+                            RecRows.RemoveAt(0);
+                            break;
+                        default:
+                            break;
+                    }
+                    RecSeen = n;
+                    switch (GridRec.ItemsSource == RecRows ? 1 : 0)
+                    {
+                        case 0:
+                            GridRec.ItemsSource = RecRows;
+                            break;
+                        default:
+                            break;
+                    }
+                    return;
+                default:
+                    break;
+            }
+            switch ((now == 0) ? 1 : 0)
+            {
+                case 1:
+                    switch (GridPend == 1 ? 1 : 0)
+                    {
+                        case 1:
+                            return;
+                        default:
+                            GridPend = 1;
+                            Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate
+                            {
+                                GridPend = 0;
+                                RefreshGrid(1);
+                            }));
+                            return;
+                    }
+                default:
+                    break;
+            }
+            ApplyRecCols();
+            RecRows.Clear();
             for (i = from; i < n; i++)
             {
-                rows.Add(MakeRecRow(m, i, n));
+                RecRows.Add(MakeRecRow(m, i, n));
             }
-            GridRec.ItemsSource = rows;
+            GridRec.ItemsSource = RecRows;
+            RecSeen = n;
         }
 
         private t_RecRow MakeRecRow(t_MonitorBuf m, int i, int n)
@@ -4908,7 +7919,7 @@ namespace Sf6.Wpf
                     switch (CurTab() == "数据记录" ? 1 : 0)
                     {
                         case 1:
-                            RefreshGrid();
+                            RefreshGrid(1);
                             break;
                         default:
                             break;
@@ -5029,9 +8040,17 @@ namespace Sf6.Wpf
                 ch.CachedAddr = u;
                 ch.ShowCurve = show[i].IsChecked == true;
                 ch.IsEnabled = ch.HasCachedAddr && ch.ShowCurve;
-                if (!double.IsNaN(ch.LatestValue))
+                switch (ch.HasCachedAddr && (Hub.State.RegMiss.Dead(ch.CachedAddr) != 0) ? 1 : 0)
                 {
-                    val[i].Text = ch.LatestValue.ToString("0.00");
+                    case 1:
+                        val[i].Text = "无";
+                        break;
+                    default:
+                        if (!double.IsNaN(ch.LatestValue))
+                        {
+                            val[i].Text = ch.LatestValue.ToString("0.00");
+                        }
+                        break;
                 }
             }
         }
@@ -5312,6 +8331,10 @@ namespace Sf6.Wpf
                     }
                     break;
             }
+            if (Host != null)
+            {
+                Host.SensorAdr = ProbeAdr;
+            }
         }
 
         private void EnsureDmt()
@@ -5499,6 +8522,76 @@ namespace Sf6.Wpf
                             ok = PutOptI32(TxtPolyC, ModbusRegisterMap.ConcTrimScale,
                                 ModbusRegisterMap.PolyCHAddr, ModbusRegisterMap.PolyCLAddr, "拟合c");
                             await FinishPolyWrite(ok, "拟合c");
+                            break;
+                        case "drifta0":
+                            ok = PutDrift(TxtDriftA0, TxtFaQuadA0,
+                                ModbusRegisterMap.DriftA0HAddr, ModbusRegisterMap.DriftA0LAddr, "温漂α0");
+                            await FinishOptWrite(ok, "温漂α0");
+                            break;
+                        case "drifta1":
+                            ok = PutDrift(TxtDriftA1, TxtFaQuadA1,
+                                ModbusRegisterMap.DriftA1HAddr, ModbusRegisterMap.DriftA1LAddr, "温漂α1");
+                            await FinishOptWrite(ok, "温漂α1");
+                            break;
+                        case "drifta2":
+                            ok = PutDrift(TxtDriftA2, TxtFaQuadA2,
+                                ModbusRegisterMap.DriftA2HAddr, ModbusRegisterMap.DriftA2LAddr, "温漂α2");
+                            await FinishOptWrite(ok, "温漂α2");
+                            break;
+                        case "driftb0":
+                            ok = PutDrift(TxtDriftB0, TxtFaQuadBt0,
+                                ModbusRegisterMap.DriftB0HAddr, ModbusRegisterMap.DriftB0LAddr, "温漂β0");
+                            await FinishOptWrite(ok, "温漂β0");
+                            break;
+                        case "driftb1":
+                            ok = PutDrift(TxtDriftB1, TxtFaQuadBt1,
+                                ModbusRegisterMap.DriftB1HAddr, ModbusRegisterMap.DriftB1LAddr, "温漂β1");
+                            await FinishOptWrite(ok, "温漂β1");
+                            break;
+                        case "invblo":
+                            ok = PutOptI32(TxtInvBLo, ModbusRegisterMap.ConcTrimScale,
+                                ModbusRegisterMap.InvBLoHAddr, ModbusRegisterMap.InvBLoLAddr, "低反演b");
+                            await FinishPolyWrite(ok, "低反演b");
+                            break;
+                        case "invclo":
+                            ok = PutOptI32(TxtInvCLo, ModbusRegisterMap.ConcTrimScale,
+                                ModbusRegisterMap.InvCLoHAddr, ModbusRegisterMap.InvCLoLAddr, "低反演c");
+                            await FinishPolyWrite(ok, "低反演c");
+                            break;
+                        case "invspanlo":
+                            ok = PutOptI32(TxtInvSpanLo, ModbusRegisterMap.ConcTrimScale,
+                                ModbusRegisterMap.InvSpanLoHAddr, ModbusRegisterMap.InvSpanLoLAddr, "低SPAN");
+                            await FinishPolyWrite(ok, "低SPAN");
+                            break;
+                        case "invbhi":
+                            ok = PutOptI32(TxtInvBHi, ModbusRegisterMap.ConcTrimScale,
+                                ModbusRegisterMap.InvBHiHAddr, ModbusRegisterMap.InvBHiLAddr, "高反演b");
+                            await FinishPolyWrite(ok, "高反演b");
+                            break;
+                        case "invchi":
+                            ok = PutOptI32(TxtInvCHi, ModbusRegisterMap.ConcTrimScale,
+                                ModbusRegisterMap.InvCHiHAddr, ModbusRegisterMap.InvCHiLAddr, "高反演c");
+                            await FinishPolyWrite(ok, "高反演c");
+                            break;
+                        case "invspanhi":
+                            ok = PutOptI32(TxtInvSpanHi, ModbusRegisterMap.ConcTrimScale,
+                                ModbusRegisterMap.InvSpanHiHAddr, ModbusRegisterMap.InvSpanHiLAddr, "高SPAN");
+                            await FinishPolyWrite(ok, "高SPAN");
+                            break;
+                        case "polyalo":
+                            ok = PutOptI32(TxtPolyALo, ModbusRegisterMap.ConcTrimScale,
+                                ModbusRegisterMap.PolyALoHAddr, ModbusRegisterMap.PolyALoLAddr, "低多项a");
+                            await FinishPolyWrite(ok, "低多项a");
+                            break;
+                        case "polyblo":
+                            ok = PutOptI32(TxtPolyBLo, ModbusRegisterMap.ConcTrimScale,
+                                ModbusRegisterMap.PolyBLoHAddr, ModbusRegisterMap.PolyBLoLAddr, "低多项b");
+                            await FinishPolyWrite(ok, "低多项b");
+                            break;
+                        case "polyclo":
+                            ok = PutOptI32(TxtPolyCLo, ModbusRegisterMap.ConcTrimScale,
+                                ModbusRegisterMap.PolyCLoHAddr, ModbusRegisterMap.PolyCLoLAddr, "低多项c");
+                            await FinishPolyWrite(ok, "低多项c");
                             break;
                         case "zerobiascal":
                             await TrigZeroBiasCalAsync();
@@ -5813,14 +8906,22 @@ namespace Sf6.Wpf
             for (i = 0; i < rows.Length; i++)
             {
                 s.Text[i] = "失败";
-                try
+                switch (t_RegMiss.Keep(rows[i].Addr))
                 {
-                    raw = Hub.Proto.ReadHoldingRegister(rows[i].Addr);
-                    s.Text[i] = FmtReg(raw, rows[i].Kind);
-                }
-                catch (Exception ex)
-                {
-                    Log("读 0x" + rows[i].Addr.ToString("X4") + " " + ex.Message);
+                    case 1:
+                        try
+                        {
+                            raw = Hub.Proto.ReadHoldingRegister(rows[i].Addr);
+                            s.Text[i] = FmtReg(raw, rows[i].Kind);
+                        }
+                        catch (Exception ex)
+                        {
+                            Log("读 0x" + rows[i].Addr.ToString("X4") + " " + ex.Message);
+                        }
+                        break;
+                    default:
+                        s.Text[i] = ReadOptText(rows[i].Addr, rows[i].Kind);
+                        break;
                 }
             }
             s.FlagHint = ProbeReg.Pr_Flag(ParseHexU16(s.Text[0]));
@@ -5853,6 +8954,7 @@ namespace Sf6.Wpf
             FillKtyB32FromHl();
             FillOptFromHl();
             FillPolyFromHl();
+            FillDriftFromHl();
             FillZeroTc();
             CmbRegFilt.SelectedIndex = s.Filt;
             TxtPtc2.Text = string.IsNullOrWhiteSpace(TxtRegPtc.Text) ? "—" : TxtRegPtc.Text;
@@ -5899,6 +9001,16 @@ namespace Sf6.Wpf
                 new t_RegBox { Addr = ModbusRegisterMap.ActTcALAddr, Box = TxtOptActAL, Kind = 2 },
                 new t_RegBox { Addr = ModbusRegisterMap.ActTcBHAddr, Box = TxtOptActBH, Kind = 2 },
                 new t_RegBox { Addr = ModbusRegisterMap.ActTcBLAddr, Box = TxtOptActBL, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.DriftA0HAddr, Box = TxtDriftA0H, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.DriftA0LAddr, Box = TxtDriftA0L, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.DriftA1HAddr, Box = TxtDriftA1H, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.DriftA1LAddr, Box = TxtDriftA1L, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.DriftA2HAddr, Box = TxtDriftA2H, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.DriftA2LAddr, Box = TxtDriftA2L, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.DriftB0HAddr, Box = TxtDriftB0H, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.DriftB0LAddr, Box = TxtDriftB0L, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.DriftB1HAddr, Box = TxtDriftB1H, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.DriftB1LAddr, Box = TxtDriftB1L, Kind = 2 },
                 new t_RegBox { Addr = ModbusRegisterMap.ConcModelAddr, Box = TxtConcModelRaw, Kind = 0 },
                 new t_RegBox { Addr = ModbusRegisterMap.ConcTrimAddr, Box = TxtConcTrimRaw, Kind = 1 },
                 new t_RegBox { Addr = ModbusRegisterMap.PolyAHAddr, Box = TxtPolyAH, Kind = 2 },
@@ -5907,6 +9019,8 @@ namespace Sf6.Wpf
                 new t_RegBox { Addr = ModbusRegisterMap.PolyBLAddr, Box = TxtPolyBL, Kind = 2 },
                 new t_RegBox { Addr = ModbusRegisterMap.PolyCHAddr, Box = TxtPolyCH, Kind = 2 },
                 new t_RegBox { Addr = ModbusRegisterMap.PolyCLAddr, Box = TxtPolyCL, Kind = 2 },
+                new t_RegBox { Addr = ModbusRegisterMap.SegLoFsAddr, Box = TxtSegLoFs, Kind = 0 },
+                new t_RegBox { Addr = ModbusRegisterMap.SegSideAddr, Box = TxtSegSideRaw, Kind = 0 },
                 new t_RegBox { Addr = ModbusRegisterMap.FitAlphaAddr, Box = TxtFitAlphaRaw, Kind = 1 },
                 new t_RegBox { Addr = ModbusRegisterMap.FitGainAddr, Box = TxtFitGain, Kind = 0 },
                 new t_RegBox { Addr = ModbusRegisterMap.FitT0Addr, Box = TxtFitT0Raw, Kind = 0 },
@@ -5953,6 +9067,16 @@ namespace Sf6.Wpf
                 ModbusRegisterMap.PolyBHAddr, ModbusRegisterMap.PolyBLAddr, "拟合b");
             AddOptPair(xs, TxtPolyC, ModbusRegisterMap.ConcTrimScale,
                 ModbusRegisterMap.PolyCHAddr, ModbusRegisterMap.PolyCLAddr, "拟合c");
+            AddOptPair(xs, TxtDriftA0, ModbusRegisterMap.DriftScale,
+                ModbusRegisterMap.DriftA0HAddr, ModbusRegisterMap.DriftA0LAddr, "温漂α0");
+            AddOptPair(xs, TxtDriftA1, ModbusRegisterMap.DriftScale,
+                ModbusRegisterMap.DriftA1HAddr, ModbusRegisterMap.DriftA1LAddr, "温漂α1");
+            AddOptPair(xs, TxtDriftA2, ModbusRegisterMap.DriftScale,
+                ModbusRegisterMap.DriftA2HAddr, ModbusRegisterMap.DriftA2LAddr, "温漂α2");
+            AddOptPair(xs, TxtDriftB0, ModbusRegisterMap.DriftScale,
+                ModbusRegisterMap.DriftB0HAddr, ModbusRegisterMap.DriftB0LAddr, "温漂β0");
+            AddOptPair(xs, TxtDriftB1, ModbusRegisterMap.DriftScale,
+                ModbusRegisterMap.DriftB1HAddr, ModbusRegisterMap.DriftB1LAddr, "温漂β1");
             return xs.ToArray();
         }
 
@@ -6094,6 +9218,73 @@ namespace Sf6.Wpf
             }
         }
 
+        private int PutDrift(TextBox box, TextBox faBox, ushort hiAddr, ushort loAddr, string name)
+        {
+            int ok;
+            ok = PutOptI32(box, ModbusRegisterMap.DriftScale, hiAddr, loAddr, name);
+            switch ((ok == 1) && (faBox != null) && (box != null) ? 1 : 0)
+            {
+                case 1:
+                    faBox.Text = box.Text;
+                    SyncFaParm();
+                    break;
+                default:
+                    break;
+            }
+            return ok;
+        }
+
+        private void FillDriftFromHl()
+        {
+            int n;
+            FillOptOne(TxtDriftA0H, TxtDriftA0L, TxtDriftA0, ModbusRegisterMap.DriftScale);
+            FillOptOne(TxtDriftA1H, TxtDriftA1L, TxtDriftA1, ModbusRegisterMap.DriftScale);
+            FillOptOne(TxtDriftA2H, TxtDriftA2L, TxtDriftA2, ModbusRegisterMap.DriftScale);
+            FillOptOne(TxtDriftB0H, TxtDriftB0L, TxtDriftB0, ModbusRegisterMap.DriftScale);
+            FillOptOne(TxtDriftB1H, TxtDriftB1L, TxtDriftB1, ModbusRegisterMap.DriftScale);
+            n = 0;
+            n += CopyDrift(TxtDriftA0H, TxtDriftA0L, TxtDriftA0, TxtFaQuadA0);
+            n += CopyDrift(TxtDriftA1H, TxtDriftA1L, TxtDriftA1, TxtFaQuadA1);
+            n += CopyDrift(TxtDriftA2H, TxtDriftA2L, TxtDriftA2, TxtFaQuadA2);
+            n += CopyDrift(TxtDriftB0H, TxtDriftB0L, TxtDriftB0, TxtFaQuadBt0);
+            n += CopyDrift(TxtDriftB1H, TxtDriftB1L, TxtDriftB1, TxtFaQuadBt1);
+            switch (n > 0 ? 1 : 0)
+            {
+                case 1:
+                    SyncFaParm();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private static int CopyDrift(TextBox hi, TextBox lo, TextBox src, TextBox dst)
+        {
+            string h;
+            string l;
+            string t;
+            int ok;
+            ok = 0;
+            h = (hi != null) ? (hi.Text ?? "") : "";
+            l = (lo != null) ? (lo.Text ?? "") : "";
+            t = (src != null) ? (src.Text ?? "") : "";
+            h = h.Trim();
+            l = l.Trim();
+            t = t.Trim();
+            switch ((dst == null) || (h.Length == 0) || (l.Length == 0)
+                || (h == "失败") || (l == "失败") || (h == "无") || (l == "无")
+                || (t.Length == 0) || (t == "失败") || (t == "无") ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    dst.Text = t;
+                    ok = 1;
+                    break;
+            }
+            return ok;
+        }
+
         private void FillOptFromHl()
         {
             FillOptOne(TxtOptRefAmpH, TxtOptRefAmpL, TxtOptRefAmp, ModbusRegisterMap.OptAmpScale);
@@ -6111,12 +9302,23 @@ namespace Sf6.Wpf
             FillOptOne(TxtPolyAH, TxtPolyAL, TxtPolyA, ModbusRegisterMap.ConcTrimScale);
             FillOptOne(TxtPolyBH, TxtPolyBL, TxtPolyB, ModbusRegisterMap.ConcTrimScale);
             FillOptOne(TxtPolyCH, TxtPolyCL, TxtPolyC, ModbusRegisterMap.ConcTrimScale);
+            FillOptOne(TxtInvBLoH, TxtInvBLoL, TxtInvBLo, ModbusRegisterMap.ConcTrimScale);
+            FillOptOne(TxtInvCLoH, TxtInvCLoL, TxtInvCLo, ModbusRegisterMap.ConcTrimScale);
+            FillOptOne(TxtInvSpanLoH, TxtInvSpanLoL, TxtInvSpanLo, ModbusRegisterMap.ConcTrimScale);
+            FillOptOne(TxtInvBHiH, TxtInvBHiL, TxtInvBHi, ModbusRegisterMap.ConcTrimScale);
+            FillOptOne(TxtInvCHiH, TxtInvCHiL, TxtInvCHi, ModbusRegisterMap.ConcTrimScale);
+            FillOptOne(TxtInvSpanHiH, TxtInvSpanHiL, TxtInvSpanHi, ModbusRegisterMap.ConcTrimScale);
+            FillOptOne(TxtPolyALoH, TxtPolyALoL, TxtPolyALo, ModbusRegisterMap.ConcTrimScale);
+            FillOptOne(TxtPolyBLoH, TxtPolyBLoL, TxtPolyBLo, ModbusRegisterMap.ConcTrimScale);
+            FillOptOne(TxtPolyCLoH, TxtPolyCLoL, TxtPolyCLo, ModbusRegisterMap.ConcTrimScale);
+            FillSegPlain();
+            ReadProbeSeg(Hub.State.Monitor);
             t = (TxtConcModelRaw != null) ? (TxtConcModelRaw.Text ?? "") : "";
             t = t.Trim();
             switch (int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out raw) ? 1 : 0)
             {
                 case 1:
-                    CmbConcModel.SelectedIndex = (raw == 1) ? 1 : 0;
+                    CmbConcModel.SelectedIndex = ((raw >= 0) && (raw <= 3)) ? raw : 0;
                     break;
                 default:
                     break;
@@ -6176,7 +9378,6 @@ namespace Sf6.Wpf
             int raw;
             double t0;
             string t;
-            t_MonitorBuf m;
             t = (TxtFitT0Raw != null) ? (TxtFitT0Raw.Text ?? "") : "";
             t = t.Trim();
             switch ((t.Length == 0) || (t == "失败") ? 1 : 0)
@@ -6192,20 +9393,6 @@ namespace Sf6.Wpf
                             {
                                 case 1:
                                     TxtFitT0.Text = t0.ToString("G7", CultureInfo.InvariantCulture);
-                                    TxtChT0.Text = t0.ToString("F2", CultureInfo.InvariantCulture);
-                                    m = Hub.State.Monitor;
-                                    lock (Hub.State.DataLock)
-                                    {
-                                        switch (Math.Abs(m.ChT0 - t0) > 1.0e-9 ? 1 : 0)
-                                        {
-                                            case 1:
-                                                m.ChT0 = t0;
-                                                m.ChNeedRebuild = true;
-                                                break;
-                                            default:
-                                                break;
-                                        }
-                                    }
                                     break;
                                 default:
                                     break;
@@ -6288,7 +9475,7 @@ namespace Sf6.Wpf
                     gF = m.FaGainFit;
                     break;
             }
-            mode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModePhys);
+            mode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModeSplit);
             lock (Hub.State.DataLock)
             {
                 m.FaAlphaPhys = aP;
@@ -6457,7 +9644,7 @@ namespace Sf6.Wpf
                     break;
                 case "cmodel":
                     mode = (CmbConcModel != null) ? CmbConcModel.SelectedIndex : 0;
-                    mode = (mode == 1) ? 1 : 0;
+                    mode = ((mode >= 0) && (mode <= 3)) ? mode : 0;
                     row = new t_RegW { Addr = ModbusRegisterMap.ConcModelAddr, Val = (ushort)mode, Name = "浓度公式" };
                     ok = 1;
                     break;
@@ -6474,6 +9661,22 @@ namespace Sf6.Wpf
                 case "fitt0":
                     ok = FillFitT0(out row);
                     break;
+                case "seglow":
+                    ok = FillOne(TxtSegLoFs, ModbusRegisterMap.SegLoFsAddr,
+                        ToU16((int)Math.Round(ParseDouble(TxtSegLoFs.Text, 100) * 100.0)), "低段满量程", out row);
+                    break;
+                case "segth":
+                    ok = FillOne(TxtSegTh, ModbusRegisterMap.SegThAddr,
+                        ToU16((int)Math.Round(ParseDouble(TxtSegTh.Text, 100) * 100.0)), "分段临界", out row);
+                    break;
+                case "segglo":
+                    ok = FillOne(TxtSegGainLo, ModbusRegisterMap.SegGainLoAddr,
+                        ToU16(ParseInt(TxtSegGainLo.Text, 10000)), "低段增益", out row);
+                    break;
+                case "segghi":
+                    ok = FillOne(TxtSegGainHi, ModbusRegisterMap.SegGainHiAddr,
+                        ToU16(ParseInt(TxtSegGainHi.Text, 10000)), "高段增益", out row);
+                    break;
                 case "zerobias":
                     ok = FillZeroBias(out row);
                     break;
@@ -6481,6 +9684,48 @@ namespace Sf6.Wpf
                     break;
             }
             return ok;
+        }
+
+        private void FillSegPlain()
+        {
+            int raw;
+            string t;
+            t = (TxtSegThRaw != null) ? (TxtSegThRaw.Text ?? "") : "";
+            switch (int.TryParse(t.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out raw) ? 1 : 0)
+            {
+                case 1:
+                    TxtSegTh.Text = (raw / 100.0).ToString("G7", CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
+            t = (TxtSegLoFs != null) ? (TxtSegLoFs.Text ?? "") : "";
+            switch (int.TryParse(t.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out raw) ? 1 : 0)
+            {
+                case 1:
+                    TxtSegLoFs.Text = (raw / 100.0).ToString("G7", CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
+            t = (TxtSegSideRaw != null) ? (TxtSegSideRaw.Text ?? "") : "";
+            switch (int.TryParse(t.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out raw) ? 1 : 0)
+            {
+                case 1:
+                    TxtSegSide.Text = (raw == 0) ? "0 低段反演" : "1 高段反演";
+                    break;
+                default:
+                    break;
+            }
+            t = (TxtSegActiveRaw != null) ? (TxtSegActiveRaw.Text ?? "") : "";
+            switch (int.TryParse(t.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out raw) ? 1 : 0)
+            {
+                case 1:
+                    TxtSegActive.Text = (raw == 0) ? "0 低段" : "1 高段";
+                    break;
+                default:
+                    break;
+            }
         }
 
         private int FillZeroBias(out t_RegW row)
@@ -6536,12 +9781,6 @@ namespace Sf6.Wpf
                         Name = "T0"
                     };
                     ok = 1;
-                    TxtChT0.Text = t0.ToString("F2", CultureInfo.InvariantCulture);
-                    lock (Hub.State.DataLock)
-                    {
-                        Hub.State.Monitor.ChT0 = t0;
-                        Hub.State.Monitor.ChNeedRebuild = true;
-                    }
                     break;
             }
             return ok;
@@ -6694,16 +9933,86 @@ namespace Sf6.Wpf
         private ushort ReadU16(ushort addr)
         {
             ushort v;
+            short raw;
             v = 0;
-            try
+            switch (t_RegMiss.Keep(addr))
             {
-                v = (ushort)Hub.Proto.ReadHoldingRegister(addr);
-            }
-            catch (Exception ex)
-            {
-                Log("读 0x" + addr.ToString("X4") + " " + ex.Message);
+                case 1:
+                    try
+                    {
+                        v = (ushort)Hub.Proto.ReadHoldingRegister(addr);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log("读 0x" + addr.ToString("X4") + " " + ex.Message);
+                    }
+                    break;
+                default:
+                    switch (Hub.State.RegMiss.Dead(addr))
+                    {
+                        case 1:
+                            break;
+                        default:
+                            switch (Hub.Proto.TryReadOnce(addr, out raw))
+                            {
+                                case 1:
+                                    Hub.State.RegMiss.Ok(addr);
+                                    v = (ushort)raw;
+                                    break;
+                                default:
+                                    NoteOptFail(addr);
+                                    break;
+                            }
+                            break;
+                    }
+                    break;
             }
             return v;
+        }
+
+        /* 手动读取仍试一次。读到则取消「无」并恢复时刻读。 */
+        private string ReadOptText(ushort addr, int kind)
+        {
+            short raw;
+            string text;
+            text = "失败";
+            switch (Hub.Proto.TryReadOnce(addr, out raw))
+            {
+                case 1:
+                    Hub.State.RegMiss.Ok(addr);
+                    text = FmtReg(raw, kind);
+                    break;
+                default:
+                    NoteOptFail(addr);
+                    text = (Hub.State.RegMiss.Dead(addr) != 0) ? "无" : "失败";
+                    break;
+            }
+            return text;
+        }
+
+        private void NoteOptFail(ushort addr)
+        {
+            int n;
+            n = Hub.State.RegMiss.Fail(addr);
+            switch (n >= t_RegMiss.StopAfter ? 1 : 0)
+            {
+                case 1:
+                    Log("寄存器 0x" + addr.ToString("X4") + " 连续超时 "
+                        + n.ToString(CultureInfo.InvariantCulture) + " 次，标为无，停止读取");
+                    break;
+                default:
+                    switch (n > 0 ? 1 : 0)
+                    {
+                        case 1:
+                            Log("读 0x" + addr.ToString("X4") + " 无响应 "
+                                + n.ToString(CultureInfo.InvariantCulture) + "/"
+                                + t_RegMiss.StopAfter.ToString(CultureInfo.InvariantCulture));
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
         }
 
         private static string FmtReg(int raw, int kind)
@@ -6799,10 +10108,56 @@ namespace Sf6.Wpf
             TxtLrcOut.Text = LRCHelper.CalculateLRC(TxtLrcIn.Text) + "  帧=" + LRCHelper.BuildASCIIFrame(TxtLrcIn.Text).Trim();
         }
 
+        private void Plot_UserZoom(object sender, System.Windows.Input.MouseWheelEventArgs e)
+        {
+            ChartLive live;
+            live = null;
+            switch (sender == PlotTrend ? 1 : 0)
+            {
+                case 1:
+                    live = TrendLive;
+                    break;
+                default:
+                    break;
+            }
+            switch (sender == PlotFlt ? 1 : 0)
+            {
+                case 1:
+                    live = FltLive;
+                    break;
+                default:
+                    break;
+            }
+            switch (sender == PlotRel ? 1 : 0)
+            {
+                case 1:
+                    live = RelLive;
+                    break;
+                default:
+                    break;
+            }
+            switch (live == null ? 1 : 0)
+            {
+                case 0:
+                    live.Ch_UserZoom();
+                    break;
+                default:
+                    break;
+            }
+        }
+
         private void BtnZoomReset_Click(object sender, RoutedEventArgs e)
         {
-            PlotTrend.Plot.Axes.AutoScale();
-            PlotTrend.Refresh();
+            switch (TrendLive == null ? 1 : 0)
+            {
+                case 0:
+                    TrendLive.Ch_ZoomReset();
+                    break;
+                default:
+                    PlotTrend.Plot.Axes.AutoScale();
+                    PlotTrend.Refresh();
+                    break;
+            }
         }
 
         private void BtnPick_Click(object sender, RoutedEventArgs e)
@@ -7123,6 +10478,138 @@ namespace Sf6.Wpf
             DoCrop(1);
         }
 
+        private void BtnDropPoint_Click(object sender, RoutedEventArgs e)
+        {
+            t_MonitorBuf m;
+            t_FilterBuf f;
+            DateTime t;
+            int n;
+            int j;
+            m = Hub.State.Monitor;
+            n = m.TimeStamps.Count;
+            switch ((CropIdx < 0) || (CropIdx >= n) ? 1 : 0)
+            {
+                case 1:
+                    Tip("请先设切点，点在要删除的废点上。");
+                    return;
+                default:
+                    break;
+            }
+            t = m.TimeStamps[CropIdx];
+            switch (MessageBox.Show("只删除 "
+                + t.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture)
+                + " 这一点？后面的数据保持原值。", "删除废点", MessageBoxButton.YesNo, MessageBoxImage.Warning)
+                == MessageBoxResult.Yes ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            lock (Hub.State.DataLock)
+            {
+                m.DropAt(CropIdx);
+                f = Hub.State.Filter;
+                j = TimeEq(f.TimeStamps, t);
+                switch (j >= 0 ? 1 : 0)
+                {
+                    case 1:
+                        f.DropAt(j);
+                        break;
+                    default:
+                        break;
+                }
+                DropCustomAt(t);
+                CropIdx = -1;
+            }
+            RecSeen = -1;
+            TrendSeen = -1;
+            FltSeen = -1;
+            RelSeen = -1;
+            switch (TrendLive != null ? 1 : 0)
+            {
+                case 1:
+                    TrendLive.Ch_VLineHide("crop");
+                    TrendLive.Ch_Flush();
+                    break;
+                default:
+                    break;
+            }
+            UiDirty = true;
+            Hub.Hub_RecOp("图表", "删除废点 " + t.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture), CurTab());
+            switch (LblCrop != null ? 1 : 0)
+            {
+                case 1:
+                    LblCrop.Text = "已删除 1 点，剩 " + m.TimeStamps.Count.ToString(CultureInfo.InvariantCulture) + " 点";
+                    break;
+                default:
+                    break;
+            }
+            PaintToolArm();
+        }
+
+        private static int TimeEq(RingBuffer<DateTime> ts, DateTime t)
+        {
+            int i;
+            switch (ts == null ? 1 : 0)
+            {
+                case 1:
+                    return -1;
+                default:
+                    break;
+            }
+            for (i = 0; i < ts.Count; i++)
+            {
+                switch (ts[i] == t ? 1 : 0)
+                {
+                    case 1:
+                        return i;
+                    default:
+                        break;
+                }
+            }
+            return -1;
+        }
+
+        private void DropCustomAt(DateTime t)
+        {
+            CustomRegChannel[] xs;
+            CustomRegChannel ch;
+            int i;
+            int j;
+            xs = Hub.State.CustomChannels;
+            switch (xs == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            for (i = 0; i < xs.Length; i++)
+            {
+                ch = xs[i];
+                switch (ch == null ? 1 : 0)
+                {
+                    case 1:
+                        break;
+                    default:
+                        lock (ch)
+                        {
+                            j = TimeEq(ch.TimeStamps, t);
+                            switch (j >= 0 ? 1 : 0)
+                            {
+                                case 1:
+                                    ch.DropAt(j);
+                                    break;
+                                default:
+                                    break;
+                            }
+                        }
+                        break;
+                }
+            }
+        }
+
         /* side=0 删此前（保留切点及之后）；side=1 删此后（保留切点及之前）。 */
         private void DoCrop(int side)
         {
@@ -7211,6 +10698,10 @@ namespace Sf6.Wpf
                     break;
             }
             UiDirty = true;
+            RecSeen = -1;
+            TrendSeen = -1;
+            FltSeen = -1;
+            RelSeen = -1;
             Hub.Hub_RecOp("图表", (side == 1) ? "删此后" : "删此前", CurTab());
             switch (LblCrop != null ? 1 : 0)
             {
@@ -7319,6 +10810,43 @@ namespace Sf6.Wpf
         }
 
         #region 趋势设置
+
+        private void Cal_Conc(string op, string gas, string sec)
+        {
+            switch (string.IsNullOrEmpty(sec) ? 1 : 0)
+            {
+                case 0:
+                    TxtFaFitSec.Text = sec;
+                    break;
+                default:
+                    break;
+            }
+            switch (string.IsNullOrEmpty(gas) ? 1 : 0)
+            {
+                case 0:
+                    TxtFaCalGas.Text = gas;
+                    break;
+                default:
+                    break;
+            }
+            switch (op)
+            {
+                case "zero":
+                    BtnFaZero_Click(null, null);
+                    break;
+                case "add":
+                    BtnFaFitAdd_Click(null, null);
+                    break;
+                case "fit":
+                    BtnFaFitGo_Click(null, null);
+                    break;
+                case "clr":
+                    BtnFaFitClr_Click(null, null);
+                    break;
+                default:
+                    break;
+            }
+        }
 
         private void CalFillPtc(double r25, double alpha, double beta)
         {
@@ -7461,6 +10989,47 @@ namespace Sf6.Wpf
             }
         }
 
+        private void ChkAutoY_Changed(object sender, RoutedEventArgs e)
+        {
+            switch (Ready ? 1 : 0)
+            {
+                case 1:
+                    ApplyAutoY((ChkAutoY.IsChecked == true) ? 1 : 0);
+                    UiDirty = true;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void ApplyAutoY(int on)
+        {
+            switch (TrendLive == null ? 1 : 0)
+            {
+                case 0:
+                    TrendLive.Ch_AutoY(on);
+                    break;
+                default:
+                    break;
+            }
+            switch (FltLive == null ? 1 : 0)
+            {
+                case 0:
+                    FltLive.Ch_AutoY(on);
+                    break;
+                default:
+                    break;
+            }
+            switch (RelLive == null ? 1 : 0)
+            {
+                case 0:
+                    RelLive.Ch_AutoY(on);
+                    break;
+                default:
+                    break;
+            }
+        }
+
         private void ChartSkin_Changed(object sender, SelectionChangedEventArgs e)
         {
             switch (Ready ? 1 : 0)
@@ -7474,6 +11043,100 @@ namespace Sf6.Wpf
             }
         }
 
+        private void ReadVis_Changed(object sender, RoutedEventArgs e)
+        {
+            ApplyReadVis();
+            switch (Ready ? 1 : 0)
+            {
+                case 1:
+                    UiDirty = true;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void SetReadDefaults()
+        {
+            switch (ChkReadTemp == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            ChkReadConc.IsChecked = false;
+            ChkReadFwFa0.IsChecked = false;
+            ChkReadFwFa.IsChecked = false;
+            ChkReadCorr.IsChecked = false;
+            ChkReadSeg.IsChecked = false;
+            ChkReadPtc.IsChecked = false;
+            ChkReadTemp.IsChecked = true;
+            ChkReadFlt.IsChecked = false;
+            ChkReadY.IsChecked = true;
+            ChkReadX.IsChecked = true;
+            ChkReadFa.IsChecked = true;
+            ChkReadFa0.IsChecked = true;
+            ChkReadC.IsChecked = true;
+            ApplyReadVis();
+        }
+
+        private void FillReadVis(t_AppConfig cfg)
+        {
+            switch ((cfg != null) && cfg.ReadVisSet && (ChkReadTemp != null) ? 1 : 0)
+            {
+                case 1:
+                    ChkReadConc.IsChecked = cfg.ReadConc;
+                    ChkReadFwFa0.IsChecked = cfg.ReadFwFa0;
+                    ChkReadFwFa.IsChecked = cfg.ReadFwFa;
+                    ChkReadCorr.IsChecked = cfg.ReadCorr;
+                    ChkReadSeg.IsChecked = cfg.ReadSeg;
+                    ChkReadPtc.IsChecked = cfg.ReadPtc;
+                    ChkReadTemp.IsChecked = cfg.ReadTemp;
+                    ChkReadFlt.IsChecked = cfg.ReadFlt;
+                    ChkReadY.IsChecked = cfg.ReadY;
+                    ChkReadX.IsChecked = cfg.ReadX;
+                    ChkReadFa.IsChecked = cfg.ReadFa;
+                    ChkReadFa0.IsChecked = cfg.ReadFa0;
+                    ChkReadC.IsChecked = cfg.ReadC;
+                    break;
+                default:
+                    SetReadDefaults();
+                    return;
+            }
+            ApplyReadVis();
+        }
+
+        private void ApplyReadVis()
+        {
+            ShowRead(BoxReadConc, ChkReadConc);
+            ShowRead(BoxReadFwFa0, ChkReadFwFa0);
+            ShowRead(BoxReadFwFa, ChkReadFwFa);
+            ShowRead(BoxReadCorr, ChkReadCorr);
+            ShowRead(BoxReadSeg, ChkReadSeg);
+            ShowRead(BoxReadPtc, ChkReadPtc);
+            ShowRead(BoxReadTemp, ChkReadTemp);
+            ShowRead(BoxReadFlt, ChkReadFlt);
+            ShowRead(BoxReadY, ChkReadY);
+            ShowRead(BoxReadX, ChkReadX);
+            ShowRead(BoxReadFa, ChkReadFa);
+            ShowRead(BoxReadFa0, ChkReadFa0);
+            ShowRead(BoxReadC, ChkReadC);
+        }
+
+        private static void ShowRead(FrameworkElement box, CheckBox chk)
+        {
+            switch (box == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    box.Visibility = ((chk != null) && (chk.IsChecked == true))
+                        ? Visibility.Visible : Visibility.Collapsed;
+                    break;
+            }
+        }
+
         private void ChartOpt_Changed(object sender, RoutedEventArgs e)
         {
             SyncChartA(sender as CheckBox);
@@ -7481,6 +11144,7 @@ namespace Sf6.Wpf
             {
                 case 1:
                     UiDirty = true;
+                    PaintTecWarn();
                     break;
                 default:
                     break;
@@ -7551,7 +11215,7 @@ namespace Sf6.Wpf
             {
                 "#1E88E5", "#8E24AA", "#FB8C00", "#43A047", "#E53935", "#00ACC1", "#6D4C41",
                 "#00897B", "#5E35B1", "#C0CA33", "#D81B60", "#00838F", "#F9A825",
-                "#2E7D32", "#C62828", "#81C784", "#EF9A9A"
+                "#2E7D32", "#C62828", "#81C784", "#EF9A9A", "#0277BD"
             };
             btns = ColBtns();
             cmbs = StBoxes();
@@ -7564,6 +11228,7 @@ namespace Sf6.Wpf
             ChkShowConc.IsChecked = true;
             ChkShowCorr.IsChecked = true;
             ChkShowTemp.IsChecked = false;
+            ChkShowTec.IsChecked = false;
             ChkShowU0.IsChecked = false;
             ChkShowU1.IsChecked = false;
             ChkShowU2.IsChecked = false;
@@ -7582,6 +11247,7 @@ namespace Sf6.Wpf
             ChkShowPa1d.IsChecked = true;
             ChkShowPa0s.IsChecked = false;
             ChkShowPa1s.IsChecked = false;
+            SetReadDefaults();
             PushSkins();
             if (TrendLive != null) { TrendLive.Ch_Cap(400); }
             if (FltLive != null) { FltLive.Ch_Cap(400); }
@@ -7601,7 +11267,7 @@ namespace Sf6.Wpf
                 case 1:
                     break;
                 default:
-                    ids = new string[] { "c", "k", "t", "u0", "u1", "u2", "u3", "med", "kal", "mk", "std", "fa", "fac", "pa0d", "pa1d", "pa0s", "pa1s" };
+                    ids = new string[] { "c", "k", "t", "u0", "u1", "u2", "u3", "med", "kal", "mk", "std", "fa", "fac", "pa0d", "pa1d", "pa0s", "pa1s", "tec" };
                     cmbs = StBoxes();
                     btns = ColBtns();
                     for (i = 0; i < ids.Length; i++)
@@ -7628,7 +11294,7 @@ namespace Sf6.Wpf
             {
                 CmbStC, CmbStK, CmbStT, CmbStU0, CmbStU1, CmbStU2, CmbStU3,
                 CmbStMed, CmbStKal, CmbStMk, CmbStStd, CmbStFa, CmbStFaC,
-                CmbStPa0d, CmbStPa1d, CmbStPa0s, CmbStPa1s
+                CmbStPa0d, CmbStPa1d, CmbStPa0s, CmbStPa1s, CmbStTec
             };
         }
 
@@ -7638,7 +11304,7 @@ namespace Sf6.Wpf
             {
                 BtnColC, BtnColK, BtnColT, BtnColU0, BtnColU1, BtnColU2, BtnColU3,
                 BtnColMed, BtnColKal, BtnColMk, BtnColStd, BtnColFa, BtnColFaC,
-                BtnColPa0d, BtnColPa1d, BtnColPa0s, BtnColPa1s
+                BtnColPa0d, BtnColPa1d, BtnColPa0s, BtnColPa1s, BtnColTec
             };
         }
 
@@ -7683,6 +11349,7 @@ namespace Sf6.Wpf
                     ChkShowConc.IsChecked = cfg.ShowConc;
                     ChkShowCorr.IsChecked = cfg.ShowCorr;
                     ChkShowTemp.IsChecked = cfg.ShowTemp;
+                    ChkShowTec.IsChecked = cfg.ShowTec;
                     ChkShowMed.IsChecked = cfg.ShowMed;
                     ChkShowKal.IsChecked = cfg.ShowKal;
                     ChkShowMk.IsChecked = cfg.ShowMk;
@@ -7698,6 +11365,7 @@ namespace Sf6.Wpf
                     ChkShowConc.IsChecked = true;
                     ChkShowCorr.IsChecked = true;
                     ChkShowTemp.IsChecked = (cfg != null) && cfg.ShowTemp;
+                    ChkShowTec.IsChecked = (cfg != null) && cfg.ShowTec;
                     ChkShowMed.IsChecked = true;
                     ChkShowKal.IsChecked = true;
                     ChkShowMk.IsChecked = true;
@@ -7724,7 +11392,10 @@ namespace Sf6.Wpf
             cap = (cap < 400) ? 400 : cap;
             cap = (cap > 10000) ? 10000 : cap;
             CmbChartN.SelectedIndex = CapIdx(cap);
+            ChkAutoY.IsChecked = cfg.ChartAutoY;
+            ApplyAutoY(cfg.ChartAutoY ? 1 : 0);
             FillChartVis(cfg);
+            FillReadVis(cfg);
             FillFaTxt(cfg);
             cmbs = StBoxes();
             btns = ColBtns();
@@ -7795,10 +11466,12 @@ namespace Sf6.Wpf
             btns = ColBtns();
             it = CmbChartN.SelectedItem as ComboBoxItem;
             cfg.ChartCap = ParseInt((it != null) ? (it.Content as string) : "400", 400);
+            cfg.ChartAutoY = ChkAutoY.IsChecked == true;
             cfg.ChartVisSet = true;
             cfg.ShowConc = ChartOn(ChkShowConc);
             cfg.ShowCorr = ChartOn(ChkShowCorr);
             cfg.ShowTemp = ChartOn(ChkShowTemp);
+            cfg.ShowTec = ChartOn(ChkShowTec);
             cfg.ShowMed = ChartOn(ChkShowMed);
             cfg.ShowKal = ChartOn(ChkShowKal);
             cfg.ShowMk = ChartOn(ChkShowMk);
@@ -7809,6 +11482,20 @@ namespace Sf6.Wpf
             cfg.ShowPa1d = ChartOn(ChkShowPa1d);
             cfg.ShowPa0s = ChartOn(ChkShowPa0s);
             cfg.ShowPa1s = ChartOn(ChkShowPa1s);
+            cfg.ReadVisSet = true;
+            cfg.ReadConc = ChartOn(ChkReadConc);
+            cfg.ReadFwFa0 = ChartOn(ChkReadFwFa0);
+            cfg.ReadFwFa = ChartOn(ChkReadFwFa);
+            cfg.ReadCorr = ChartOn(ChkReadCorr);
+            cfg.ReadSeg = ChartOn(ChkReadSeg);
+            cfg.ReadPtc = ChartOn(ChkReadPtc);
+            cfg.ReadTemp = ChartOn(ChkReadTemp);
+            cfg.ReadFlt = ChartOn(ChkReadFlt);
+            cfg.ReadY = ChartOn(ChkReadY);
+            cfg.ReadX = ChartOn(ChkReadX);
+            cfg.ReadFa = ChartOn(ChkReadFa);
+            cfg.ReadFa0 = ChartOn(ChkReadFa0);
+            cfg.ReadC = ChartOn(ChkReadC);
             SyncFaParm();
             cfg.FaRZero = ParseDouble(TxtRZero.Text, 0);
             cfg.FaK0 = Hub.State.Monitor.FaK0;
@@ -7817,7 +11504,7 @@ namespace Sf6.Wpf
             cfg.FaGainPhys = Hub.State.Monitor.FaGainPhys;
             cfg.FaCalGas = ParseDouble(TxtFaCalGas.Text, 50);
             cfg.FaFitAvgSec = ParseDouble(TxtFaFitSec.Text, 10);
-            cfg.FaCmode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModePhys);
+            cfg.FaCmode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModeSplit);
             cfg.FaAlpha = ParseDouble(TxtFaAlpha.Text, 0.001);
             cfg.FaAlphaPhys = Hub.State.Monitor.FaAlphaPhys;
             cfg.FaAlphaFit = Hub.State.Monitor.FaAlphaFit;
@@ -7828,6 +11515,35 @@ namespace Sf6.Wpf
             cfg.FaPhysC = ParseDouble(TxtFaPhysC.Text, 0);
             cfg.FaDOn = ChkFaDOn.IsChecked == true;
             cfg.FaD = ParseDouble(TxtFaD.Text, 0);
+            cfg.FaExpOn = ChkFaExp.IsChecked == true;
+            cfg.FaQuadOn = (ChkFaQuad != null) && (ChkFaQuad.IsChecked == true);
+            cfg.FaQuadT0 = (TxtFaQuadT0 != null) ? ParseDouble(TxtFaQuadT0.Text, 25) : 25;
+            cfg.FaQuadA0 = (TxtFaQuadA0 != null) ? ParseDouble(TxtFaQuadA0.Text, 9.8968838e-5) : 9.8968838e-5;
+            cfg.FaQuadA1 = (TxtFaQuadA1 != null) ? ParseDouble(TxtFaQuadA1.Text, -0.0017075873) : -0.0017075873;
+            cfg.FaQuadA2 = (TxtFaQuadA2 != null) ? ParseDouble(TxtFaQuadA2.Text, 0.014483347) : 0.014483347;
+            cfg.FaQuadBt0 = (TxtFaQuadBt0 != null) ? ParseDouble(TxtFaQuadBt0.Text, -9.0628586e-7) : -9.0628586e-7;
+            cfg.FaQuadBt1 = (TxtFaQuadBt1 != null) ? ParseDouble(TxtFaQuadBt1.Text, -5.5565344e-6) : -5.5565344e-6;
+            cfg.FaExpT0 = ParseDouble(TxtFaExpT0.Text, 24.1);
+            cfg.FaExpZ = ParseDouble(TxtFaExpZ.Text, 0);
+            cfg.FaExpAlpha = MonitorService.FaExpAlphaOf(cfg.FaExpT0, ParseDouble(TxtFaExpA.Text, 0));
+            cfg.FaExpSpan = ParseDouble(TxtFaExpSpan.Text, 10000);
+            cfg.DriftKb = (Hub.State.Monitor.DriftKb != 0) ? 1 : 0;
+            cfg.DriftK = Hub.State.Monitor.DriftK;
+            cfg.DriftB = Hub.State.Monitor.DriftB;
+            cfg.DriftT0 = (Hub.State.Monitor.DriftT0 >= 1.0) ? Hub.State.Monitor.DriftT0 : 28.0;
+            SaveFaExpPts(cfg);
+            cfg.RegHiZero = (TxtSegHiZero != null) ? ParseDouble(TxtSegHiZero.Text, 0) : 0;
+            cfg.SplitFa = ParseDouble(TxtSplitFa.Text, 0.255);
+            cfg.SplitGas = ParseDouble(TxtSplitGas.Text, 100);
+            cfg.SplitFa0 = ParseDouble(TxtSplitFa0.Text, 0);
+            cfg.SplitLoRank = CmbSplitRank.SelectedIndex + 1;
+            cfg.SplitLoA = ParseDouble(TxtSplitLoA.Text, 0);
+            cfg.SplitLoB = ParseDouble(TxtSplitLoB.Text, 0);
+            cfg.SplitLoC = ParseDouble(TxtSplitLoC.Text, 0);
+            cfg.SplitHiSpan = ParseDouble(TxtSplitHiSpan.Text, 0.594914);
+            cfg.SplitHiB = ParseDouble(TxtSplitHiB.Text, 0.00707348);
+            cfg.SplitHiC = ParseDouble(TxtSplitHiC.Text, 0.864587);
+            cfg.SplitSpanFree = ChkSplitSpan.IsChecked == true;
             SaveFaFitPts(cfg);
             cfg.ChEn = ChkChCorr.IsChecked == true;
             cfg.ChToFa = ChkChToFa.IsChecked == true;
@@ -7972,6 +11688,14 @@ namespace Sf6.Wpf
             Hub.State.Filter.Clear();
             ClearCustom();
             CorrLl.Reset();
+            BasePa0 = double.NaN;
+            BasePa1 = double.NaN;
+            BasePa0s = double.NaN;
+            BasePa1s = double.NaN;
+            RecSeen = -1;
+            TrendSeen = -1;
+            FltSeen = -1;
+            RelSeen = -1;
             if (TrendLive != null) { TrendLive.Ch_Reset(); }
             if (FltLive != null) { FltLive.Ch_Reset(); }
             if (RelLive != null) { RelLive.Ch_Reset(); RelLive.Ch_Xy("温度差 ΔT (℃)", "浓度差 ΔC (ppm)"); }
@@ -8015,7 +11739,354 @@ namespace Sf6.Wpf
             }
         }
 
-        private void BtnClearLog_Click(object sender, RoutedEventArgs e) { TxtLog.Clear(); }
+        private void BtnClearLog_Click(object sender, RoutedEventArgs e)
+        {
+            lock (LogLock)
+            {
+                LogLines.Clear();
+                LogHead = 0;
+                LogShown = 0;
+            }
+            TxtLog.Clear();
+        }
+
+        private void CmbLogKeep_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            ComboBoxItem it;
+            int n;
+            switch (Ready ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    it = CmbLogKeep.SelectedItem as ComboBoxItem;
+                    n = ParseInt(((it != null) && (it.Tag != null)) ? it.Tag.ToString() : "10", 10);
+                    LogKeepMin = (n < 0) ? 10 : n;
+                    lock (LogLock)
+                    {
+                        TrimLogLocked();
+                        LogShown = -1;
+                    }
+                    ScheduleLogFlush();
+                    break;
+            }
+        }
+
+        private void PickLogKeep(int min)
+        {
+            ComboBoxItem it;
+            int i;
+            int n;
+            int hit;
+            hit = 2;
+            for (i = 0; i < CmbLogKeep.Items.Count; i++)
+            {
+                it = CmbLogKeep.Items[i] as ComboBoxItem;
+                n = ParseInt(((it != null) && (it.Tag != null)) ? it.Tag.ToString() : "", -1);
+                switch (n == min ? 1 : 0)
+                {
+                    case 1:
+                        hit = i;
+                        i = CmbLogKeep.Items.Count;
+                        break;
+                    default:
+                        break;
+                }
+            }
+            CmbLogKeep.SelectedIndex = hit;
+            it = CmbLogKeep.SelectedItem as ComboBoxItem;
+            LogKeepMin = ParseInt(((it != null) && (it.Tag != null)) ? it.Tag.ToString() : "10", 10);
+        }
+
+        private void PaintNoise()
+        {
+            string s;
+            string key;
+            int n;
+            DateTime now;
+            switch ((ChkNoise == null) || (ChkNoise.IsChecked != true) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            now = DateTime.Now;
+            n = (Hub.State.Monitor.TimeStamps == null) ? 0 : Hub.State.Monitor.TimeStamps.Count;
+            key = (CmbNoise == null) ? "" : (CmbNoise.Text ?? "");
+            switch ((now < NextNoise) && (n == NoiseSeen) && (key == NoiseKey) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    NextNoise = now.AddSeconds(1);
+                    NoiseSeen = n;
+                    NoiseKey = key;
+                    break;
+            }
+            s = ConcNoiseText();
+            switch (LblNoise == null ? 1 : 0)
+            {
+                case 0:
+                    LblNoise.Text = s;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void ChkNoise_Changed(object sender, RoutedEventArgs e)
+        {
+            Visibility v;
+            v = (ChkNoise.IsChecked == true) ? Visibility.Visible : Visibility.Collapsed;
+            switch (CmbNoise == null ? 1 : 0)
+            {
+                case 0:
+                    CmbNoise.Visibility = v;
+                    break;
+                default:
+                    break;
+            }
+            switch (LblNoise == null ? 1 : 0)
+            {
+                case 0:
+                    LblNoise.Visibility = v;
+                    LblNoise.Text = "";
+                    break;
+                default:
+                    break;
+            }
+            NextNoise = DateTime.MinValue;
+            PaintNoise();
+        }
+
+        private void CmbNoise_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            NextNoise = DateTime.MinValue;
+            PaintNoise();
+        }
+
+        private void CmbNoise_LostFocus(object sender, RoutedEventArgs e)
+        {
+            NextNoise = DateTime.MinValue;
+            PaintNoise();
+        }
+
+        private void CmbNoise_Key(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            switch (e.Key == System.Windows.Input.Key.Enter ? 1 : 0)
+            {
+                case 1:
+                    NextNoise = DateTime.MinValue;
+                    PaintNoise();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private string ConcNoiseText()
+        {
+            double[] b;
+            double p0;
+            double p1;
+            double lo;
+            double hi;
+            int n;
+            string pct;
+            b = ConcSorted();
+            n = (b == null) ? 0 : b.Length;
+            switch (n < 2 ? 1 : 0)
+            {
+                case 1:
+                    return "";
+                default:
+                    break;
+            }
+            NoiseSpan(out pct, out p0, out p1);
+            lo = NoiseAt(b, p0);
+            hi = NoiseAt(b, p1);
+            return pct + "  " + lo.ToString("0.00", CultureInfo.InvariantCulture)
+                + " ~ " + hi.ToString("0.00", CultureInfo.InvariantCulture)
+                + "  宽 " + (hi - lo).ToString("0.00", CultureInfo.InvariantCulture);
+        }
+
+        private void NoiseSpan(out string pct, out double p0, out double p1)
+        {
+            string t;
+            double p;
+            double tail;
+            t = (CmbNoise == null) ? "90" : (CmbNoise.Text ?? "");
+            t = t.Replace("%", "").Trim();
+            switch (double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out p) ? 1 : 0)
+            {
+                case 0:
+                    switch (double.TryParse(t, NumberStyles.Float, CultureInfo.CurrentCulture, out p) ? 1 : 0)
+                    {
+                        case 0:
+                            p = 90;
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                default:
+                    break;
+            }
+            p = (p < 0) ? 0 : p;
+            p = (p > 100) ? 100 : p;
+            tail = (100.0 - p) / 200.0;
+            pct = p.ToString("0.##", CultureInfo.InvariantCulture) + "%";
+            p0 = tail;
+            p1 = 1.0 - tail;
+        }
+
+        private double[] ConcSorted()
+        {
+            t_MonitorBuf m;
+            double[] b;
+            int i;
+            int k;
+            int n;
+            m = Hub.State.Monitor;
+            n = (m.Concentration == null) ? 0 : m.Concentration.Count;
+            switch (n < 2 ? 1 : 0)
+            {
+                case 1:
+                    return null;
+                default:
+                    break;
+            }
+            b = new double[n];
+            k = 0;
+            for (i = 0; i < n; i++)
+            {
+                switch (double.IsNaN(m.Concentration[i]) ? 1 : 0)
+                {
+                    case 0:
+                        b[k] = m.Concentration[i];
+                        k++;
+                        break;
+                    default:
+                        break;
+                }
+            }
+            switch (k < 2 ? 1 : 0)
+            {
+                case 1:
+                    return null;
+                default:
+                    Array.Resize(ref b, k);
+                    Array.Sort(b);
+                    return b;
+            }
+        }
+
+        private static double NoiseAt(double[] b, double p)
+        {
+            int i;
+            i = (int)Math.Round((b.Length - 1) * p);
+            i = (i < 0) ? 0 : i;
+            i = (i >= b.Length) ? (b.Length - 1) : i;
+            return b[i];
+        }
+
+        private static void AppendNoise(StringBuilder sb, double[] b, double pct)
+        {
+            double tail;
+            double lo;
+            double hi;
+            tail = (100.0 - pct) / 200.0;
+            lo = NoiseAt(b, tail);
+            hi = NoiseAt(b, 1.0 - tail);
+            sb.Append(pct.ToString("0.##", CultureInfo.InvariantCulture)).Append("%  ");
+            sb.Append(lo.ToString("0.00", CultureInfo.InvariantCulture)).Append(" ~ ");
+            sb.Append(hi.ToString("0.00", CultureInfo.InvariantCulture)).Append("  宽 ");
+            sb.Append((hi - lo).ToString("0.00", CultureInfo.InvariantCulture)).Append("\r\n");
+        }
+
+        private static int SameNoise(string pct, double v)
+        {
+            double p;
+            string t;
+            t = (pct ?? "").Replace("%", "").Trim();
+            switch (double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out p) ? 1 : 0)
+            {
+                case 0:
+                    return 0;
+                default:
+                    return (Math.Abs(p - v) < 0.001) ? 1 : 0;
+            }
+        }
+
+        private static int IsListedNoise(string pct)
+        {
+            switch ((SameNoise(pct, 100) == 1) || (SameNoise(pct, 99) == 1) || (SameNoise(pct, 98) == 1)
+                || (SameNoise(pct, 97) == 1) || (SameNoise(pct, 95) == 1) || (SameNoise(pct, 90) == 1) ? 1 : 0)
+            {
+                case 1:
+                    return 1;
+                default:
+                    return 0;
+            }
+        }
+
+        private void BtnSaveChart_Click(object sender, RoutedEventArgs e)
+        {
+            string dir;
+            string stem;
+            string png;
+            string txt;
+            StringBuilder sb;
+            double p0;
+            double p1;
+            double chosen;
+            string pct;
+            int adr;
+            switch ((PlotTrend == null) || (TrendLive == null) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            NoiseSpan(out pct, out p0, out p1);
+            chosen = double.Parse(pct.Replace("%", ""), CultureInfo.InvariantCulture);
+            adr = ProbeAdr();
+            dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "SF6标定档案", adr.ToString(CultureInfo.InvariantCulture));
+            Directory.CreateDirectory(dir);
+            stem = adr.ToString(CultureInfo.InvariantCulture) + "-图表-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+            png = Path.Combine(dir, stem + ".png");
+            txt = Path.Combine(dir, stem + ".txt");
+            try
+            {
+                PlotTrend.Plot.SavePng(png, 1400, 800);
+                sb = new StringBuilder();
+                sb.Append("来源 直连  地址 ").Append(adr.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+                WriteChartNote(sb, chosen);
+                sb.Append("图 ").Append(png).Append("\r\n");
+                File.WriteAllText(txt, sb.ToString(), Encoding.UTF8);
+                Tip("已保存图表 " + png);
+            }
+            catch (Exception ex)
+            {
+                Tip("保存图表失败: " + ex.Message);
+            }
+        }
+
+        private int ProbeAdr()
+        {
+            return ProbeAdrOf(Hub.Cfg, Hub.Proto.SlaveId);
+        }
+
+        public static int ProbeAdrOf(t_AppConfig cfg, int protoSlave)
+        {
+            int a;
+            a = ((cfg != null) && (cfg.Comm != null)) ? cfg.Comm.SlaveId : 0;
+            a = (a > 0) ? a : protoSlave;
+            a = (a > 0) ? a : 248;
+            return a;
+        }
 
         private void BtnSaveData_Click(object sender, RoutedEventArgs e)
         {
@@ -8195,11 +12266,162 @@ namespace Sf6.Wpf
 
         private void Log(string msg)
         {
-            Dispatcher.BeginInvoke(new Action(() =>
+            t_LogLn ln;
+            ln = new t_LogLn();
+            ln.T = DateTime.Now;
+            ln.S = ln.T.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + "  " + (msg ?? "");
+            lock (LogLock)
             {
-                TxtLog.AppendText(DateTime.Now.ToString("HH:mm:ss") + "  " + msg + "\r\n");
-                TxtLog.ScrollToEnd();
-            }));
+                LogLines.Add(ln);
+                TrimLogLocked();
+            }
+            ScheduleLogFlush();
+        }
+
+        private void ScheduleLogFlush()
+        {
+            lock (LogLock)
+            {
+                switch (LogFlushOn == 1 ? 1 : 0)
+                {
+                    case 1:
+                        return;
+                    default:
+                        LogFlushOn = 1;
+                        break;
+                }
+            }
+            try
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(FlushLog));
+            }
+            catch
+            {
+                lock (LogLock)
+                {
+                    LogFlushOn = 0;
+                }
+            }
+        }
+
+        private void TrimLogLocked()
+        {
+            int keep;
+            DateTime cut;
+            keep = LogKeepMin;
+            switch (keep > 0 ? 1 : 0)
+            {
+                case 1:
+                    cut = DateTime.Now.AddMinutes(-keep);
+                    while ((LogHead < LogLines.Count) && (LogLines[LogHead].T < cut))
+                    {
+                        LogHead++;
+                    }
+                    break;
+                default:
+                    break;
+            }
+            while ((LogLines.Count - LogHead) > LogMaxLines)
+            {
+                LogHead++;
+            }
+            switch (LogHead > 2000 ? 1 : 0)
+            {
+                case 1:
+                    LogLines.RemoveRange(0, LogHead);
+                    switch (LogShown < 0 ? 1 : 0)
+                    {
+                        case 1:
+                            break;
+                        default:
+                            LogShown = LogShown - LogHead;
+                            LogShown = (LogShown < 0) ? 0 : LogShown;
+                            break;
+                    }
+                    LogHead = 0;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private string JoinLog(int from, int to)
+        {
+            StringBuilder sb;
+            int i;
+            sb = new StringBuilder();
+            from = (from < LogHead) ? LogHead : from;
+            to = (to > LogLines.Count) ? LogLines.Count : to;
+            for (i = from; i < to; i++)
+            {
+                sb.Append(LogLines[i].S);
+                sb.Append("\r\n");
+            }
+            return sb.ToString();
+        }
+
+        private void FlushLog()
+        {
+            string chunk;
+            int mode;
+            int more;
+            chunk = "";
+            mode = 0;
+            lock (LogLock)
+            {
+                LogFlushOn = 0;
+                TrimLogLocked();
+                switch (CurTab() == "通信日志" ? 1 : 0)
+                {
+                    case 0:
+                        LogShown = -1;
+                        return;
+                    default:
+                        break;
+                }
+                switch ((LogShown < 0) || (LogShown < LogHead) ? 1 : 0)
+                {
+                    case 1:
+                        chunk = JoinLog(LogHead, LogLines.Count);
+                        LogShown = LogLines.Count;
+                        mode = 1;
+                        break;
+                    default:
+                        switch (LogShown < LogLines.Count ? 1 : 0)
+                        {
+                            case 1:
+                                chunk = JoinLog(LogShown, LogLines.Count);
+                                LogShown = LogLines.Count;
+                                mode = 2;
+                                break;
+                            default:
+                                return;
+                        }
+                        break;
+                }
+            }
+            switch (mode)
+            {
+                case 1:
+                    TxtLog.Text = chunk;
+                    break;
+                default:
+                    TxtLog.AppendText(chunk);
+                    break;
+            }
+            TxtLog.ScrollToEnd();
+            lock (LogLock)
+            {
+                more = ((LogShown >= 0) && (LogShown < LogLines.Count)) ? 1 : 0;
+            }
+            switch (more)
+            {
+                case 1:
+                    ScheduleLogFlush();
+                    break;
+                default:
+                    break;
+            }
         }
 
         #endregion
@@ -8267,6 +12489,7 @@ namespace Sf6.Wpf
             FillFaZeroHist();
             LoadRecCols(Hub.Cfg);
             LoadChartUi(Hub.Cfg);
+            PickLogKeep((Hub.Cfg.LogKeepMin < 0) ? 10 : Hub.Cfg.LogKeepMin);
             Hub.Filter.Flt_Init(TakeFltPar());
         }
 
@@ -8284,6 +12507,7 @@ namespace Sf6.Wpf
             Hub.Cfg.Comm.TempK = ParseDouble(TxtTempK.Text, 0.1);
             Hub.Cfg.MultiMode = ChkMultiMode.IsChecked == true;
             Hub.Cfg.WorkMode = WorkMode;
+            Hub.Cfg.LogKeepMin = LogKeepMin;
             Hub.Cfg.CorrMode = ClampIdx(CmbCorrMode.SelectedIndex, 2);
             Hub.Cfg.CorrSrc = ClampIdx(CmbT0Src.SelectedIndex, 2);
             Hub.Cfg.CorrK1 = ParseDouble(TxtCoeff.Text, -0.3);
@@ -9328,11 +13552,20 @@ namespace Sf6.Wpf
 
         private void Tabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            switch (Ready ? 1 : 0)
+            switch ((Ready && (e.Source == Tabs)) ? 1 : 0)
             {
                 case 1:
                     Hub.Hub_RecOp("切页", CurTab(), CurTab());
                     UiDirty = true;
+                    DrawForce = 1;
+                    switch (CurTab() == "通信日志" ? 1 : 0)
+                    {
+                        case 1:
+                            ScheduleLogFlush();
+                            break;
+                        default:
+                            break;
+                    }
                     break;
                 default:
                     break;

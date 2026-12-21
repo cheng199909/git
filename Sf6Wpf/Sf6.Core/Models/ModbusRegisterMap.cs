@@ -36,6 +36,52 @@ namespace ModbusASCIIClient.Models
         public const ushort ZeroBiasAddr = 0x0075;
         public const ushort ZeroBiasCalAddr = 0x0076;
         public const ushort FacResetAddr = 0x0077;
+        /* 低段满量程校准，无符号，与旧 0104 同一量级 */
+        public const ushort SegLoFsAddr = 0x007A;
+        /* 0 低段反演，1 高段反演 */
+        public const ushort SegSideAddr = 0x007B;
+        /* 固件温度归一化 FA。有符号，显示值 = 寄存器 / FwFaScale */
+        public const ushort FwFaAddr = 0x007C;
+        /* 固件 FA₀。有符号，显示值 = 寄存器 / FwFaScale */
+        public const ushort FwFa0Addr = 0x007D;
+        public const double FwFaScale = 10000.0;
+        /* 00F0–00F9：浓度温漂 α0 α1 α2 β0 β1。有符号 32 位，物理量×1e10，高字在前。 */
+        public const ushort DriftA0HAddr = 0x00F0;
+        public const ushort DriftA0LAddr = 0x00F1;
+        public const ushort DriftA1HAddr = 0x00F2;
+        public const ushort DriftA1LAddr = 0x00F3;
+        public const ushort DriftA2HAddr = 0x00F4;
+        public const ushort DriftA2LAddr = 0x00F5;
+        public const ushort DriftB0HAddr = 0x00F6;
+        public const ushort DriftB0LAddr = 0x00F7;
+        public const ushort DriftB1HAddr = 0x00F8;
+        public const ushort DriftB1LAddr = 0x00F9;
+        public const double DriftScale = 10000000000.0;
+        /* 旧名仍指向同一地址。探头这一段已是温漂系数，不再当反演 b/c/Span。 */
+        public const ushort InvBLoHAddr = 0x00F0;
+        public const ushort InvBLoLAddr = 0x00F1;
+        public const ushort InvCLoHAddr = 0x00F2;
+        public const ushort InvCLoLAddr = 0x00F3;
+        public const ushort InvSpanLoHAddr = 0x00F4;
+        public const ushort InvSpanLoLAddr = 0x00F5;
+        public const ushort InvBHiHAddr = 0x00F6;
+        public const ushort InvBHiLAddr = 0x00F7;
+        public const ushort InvCHiHAddr = 0x00F8;
+        public const ushort InvCHiLAddr = 0x00F9;
+        public const ushort InvSpanHiHAddr = 0x00FA;
+        public const ushort InvSpanHiLAddr = 0x00FB;
+        public const ushort PolyALoHAddr = 0x00FC;
+        public const ushort PolyALoLAddr = 0x00FD;
+        public const ushort PolyBLoHAddr = 0x00FE;
+        public const ushort PolyBLoLAddr = 0x00FF;
+        public const ushort PolyCLoHAddr = 0x0100;
+        public const ushort PolyCLoLAddr = 0x0101;
+        /* 分段临界浓度：ppm×100，默认 10000=100 ppm */
+        public const ushort SegThAddr = 0x0102;
+        /* 只读：0 低段，1 高段 */
+        public const ushort SegActiveAddr = 0x0103;
+        public const ushort SegGainLoAddr = 0x0104;
+        public const ushort SegGainHiAddr = 0x0105;
         public const double ConcTrimScale = 100000.0;
         public const double FitT0Scale = 100.0;
         public const double ZeroBiasScale = 100.0;

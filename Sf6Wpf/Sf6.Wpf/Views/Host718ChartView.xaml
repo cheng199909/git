@@ -37,6 +37,8 @@
             <WrapPanel>
                 <CheckBox x:Name="ChkHold" Content="冻结曲线" VerticalAlignment="Center" Margin="4,0"/>
                 <Button Content="清曲线" Style="{StaticResource NeutralBtn}" Click="BtnClr_Click"/>
+                <Button Content="保存图表" Style="{StaticResource NeutralBtn}" Click="BtnSave_Click"
+                        ToolTip="与数据趋势相同：走平记噪声，温度变化按幅度和用时记滞后。文件按传感器地址归档。"/>
                 <Label Content="点数" VerticalAlignment="Center" Padding="12,0,4,0"/>
                 <ComboBox x:Name="CmbCap" Width="80" VerticalAlignment="Center" SelectionChanged="CmbCap_Changed">
                     <ComboBoxItem Content="400"/>
