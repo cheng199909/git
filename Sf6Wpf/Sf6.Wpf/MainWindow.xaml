@@ -222,7 +222,7 @@
                                 <Button Content="浓度算法" Style="{StaticResource NeutralBtn}" Click="BtnSetConc_Click" Margin="2,1" Padding="8,2" MinHeight="26"/>
                                 <CheckBox x:Name="ChkNoise" Content="噪声" VerticalAlignment="Center" Margin="6,0,2,0"
                                           Checked="ChkNoise_Changed" Unchecked="ChkNoise_Changed"
-                                          ToolTip="显示当前浓度曲线的覆盖范围。"/>
+                                          ToolTip="显示已勾选读数的覆盖范围。用旁边的下拉框选要看的那一项。"/>
                                 <ComboBox x:Name="CmbNoise" Width="72" Visibility="Collapsed" IsEditable="True" SelectedIndex="5"
                                           SelectionChanged="CmbNoise_Changed" LostFocus="CmbNoise_LostFocus"
                                           PreviewKeyDown="CmbNoise_Key" Margin="2,1"
@@ -234,6 +234,9 @@
                                     <ComboBoxItem Content="95%"/>
                                     <ComboBoxItem Content="90%"/>
                                 </ComboBox>
+                                <ComboBox x:Name="CmbNoiseSrc" Width="92" Visibility="Collapsed"
+                                          SelectionChanged="CmbNoiseSrc_Changed" Margin="2,1"
+                                          ToolTip="只列出趋势栏上已勾选的读数，选一项看这一项的噪声。"/>
                                 <TextBlock x:Name="LblNoise" Text="" Visibility="Collapsed" VerticalAlignment="Center" Margin="4,0"
                                            Foreground="{StaticResource Muted}"/>
                                 <Button Content="保存图表" Style="{StaticResource NeutralBtn}" Click="BtnSaveChart_Click" Margin="2,1" Padding="8,2" MinHeight="26"

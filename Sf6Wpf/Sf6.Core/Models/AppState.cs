@@ -171,6 +171,9 @@ namespace ModbusASCIIClient.Models
         public RingBuffer<double> RatioStar;
         public RingBuffer<double> FaStar;
         public RingBuffer<double> CStar;
+        public RingBuffer<double> FwFa;
+        public RingBuffer<double> FwFa0;
+        public RingBuffer<double> SegSide;
         public RingBuffer<DateTime> TimeStamps;
         public double LastTemperature = 25.0;
         public double PendingConc = double.NaN;
@@ -300,6 +303,9 @@ namespace ModbusASCIIClient.Models
             RatioStar = new RingBuffer<double>(maxPoints);
             FaStar = new RingBuffer<double>(maxPoints);
             CStar = new RingBuffer<double>(maxPoints);
+            FwFa = new RingBuffer<double>(maxPoints);
+            FwFa0 = new RingBuffer<double>(maxPoints);
+            SegSide = new RingBuffer<double>(maxPoints);
             TimeStamps = new RingBuffer<DateTime>(maxPoints);
             ChartSyncedCount = 0;
             HasPendingSample = false;
@@ -326,6 +332,9 @@ namespace ModbusASCIIClient.Models
             RatioStar.Clear();
             FaStar.Clear();
             CStar.Clear();
+            FwFa.Clear();
+            FwFa0.Clear();
+            SegSide.Clear();
             TimeStamps.Clear();
             ChartSyncedCount = 0;
             HasPendingSample = false;
@@ -373,6 +382,9 @@ namespace ModbusASCIIClient.Models
             RatioStar.KeepRange(start, endExclusive);
             FaStar.KeepRange(start, endExclusive);
             CStar.KeepRange(start, endExclusive);
+            FwFa.KeepRange(start, endExclusive);
+            FwFa0.KeepRange(start, endExclusive);
+            SegSide.KeepRange(start, endExclusive);
             TimeStamps.KeepRange(start, endExclusive);
             ChartSyncedCount = 0;
             ChNeedRebuild = true;
@@ -400,6 +412,9 @@ namespace ModbusASCIIClient.Models
             DropBuf(RatioStar, index, n);
             DropBuf(FaStar, index, n);
             DropBuf(CStar, index, n);
+            DropBuf(FwFa, index, n);
+            DropBuf(FwFa0, index, n);
+            DropBuf(SegSide, index, n);
             DropBuf(TimeStamps, index, n);
             ChartSyncedCount = 0;
             ChNeedRebuild = true;

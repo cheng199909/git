@@ -253,6 +253,7 @@ namespace Sf6.Wpf
         private DateTime NextNoise = DateTime.MinValue;
         private int NoiseSeen = -1;
         private string NoiseKey = "";
+        private int NoiseSrcMute;
         private System.Collections.ObjectModel.ObservableCollection<t_RecRow> RecRows;
 
         private sealed class t_LogLn
@@ -855,6 +856,9 @@ namespace Sf6.Wpf
                 m.Ratio.Add(double.NaN);
                 m.Fa.Add(double.NaN);
                 m.FaC.Add(double.NaN);
+                m.FwFa.Add(double.NaN);
+                m.FwFa0.Add(double.NaN);
+                m.SegSide.Add(double.NaN);
                 m.PendingConc = c;
                 m.PendingTemp = t;
                 m.PendingConcRaw = cr;
@@ -11046,6 +11050,7 @@ namespace Sf6.Wpf
         private void ReadVis_Changed(object sender, RoutedEventArgs e)
         {
             ApplyReadVis();
+            FillNoiseSrc();
             switch (Ready ? 1 : 0)
             {
                 case 1:
@@ -11105,6 +11110,7 @@ namespace Sf6.Wpf
                     return;
             }
             ApplyReadVis();
+            FillNoiseSrc();
         }
 
         private void ApplyReadVis()
@@ -11813,7 +11819,8 @@ namespace Sf6.Wpf
             }
             now = DateTime.Now;
             n = (Hub.State.Monitor.TimeStamps == null) ? 0 : Hub.State.Monitor.TimeStamps.Count;
-            key = (CmbNoise == null) ? "" : (CmbNoise.Text ?? "");
+            key = ((CmbNoise == null) ? "" : (CmbNoise.Text ?? ""))
+                + "|" + NoiseSrcName();
             switch ((now < NextNoise) && (n == NoiseSeen) && (key == NoiseKey) ? 1 : 0)
             {
                 case 1:
@@ -11824,7 +11831,7 @@ namespace Sf6.Wpf
                     NoiseKey = key;
                     break;
             }
-            s = ConcNoiseText();
+            s = NoiseText();
             switch (LblNoise == null ? 1 : 0)
             {
                 case 0:
@@ -11843,6 +11850,22 @@ namespace Sf6.Wpf
             {
                 case 0:
                     CmbNoise.Visibility = v;
+                    break;
+                default:
+                    break;
+            }
+            switch (CmbNoiseSrc == null ? 1 : 0)
+            {
+                case 0:
+                    CmbNoiseSrc.Visibility = v;
+                    break;
+                default:
+                    break;
+            }
+            switch (v == Visibility.Visible ? 1 : 0)
+            {
+                case 1:
+                    FillNoiseSrc();
                     break;
                 default:
                     break;
@@ -11866,6 +11889,19 @@ namespace Sf6.Wpf
             PaintNoise();
         }
 
+        private void CmbNoiseSrc_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            switch (NoiseSrcMute)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            NextNoise = DateTime.MinValue;
+            PaintNoise();
+        }
+
         private void CmbNoise_LostFocus(object sender, RoutedEventArgs e)
         {
             NextNoise = DateTime.MinValue;
@@ -11885,7 +11921,7 @@ namespace Sf6.Wpf
             }
         }
 
-        private string ConcNoiseText()
+        private string NoiseText()
         {
             double[] b;
             double p0;
@@ -11894,21 +11930,317 @@ namespace Sf6.Wpf
             double hi;
             int n;
             string pct;
-            b = ConcSorted();
-            n = (b == null) ? 0 : b.Length;
-            switch (n < 2 ? 1 : 0)
+            string name;
+            string fmt;
+            name = NoiseSrcName();
+            switch (string.IsNullOrEmpty(name) ? 1 : 0)
             {
                 case 1:
                     return "";
                 default:
                     break;
             }
+            b = NoiseSorted(name, out fmt);
+            n = (b == null) ? 0 : b.Length;
+            switch (n < 2 ? 1 : 0)
+            {
+                case 1:
+                    return name + "  点数不足";
+                default:
+                    break;
+            }
             NoiseSpan(out pct, out p0, out p1);
             lo = NoiseAt(b, p0);
             hi = NoiseAt(b, p1);
-            return pct + "  " + lo.ToString("0.00", CultureInfo.InvariantCulture)
-                + " ~ " + hi.ToString("0.00", CultureInfo.InvariantCulture)
-                + "  宽 " + (hi - lo).ToString("0.00", CultureInfo.InvariantCulture);
+            return name + "  " + pct + "  " + lo.ToString(fmt, CultureInfo.InvariantCulture)
+                + " ~ " + hi.ToString(fmt, CultureInfo.InvariantCulture)
+                + "  宽 " + (hi - lo).ToString(fmt, CultureInfo.InvariantCulture);
+        }
+
+        private string NoiseSrcName()
+        {
+            ComboBoxItem it;
+            string s;
+            s = "";
+            switch (CmbNoiseSrc == null ? 1 : 0)
+            {
+                case 1:
+                    return s;
+                default:
+                    break;
+            }
+            it = CmbNoiseSrc.SelectedItem as ComboBoxItem;
+            switch (it == null ? 1 : 0)
+            {
+                case 1:
+                    s = CmbNoiseSrc.Text ?? "";
+                    break;
+                default:
+                    s = (it.Content == null) ? "" : it.Content.ToString();
+                    break;
+            }
+            return s ?? "";
+        }
+
+        /* 下拉框只收趋势栏上已勾选的读数。 */
+        private void FillNoiseSrc()
+        {
+            string keep;
+            string[] names;
+            CheckBox[] boxes;
+            int i;
+            int hit;
+            switch ((CmbNoiseSrc == null) || (ChkReadConc == null) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            keep = NoiseSrcName();
+            names = new string[]
+            {
+                "浓度", "固件FA", "固件FA₀", "修正", "段位", "PTC", "温度",
+                "滤波", "参考", "测量", "FA", "FA₀", "C"
+            };
+            boxes = new CheckBox[]
+            {
+                ChkReadConc, ChkReadFwFa, ChkReadFwFa0, ChkReadCorr, ChkReadSeg, ChkReadPtc, ChkReadTemp,
+                ChkReadFlt, ChkReadY, ChkReadX, ChkReadFa, ChkReadFa0, ChkReadC
+            };
+            NoiseSrcMute = 1;
+            CmbNoiseSrc.Items.Clear();
+            hit = -1;
+            for (i = 0; i < names.Length; i++)
+            {
+                switch ((boxes[i] != null) && (boxes[i].IsChecked == true) ? 1 : 0)
+                {
+                    case 1:
+                        CmbNoiseSrc.Items.Add(new ComboBoxItem { Content = names[i] });
+                        switch (names[i] == keep ? 1 : 0)
+                        {
+                            case 1:
+                                hit = CmbNoiseSrc.Items.Count - 1;
+                                break;
+                            default:
+                                break;
+                        }
+                        break;
+                    default:
+                        break;
+                }
+            }
+            switch (CmbNoiseSrc.Items.Count < 1 ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    CmbNoiseSrc.SelectedIndex = (hit >= 0) ? hit : 0;
+                    break;
+            }
+            NoiseSrcMute = 0;
+            NextNoise = DateTime.MinValue;
+            PaintNoise();
+        }
+
+        private double[] NoiseSorted(string name, out string fmt)
+        {
+            t_MonitorBuf m;
+            double[] raw;
+            fmt = "0.00";
+            raw = null;
+            m = Hub.State.Monitor;
+            lock (Hub.State.DataLock)
+            {
+                switch (name)
+                {
+                    case "浓度":
+                        raw = CopyRing(m.Concentration);
+                        break;
+                    case "修正":
+                        raw = CopyRing(m.CorrectedConc);
+                        break;
+                    case "温度":
+                        raw = CopyRing(m.Temperature);
+                        break;
+                    case "PTC":
+                        raw = CopyRing(m.PtcRaw);
+                        fmt = "0";
+                        break;
+                    case "参考":
+                        raw = CopyRing(m.Pa0);
+                        fmt = "0.0";
+                        break;
+                    case "测量":
+                        raw = CopyRing(m.Pa1);
+                        fmt = "0.0";
+                        break;
+                    case "FA":
+                        raw = CopyRing((m.ChEn && m.ChToFa) ? m.FaStar : m.Fa);
+                        fmt = "0.000000";
+                        break;
+                    case "FA₀":
+                        raw = CopyFa0(m);
+                        fmt = "0.000000";
+                        break;
+                    case "C":
+                        raw = CopyRing((m.ChEn && m.ChToFa) ? m.CStar : m.FaC);
+                        break;
+                    case "滤波":
+                        raw = CopyFilter();
+                        break;
+                    case "固件FA":
+                        raw = CopyRing(m.FwFa);
+                        fmt = "0.000000";
+                        break;
+                    case "固件FA₀":
+                        raw = CopyRing(m.FwFa0);
+                        fmt = "0.000000";
+                        break;
+                    case "段位":
+                        raw = CopyRing(m.SegSide);
+                        fmt = "0";
+                        break;
+                    default:
+                        break;
+                }
+            }
+            return SortFinite(raw);
+        }
+
+        private static double[] CopyRing(RingBuffer<double> xs)
+        {
+            double[] b;
+            int i;
+            switch ((xs == null) || (xs.Count < 1) ? 1 : 0)
+            {
+                case 1:
+                    return null;
+                default:
+                    break;
+            }
+            b = new double[xs.Count];
+            for (i = 0; i < xs.Count; i++)
+            {
+                b[i] = xs[i];
+            }
+            return b;
+        }
+
+        private double[] CopyFilter()
+        {
+            t_FilterBuf f;
+            double[] b;
+            int i;
+            int n;
+            f = Hub.State.Filter;
+            switch ((f == null) || (f.TimeStamps == null) ? 1 : 0)
+            {
+                case 1:
+                    return null;
+                default:
+                    break;
+            }
+            n = f.TimeStamps.Count;
+            switch (n < 1 ? 1 : 0)
+            {
+                case 1:
+                    return null;
+                default:
+                    break;
+            }
+            b = new double[n];
+            for (i = 0; i < n; i++)
+            {
+                b[i] = PickFltAt(i);
+            }
+            return b;
+        }
+
+        private static double[] CopyFa0(t_MonitorBuf m)
+        {
+            RingBuffer<double> fa;
+            double[] b;
+            double t;
+            int i;
+            int n;
+            switch (m == null ? 1 : 0)
+            {
+                case 1:
+                    return null;
+                default:
+                    break;
+            }
+            fa = (m.ChEn && m.ChToFa) ? m.FaStar : m.Fa;
+            switch ((fa == null) || (m.Temperature == null) ? 1 : 0)
+            {
+                case 1:
+                    return null;
+                default:
+                    break;
+            }
+            n = fa.Count;
+            n = (m.Temperature.Count < n) ? m.Temperature.Count : n;
+            switch (n < 1 ? 1 : 0)
+            {
+                case 1:
+                    return null;
+                default:
+                    break;
+            }
+            b = new double[n];
+            for (i = 0; i < n; i++)
+            {
+                t = m.Temperature[i];
+                switch (m.FaQuadOn ? 1 : 0)
+                {
+                    case 1:
+                        b[i] = MonitorService.FaQuadSolve(fa[i], t, m.FaQuadT0,
+                            m.FaQuadA0, m.FaQuadA1, m.FaQuadA2, m.FaQuadBt0, m.FaQuadBt1);
+                        break;
+                    default:
+                        b[i] = fa[i];
+                        break;
+                }
+            }
+            return b;
+        }
+
+        private static double[] SortFinite(double[] raw)
+        {
+            double[] b;
+            int i;
+            int k;
+            switch ((raw == null) || (raw.Length < 2) ? 1 : 0)
+            {
+                case 1:
+                    return null;
+                default:
+                    break;
+            }
+            b = new double[raw.Length];
+            k = 0;
+            for (i = 0; i < raw.Length; i++)
+            {
+                switch (double.IsNaN(raw[i]) ? 1 : 0)
+                {
+                    case 0:
+                        b[k] = raw[i];
+                        k++;
+                        break;
+                    default:
+                        break;
+                }
+            }
+            switch (k < 2 ? 1 : 0)
+            {
+                case 1:
+                    return null;
+                default:
+                    Array.Resize(ref b, k);
+                    Array.Sort(b);
+                    return b;
+            }
         }
 
         private void NoiseSpan(out string pct, out double p0, out double p1)
@@ -11939,47 +12271,6 @@ namespace Sf6.Wpf
             pct = p.ToString("0.##", CultureInfo.InvariantCulture) + "%";
             p0 = tail;
             p1 = 1.0 - tail;
-        }
-
-        private double[] ConcSorted()
-        {
-            t_MonitorBuf m;
-            double[] b;
-            int i;
-            int k;
-            int n;
-            m = Hub.State.Monitor;
-            n = (m.Concentration == null) ? 0 : m.Concentration.Count;
-            switch (n < 2 ? 1 : 0)
-            {
-                case 1:
-                    return null;
-                default:
-                    break;
-            }
-            b = new double[n];
-            k = 0;
-            for (i = 0; i < n; i++)
-            {
-                switch (double.IsNaN(m.Concentration[i]) ? 1 : 0)
-                {
-                    case 0:
-                        b[k] = m.Concentration[i];
-                        k++;
-                        break;
-                    default:
-                        break;
-                }
-            }
-            switch (k < 2 ? 1 : 0)
-            {
-                case 1:
-                    return null;
-                default:
-                    Array.Resize(ref b, k);
-                    Array.Sort(b);
-                    return b;
-            }
         }
 
         private static double NoiseAt(double[] b, double p)

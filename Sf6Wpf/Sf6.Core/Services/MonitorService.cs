@@ -215,6 +215,7 @@ namespace ModbusASCIIClient.Services
                 NoteSegSide(TryReadSegSide(proto));
                 TryReadFwFa(proto, out fa0r, out far);
                 NoteFwFa(fa0r, far);
+                PushNoiseHist();
                 PullFlag(proto);
                 ReadCustomChannels(proto);
                 result = true;
@@ -310,6 +311,51 @@ namespace ModbusASCIIClient.Services
                         _state.Monitor.PendingSegSide = -1;
                         break;
                 }
+            }
+        }
+
+        /* 固件 FA、段位在本拍采样之后才读到，补进与时间戳对齐的历史，供噪声下拉框使用。 */
+        private void PushNoiseHist()
+        {
+            t_MonitorBuf mon;
+            lock (_state.DataLock)
+            {
+                mon = _state.Monitor;
+                PadNoiseHist(mon);
+                switch ((mon == null) || (mon.TimeStamps == null) || (mon.FwFa == null) ? 1 : 0)
+                {
+                    case 1:
+                        return;
+                    default:
+                        break;
+                }
+                switch (mon.FwFa.Count < mon.TimeStamps.Count ? 1 : 0)
+                {
+                    case 1:
+                        mon.FwFa.Add(mon.PendingFwFa);
+                        mon.FwFa0.Add(mon.PendingFwFa0);
+                        mon.SegSide.Add((mon.PendingSegSide < 0) ? double.NaN : mon.PendingSegSide);
+                        break;
+                    default:
+                        break;
+                }
+            }
+        }
+
+        private static void PadNoiseHist(t_MonitorBuf mon)
+        {
+            switch ((mon == null) || (mon.TimeStamps == null) || (mon.FwFa == null) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            while (mon.FwFa.Count < (mon.TimeStamps.Count - 1))
+            {
+                mon.FwFa.Add(double.NaN);
+                mon.FwFa0.Add(double.NaN);
+                mon.SegSide.Add(double.NaN);
             }
         }
 
@@ -2504,6 +2550,7 @@ namespace ModbusASCIIClient.Services
                         mon.PtcRaw.Add(double.NaN);
                         break;
                 }
+                PadNoiseHist(mon);
                 mon.HasPendingSample = true;
             }
         }
