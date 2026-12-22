@@ -26,6 +26,12 @@
   <ItemGroup>
     <ProjectReference Include="..\Sf6.Core\Sf6.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="..\templates\红外传感器出厂检验报告模板.xlsx">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>templates\红外传感器出厂检验报告模板.xlsx</Link>
+    </None>
+  </ItemGroup>
   <Target Name="CopySkiaNative" AfterTargets="Build">
     <Copy SourceFiles="$(OutputPath)runtimes\win-x64\native\libSkiaSharp.dll"
           DestinationFolder="$(OutputPath)"

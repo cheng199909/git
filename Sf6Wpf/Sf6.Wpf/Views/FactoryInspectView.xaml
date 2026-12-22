@@ -1,0 +1,184 @@
+<UserControl x:Class="Sf6.Wpf.Views.FactoryInspectView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Margin="8">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="430"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+        <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,10,0">
+            <StackPanel>
+                <TextBlock Text="按出厂检验报告采集。测量值用探头 000A。先开始监控，再按下面顺序做。黄色结论以导出后的 Excel 公式为准。"
+                           TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,8"/>
+
+                <GroupBox Header="表头">
+                    <StackPanel>
+                        <DockPanel>
+                            <Label Content="型号" Width="88"/>
+                            <ComboBox x:Name="CmbModel" SelectionChanged="CmbModel_Changed"/>
+                        </DockPanel>
+                        <DockPanel>
+                            <Label Content="文档号" Width="88"/>
+                            <TextBox x:Name="TxtDoc"/>
+                        </DockPanel>
+                        <DockPanel>
+                            <Label Content="PN" Width="88"/>
+                            <TextBox x:Name="TxtPn"/>
+                        </DockPanel>
+                        <DockPanel>
+                            <Label Content="SN" Width="88"/>
+                            <TextBox x:Name="TxtSn"/>
+                        </DockPanel>
+                        <DockPanel>
+                            <Label Content="地址" Width="88"/>
+                            <TextBox x:Name="TxtAddr"/>
+                        </DockPanel>
+                        <DockPanel>
+                            <Label Content="固件" Width="88"/>
+                            <TextBox x:Name="TxtVer"/>
+                        </DockPanel>
+                        <DockPanel>
+                            <Label Content="检验温度" Width="88"/>
+                            <TextBox x:Name="TxtInspT"/>
+                        </DockPanel>
+                        <DockPanel>
+                            <Label Content="检验人员" Width="88"/>
+                            <TextBox x:Name="TxtUser"/>
+                        </DockPanel>
+                        <DockPanel>
+                            <Label Content="平均秒" Width="88"/>
+                            <TextBox x:Name="TxtAvg" Text="10"/>
+                        </DockPanel>
+                        <CheckBox x:Name="ChkDrift" Content="本次做温漂" IsChecked="True" Margin="8,4"/>
+                        <WrapPanel>
+                            <Button Content="读探头信息" Style="{StaticResource OkBtn}" Click="BtnReadProbe_Click"/>
+                            <Button Content="清空本页" Style="{StaticResource NeutralBtn}" Click="BtnClear_Click"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </GroupBox>
+
+                <GroupBox Header="外观">
+                    <StackPanel>
+                        <CheckBox x:Name="ChkLook1" Content="外表无明显划伤" IsChecked="True" Margin="8,2"/>
+                        <CheckBox x:Name="ChkLook2" Content="装配件和连接件紧密接合，无松动" IsChecked="True" Margin="8,2"/>
+                        <CheckBox x:Name="ChkLook3" Content="封头和光路间缝隙小于 0.2 mm" IsChecked="True" Margin="8,2"/>
+                    </StackPanel>
+                </GroupBox>
+
+                <GroupBox Header="零点 / 满度">
+                    <StackPanel>
+                        <TextBlock Text="通零气稳定后记 FA0。通满度气稳定后记 FAspan。"
+                                   TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,4"/>
+                        <WrapPanel>
+                            <Button Content="记 FA0" Style="{StaticResource OkBtn}" Click="BtnFa0_Click"/>
+                            <Button Content="记 FAspan" Style="{StaticResource OkBtn}" Click="BtnFaSpan_Click"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="LblFa" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,4"/>
+                    </StackPanel>
+                </GroupBox>
+
+                <GroupBox Header="开机零点漂移">
+                    <StackPanel>
+                        <TextBlock Text="零气下点「记起点」。到 3 分钟、30 分钟再各记一次。两种算法导出时都会写上。"
+                                   TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,4"/>
+                        <WrapPanel>
+                            <Button Content="记起点" Style="{StaticResource NeutralBtn}" Click="BtnDrift0_Click"/>
+                            <Button Content="记 3 min" Style="{StaticResource OkBtn}" Click="BtnDrift3_Click"/>
+                            <Button Content="记 30 min" Style="{StaticResource OkBtn}" Click="BtnDrift30_Click"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="LblDrift" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,4"/>
+                    </StackPanel>
+                </GroupBox>
+
+                <GroupBox Header="示值误差">
+                    <StackPanel>
+                        <DockPanel>
+                            <Label Content="当前档" Width="88"/>
+                            <ComboBox x:Name="CmbGas" SelectionChanged="CmbGas_Changed"/>
+                        </DockPanel>
+                        <TextBlock x:Name="LblIndHint" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,4"/>
+                        <WrapPanel>
+                            <Button Content="采第1次" Style="{StaticResource NeutralBtn}" Click="BtnInd1_Click"/>
+                            <Button Content="采第2次" Style="{StaticResource NeutralBtn}" Click="BtnInd2_Click"/>
+                            <Button Content="采第3次" Style="{StaticResource NeutralBtn}" Click="BtnInd3_Click"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </GroupBox>
+
+                <GroupBox Header="重复性 / 稳定性 / T90">
+                    <StackPanel>
+                        <TextBlock x:Name="LblRptHint" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,4"/>
+                        <WrapPanel>
+                            <Button Content="重复性采一次" Style="{StaticResource NeutralBtn}" Click="BtnRpt_Click"/>
+                            <Button Content="零气稳定采一次" Style="{StaticResource NeutralBtn}" Click="BtnStab0_Click"/>
+                            <Button Content="满度稳定采一次" Style="{StaticResource NeutralBtn}" Click="BtnStabFs_Click"/>
+                        </WrapPanel>
+                        <TextBlock Text="T90：零气稳定后点开始，立刻换到响应气。浓度升到阶跃 90% 记一次，做满 3 次。"
+                                   TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,4"/>
+                        <WrapPanel>
+                            <Button Content="开始 T90" Style="{StaticResource OkBtn}" Click="BtnT90_Click"/>
+                            <Button Content="取消 T90" Style="{StaticResource NeutralBtn}" Click="BtnT90Cancel_Click"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="LblT90" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,4"/>
+                    </StackPanel>
+                </GroupBox>
+
+                <GroupBox Header="温漂">
+                    <StackPanel>
+                        <DockPanel>
+                            <Label Content="温度档" Width="88"/>
+                            <ComboBox x:Name="CmbDriftT"/>
+                        </DockPanel>
+                        <TextBlock Text="本次做温漂时，零气、满度在 25 / 35 / 45 ℃ 各采 3 次。"
+                                   TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,4"/>
+                        <WrapPanel>
+                            <Button Content="温漂零气采一次" Style="{StaticResource NeutralBtn}" Click="BtnDriftZero_Click"/>
+                            <Button Content="温漂满度采一次" Style="{StaticResource NeutralBtn}" Click="BtnDriftSpan_Click"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </GroupBox>
+
+                <WrapPanel Margin="0,4,0,8">
+                    <Button Content="导出报告" Style="{StaticResource PrimaryBtn}" Click="BtnExport_Click"/>
+                </WrapPanel>
+            </StackPanel>
+        </ScrollViewer>
+
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="140"/>
+            </Grid.RowDefinitions>
+            <Border Background="White" BorderBrush="{StaticResource Border}" BorderThickness="1" Padding="10" Margin="0,0,0,8">
+                <WrapPanel>
+                    <TextBlock Text="000A" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBlock x:Name="LblLiveC" FontSize="22" FontWeight="Bold" Margin="0,0,16,0" Text="—"/>
+                    <TextBlock Text="温度" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBlock x:Name="LblLiveT" FontSize="18" Margin="0,0,16,0" Text="—"/>
+                    <TextBlock Text="SIG" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBlock x:Name="LblLiveX" FontSize="16" Margin="0,0,16,0" Text="—"/>
+                    <TextBlock Text="REF" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBlock x:Name="LblLiveY" FontSize="16" Margin="0,0,16,0" Text="—"/>
+                    <TextBlock Text="FA" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBlock x:Name="LblLiveFa" FontSize="16" Text="—"/>
+                </WrapPanel>
+            </Border>
+            <TextBlock x:Name="LblStat" Grid.Row="1" TextWrapping="Wrap" Margin="4,0,4,8" FontWeight="SemiBold"/>
+            <DataGrid x:Name="GridInd" Grid.Row="2" Margin="0,0,0,8">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="标气" Binding="{Binding Gas}" Width="70"/>
+                    <DataGridTextColumn Header="第1次" Binding="{Binding A}" Width="70"/>
+                    <DataGridTextColumn Header="第2次" Binding="{Binding B}" Width="70"/>
+                    <DataGridTextColumn Header="第3次" Binding="{Binding C}" Width="70"/>
+                    <DataGridTextColumn Header="平均" Binding="{Binding Avg}" Width="70"/>
+                    <DataGridTextColumn Header="误差" Binding="{Binding Err}" Width="70"/>
+                </DataGrid.Columns>
+            </DataGrid>
+            <TextBox x:Name="TxtLog" Grid.Row="3" IsReadOnly="True" TextWrapping="Wrap"
+                     AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
+                     FontFamily="Consolas" FontSize="12"/>
+        </Grid>
+    </Grid>
+</UserControl>

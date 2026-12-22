@@ -184,6 +184,7 @@ namespace Sf6.Wpf
         private MultiView Multi;
         private TecView TecPage;
         private CalWizardView CalPage;
+        private FactoryInspectView FacPage;
         private int WorkMode;
         private string SingleHeldPort = "";
         private bool WantSingle;
@@ -374,6 +375,15 @@ namespace Sf6.Wpf
             catch (Exception ex)
             {
                 Log("标定向导初始化: " + ex.Message);
+            }
+            try
+            {
+                FacPage = new FactoryInspectView(Hub, Log);
+                TabFac.Content = FacPage;
+            }
+            catch (Exception ex)
+            {
+                Log("出厂检验页初始化: " + ex.Message);
             }
             LoadAiCfg();
             SyncMonOpt();
@@ -8202,6 +8212,7 @@ namespace Sf6.Wpf
             SetTab(TabRel, mode == 1);
             SetTab(TabSig, mode == 1);
             SetTab(TabTec, mode == 1);
+            SetTab(TabFac, mode == 1);
             SetTab(TabMulti, mode == 2);
             SetTab(TabHost, mode == 3);
             SetTab(TabHostChart, mode == 3);
