@@ -210,6 +210,7 @@
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
                     <Border Grid.Row="0" Background="White" BorderBrush="{StaticResource Border}" BorderThickness="0,0,0,1" Padding="4,1" ClipToBounds="True">
@@ -222,7 +223,7 @@
                                 <Button Content="浓度算法" Style="{StaticResource NeutralBtn}" Click="BtnSetConc_Click" Margin="2,1" Padding="8,2" MinHeight="26"/>
                                 <CheckBox x:Name="ChkNoise" Content="噪声" VerticalAlignment="Center" Margin="6,0,2,0"
                                           Checked="ChkNoise_Changed" Unchecked="ChkNoise_Changed"
-                                          ToolTip="显示已勾选读数的覆盖范围。用旁边的下拉框选要看的那一项。"/>
+                                          ToolTip="显示已勾选读数的覆盖范围。旁边下拉框可勾多项，同时看这些项的噪声。"/>
                                 <ComboBox x:Name="CmbNoise" Width="72" Visibility="Collapsed" IsEditable="True" SelectedIndex="5"
                                           SelectionChanged="CmbNoise_Changed" LostFocus="CmbNoise_LostFocus"
                                           PreviewKeyDown="CmbNoise_Key" Margin="2,1"
@@ -234,11 +235,12 @@
                                     <ComboBoxItem Content="95%"/>
                                     <ComboBoxItem Content="90%"/>
                                 </ComboBox>
-                                <ComboBox x:Name="CmbNoiseSrc" Width="92" Visibility="Collapsed"
-                                          SelectionChanged="CmbNoiseSrc_Changed" Margin="2,1"
-                                          ToolTip="只列出趋势栏上已勾选的读数，选一项看这一项的噪声。"/>
-                                <TextBlock x:Name="LblNoise" Text="" Visibility="Collapsed" VerticalAlignment="Center" Margin="4,0"
-                                           Foreground="{StaticResource Muted}"/>
+                                <ComboBox x:Name="CmbNoiseSrc" Width="108" Visibility="Collapsed"
+                                          IsEditable="True" IsReadOnly="True" StaysOpenOnEdit="True"
+                                          IsTextSearchEnabled="False" MaxDropDownHeight="280"
+                                          SelectionChanged="CmbNoiseSrc_Sel"
+                                          DropDownClosed="CmbNoiseSrc_DropDownClosed" Margin="2,1"
+                                          ToolTip="只列出趋势栏上已勾选的读数。可勾多项，同时看这些项的噪声。"/>
                                 <Button Content="保存图表" Style="{StaticResource NeutralBtn}" Click="BtnSaveChart_Click" Margin="2,1" Padding="8,2" MinHeight="26"
                                         ToolTip="保存当前趋势图。温度走平才写噪声；温度变化按幅度和用时写滞后。"/>
                                 <Button Content="标线" Style="{StaticResource NeutralBtn}" Click="BtnSetBand_Click" Margin="2,1" Padding="8,2" MinHeight="26"/>
@@ -313,7 +315,11 @@
                             </WrapPanel>
                         </DockPanel>
                     </Border>
-                    <Grid Grid.Row="1">
+                    <Border x:Name="BoxNoise" Grid.Row="1" Visibility="Collapsed" Background="White"
+                            BorderBrush="{StaticResource Border}" BorderThickness="0,0,0,1" Padding="8,3,8,4">
+                        <TextBlock x:Name="LblNoise" Text="" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
+                    </Border>
+                    <Grid Grid.Row="2">
                         <scott:WpfPlot x:Name="PlotTrend" MouseMove="PlotTrend_MouseMove" MouseLeave="PlotTrend_MouseLeave"
                                        PreviewMouseWheel="Plot_UserZoom"
                                        MouseLeftButtonDown="PlotTrend_MouseLeftButtonDown"

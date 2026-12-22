@@ -8,6 +8,7 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Text.Json;
 using System.Windows.Threading;
@@ -254,6 +255,7 @@ namespace Sf6.Wpf
         private int NoiseSeen = -1;
         private string NoiseKey = "";
         private int NoiseSrcMute;
+        private readonly List<string> NoiseSrcPick = new List<string>();
         private System.Collections.ObjectModel.ObservableCollection<t_RecRow> RecRows;
 
         private sealed class t_LogLn
@@ -11820,7 +11822,7 @@ namespace Sf6.Wpf
             now = DateTime.Now;
             n = (Hub.State.Monitor.TimeStamps == null) ? 0 : Hub.State.Monitor.TimeStamps.Count;
             key = ((CmbNoise == null) ? "" : (CmbNoise.Text ?? ""))
-                + "|" + NoiseSrcName();
+                + "|" + NoiseSrcKey();
             switch ((now < NextNoise) && (n == NoiseSeen) && (key == NoiseKey) ? 1 : 0)
             {
                 case 1:
@@ -11870,10 +11872,17 @@ namespace Sf6.Wpf
                 default:
                     break;
             }
+            switch (BoxNoise == null ? 1 : 0)
+            {
+                case 0:
+                    BoxNoise.Visibility = v;
+                    break;
+                default:
+                    break;
+            }
             switch (LblNoise == null ? 1 : 0)
             {
                 case 0:
-                    LblNoise.Visibility = v;
                     LblNoise.Text = "";
                     break;
                 default:
@@ -11889,7 +11898,7 @@ namespace Sf6.Wpf
             PaintNoise();
         }
 
-        private void CmbNoiseSrc_Changed(object sender, SelectionChangedEventArgs e)
+        private void CmbNoiseSrc_Sel(object sender, SelectionChangedEventArgs e)
         {
             switch (NoiseSrcMute)
             {
@@ -11898,6 +11907,71 @@ namespace Sf6.Wpf
                 default:
                     break;
             }
+            SyncNoiseSrcText();
+        }
+
+        private void CmbNoiseSrc_DropDownClosed(object sender, EventArgs e)
+        {
+            SyncNoiseSrcText();
+            NextNoise = DateTime.MinValue;
+            PaintNoise();
+        }
+
+        private void NoiseSrcBox_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            CheckBox box;
+            int on;
+            switch (NoiseSrcMute)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            box = sender as CheckBox;
+            switch (box == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            on = (box.IsChecked == true) ? 0 : 1;
+            box.IsChecked = on == 1;
+            e.Handled = true;
+        }
+
+        private void NoiseSrcBox_Changed(object sender, RoutedEventArgs e)
+        {
+            CheckBox box;
+            string name;
+            switch (NoiseSrcMute)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            box = sender as CheckBox;
+            switch (box == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            name = (box.Content == null) ? "" : box.Content.ToString();
+            switch (name == "全部" ? 1 : 0)
+            {
+                case 1:
+                    SetNoiseSrcAll((box.IsChecked == true) ? 1 : 0);
+                    break;
+                default:
+                    SyncNoiseSrcAllBox();
+                    break;
+            }
+            TakeNoiseSrcPick();
+            SyncNoiseSrcText();
             NextNoise = DateTime.MinValue;
             PaintNoise();
         }
@@ -11923,6 +11997,35 @@ namespace Sf6.Wpf
 
         private string NoiseText()
         {
+            string[] names;
+            string s;
+            int i;
+            names = NoiseSrcNames();
+            switch (names.Length < 1 ? 1 : 0)
+            {
+                case 1:
+                    return (CmbNoiseSrc != null) && (CmbNoiseSrc.Items.Count > 0) ? "未选读数" : "";
+                default:
+                    break;
+            }
+            s = "";
+            for (i = 0; i < names.Length; i++)
+            {
+                switch (i > 0 ? 1 : 0)
+                {
+                    case 1:
+                        s = s + "\n";
+                        break;
+                    default:
+                        break;
+                }
+                s = s + NoiseOne(names[i]);
+            }
+            return s;
+        }
+
+        private string NoiseOne(string name)
+        {
             double[] b;
             double p0;
             double p1;
@@ -11930,9 +12033,7 @@ namespace Sf6.Wpf
             double hi;
             int n;
             string pct;
-            string name;
             string fmt;
-            name = NoiseSrcName();
             switch (string.IsNullOrEmpty(name) ? 1 : 0)
             {
                 case 1:
@@ -11957,39 +12058,221 @@ namespace Sf6.Wpf
                 + "  宽 " + (hi - lo).ToString(fmt, CultureInfo.InvariantCulture);
         }
 
-        private string NoiseSrcName()
+        private string NoiseSrcKey()
         {
-            ComboBoxItem it;
-            string s;
-            s = "";
+            return string.Join(",", NoiseSrcNames());
+        }
+
+        private string[] NoiseSrcNames()
+        {
+            string[] names;
+            int i;
+            int n;
+            n = NoiseSrcPick.Count;
+            names = new string[n];
+            for (i = 0; i < n; i++)
+            {
+                names[i] = NoiseSrcPick[i];
+            }
+            return names;
+        }
+
+        private CheckBox MakeNoiseSrcBox(string name, int on)
+        {
+            CheckBox box;
+            box = new CheckBox();
+            box.Content = name;
+            box.IsChecked = on == 1;
+            box.Focusable = false;
+            box.PreviewMouseLeftButtonDown += NoiseSrcBox_PreviewMouseLeftButtonDown;
+            box.Checked += NoiseSrcBox_Changed;
+            box.Unchecked += NoiseSrcBox_Changed;
+            return box;
+        }
+
+        private int NoiseSrcHas(string name)
+        {
+            int i;
+            for (i = 0; i < NoiseSrcPick.Count; i++)
+            {
+                switch (NoiseSrcPick[i] == name ? 1 : 0)
+                {
+                    case 1:
+                        return 1;
+                    default:
+                        break;
+                }
+            }
+            return 0;
+        }
+
+        private void TakeNoiseSrcPick()
+        {
+            CheckBox box;
+            string name;
+            int i;
+            NoiseSrcPick.Clear();
             switch (CmbNoiseSrc == null ? 1 : 0)
             {
                 case 1:
-                    return s;
+                    return;
                 default:
                     break;
             }
-            it = CmbNoiseSrc.SelectedItem as ComboBoxItem;
-            switch (it == null ? 1 : 0)
+            for (i = 0; i < CmbNoiseSrc.Items.Count; i++)
             {
-                case 1:
-                    s = CmbNoiseSrc.Text ?? "";
-                    break;
-                default:
-                    s = (it.Content == null) ? "" : it.Content.ToString();
-                    break;
+                box = CmbNoiseSrc.Items[i] as CheckBox;
+                switch ((box == null) || (box.IsChecked != true) ? 1 : 0)
+                {
+                    case 1:
+                        break;
+                    default:
+                        name = (box.Content == null) ? "" : box.Content.ToString();
+                        switch ((string.IsNullOrEmpty(name) || (name == "全部")) ? 1 : 0)
+                        {
+                            case 1:
+                                break;
+                            default:
+                                NoiseSrcPick.Add(name);
+                                break;
+                        }
+                        break;
+                }
             }
-            return s ?? "";
         }
 
-        /* 下拉框只收趋势栏上已勾选的读数。 */
+        private void SetNoiseSrcAll(int on)
+        {
+            CheckBox box;
+            int i;
+            switch (CmbNoiseSrc == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            NoiseSrcMute = 1;
+            for (i = 0; i < CmbNoiseSrc.Items.Count; i++)
+            {
+                box = CmbNoiseSrc.Items[i] as CheckBox;
+                switch (box == null ? 1 : 0)
+                {
+                    case 1:
+                        break;
+                    default:
+                        box.IsChecked = on == 1;
+                        break;
+                }
+            }
+            NoiseSrcMute = 0;
+        }
+
+        private void SyncNoiseSrcAllBox()
+        {
+            CheckBox box;
+            CheckBox all;
+            int i;
+            int n;
+            int hit;
+            switch ((CmbNoiseSrc == null) || (CmbNoiseSrc.Items.Count < 1) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            all = CmbNoiseSrc.Items[0] as CheckBox;
+            switch ((all == null) || (((all.Content == null) ? "" : all.Content.ToString()) != "全部") ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            n = 0;
+            hit = 0;
+            for (i = 1; i < CmbNoiseSrc.Items.Count; i++)
+            {
+                box = CmbNoiseSrc.Items[i] as CheckBox;
+                switch (box == null ? 1 : 0)
+                {
+                    case 1:
+                        break;
+                    default:
+                        n = n + 1;
+                        switch (box.IsChecked == true ? 1 : 0)
+                        {
+                            case 1:
+                                hit = hit + 1;
+                                break;
+                            default:
+                                break;
+                        }
+                        break;
+                }
+            }
+            NoiseSrcMute = 1;
+            all.IsChecked = (n > 0) && (hit == n);
+            NoiseSrcMute = 0;
+        }
+
+        private void SyncNoiseSrcText()
+        {
+            int n;
+            int all;
+            switch (CmbNoiseSrc == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            n = NoiseSrcPick.Count;
+            all = 0;
+            switch ((CmbNoiseSrc.Items.Count > 1) && (n == (CmbNoiseSrc.Items.Count - 1)) ? 1 : 0)
+            {
+                case 1:
+                    all = 1;
+                    break;
+                default:
+                    break;
+            }
+            switch (n < 1 ? 1 : 0)
+            {
+                case 1:
+                    CmbNoiseSrc.Text = (CmbNoiseSrc.Items.Count > 0) ? "未选" : "";
+                    break;
+                default:
+                    switch (all == 1 ? 1 : 0)
+                    {
+                        case 1:
+                            CmbNoiseSrc.Text = "全部";
+                            break;
+                        default:
+                            switch (n == 1 ? 1 : 0)
+                            {
+                                case 1:
+                                    CmbNoiseSrc.Text = NoiseSrcPick[0];
+                                    break;
+                                default:
+                                    CmbNoiseSrc.Text = n.ToString(CultureInfo.InvariantCulture) + "项";
+                                    break;
+                            }
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        /* 下拉框只收趋势栏上已勾选的读数，可勾多项同时看噪声。 */
         private void FillNoiseSrc()
         {
-            string keep;
             string[] names;
+            string[] keep;
             CheckBox[] boxes;
             int i;
-            int hit;
+            int n;
             switch ((CmbNoiseSrc == null) || (ChkReadConc == null) ? 1 : 0)
             {
                 case 1:
@@ -11997,7 +12280,6 @@ namespace Sf6.Wpf
                 default:
                     break;
             }
-            keep = NoiseSrcName();
             names = new string[]
             {
                 "浓度", "固件FA", "固件FA₀", "修正", "段位", "PTC", "温度",
@@ -12008,19 +12290,19 @@ namespace Sf6.Wpf
                 ChkReadConc, ChkReadFwFa, ChkReadFwFa0, ChkReadCorr, ChkReadSeg, ChkReadPtc, ChkReadTemp,
                 ChkReadFlt, ChkReadY, ChkReadX, ChkReadFa, ChkReadFa0, ChkReadC
             };
-            NoiseSrcMute = 1;
-            CmbNoiseSrc.Items.Clear();
-            hit = -1;
+            keep = NoiseSrcNames();
+            NoiseSrcPick.Clear();
+            n = 0;
             for (i = 0; i < names.Length; i++)
             {
                 switch ((boxes[i] != null) && (boxes[i].IsChecked == true) ? 1 : 0)
                 {
                     case 1:
-                        CmbNoiseSrc.Items.Add(new ComboBoxItem { Content = names[i] });
-                        switch (names[i] == keep ? 1 : 0)
+                        n = n + 1;
+                        switch (NoiseSrcKeep(keep, names[i]) ? 1 : 0)
                         {
                             case 1:
-                                hit = CmbNoiseSrc.Items.Count - 1;
+                                NoiseSrcPick.Add(names[i]);
                                 break;
                             default:
                                 break;
@@ -12030,17 +12312,73 @@ namespace Sf6.Wpf
                         break;
                 }
             }
-            switch (CmbNoiseSrc.Items.Count < 1 ? 1 : 0)
+            switch ((NoiseSrcPick.Count < 1) && (n > 0) ? 1 : 0)
+            {
+                case 1:
+                    for (i = 0; i < names.Length; i++)
+                    {
+                        switch ((boxes[i] != null) && (boxes[i].IsChecked == true) && (NoiseSrcPick.Count < 1) ? 1 : 0)
+                        {
+                            case 1:
+                                NoiseSrcPick.Add(names[i]);
+                                break;
+                            default:
+                                break;
+                        }
+                    }
+                    break;
+                default:
+                    break;
+            }
+            NoiseSrcMute = 1;
+            CmbNoiseSrc.Items.Clear();
+            switch (n < 1 ? 1 : 0)
             {
                 case 1:
                     break;
                 default:
-                    CmbNoiseSrc.SelectedIndex = (hit >= 0) ? hit : 0;
+                    CmbNoiseSrc.Items.Add(MakeNoiseSrcBox("全部", (NoiseSrcPick.Count == n) ? 1 : 0));
+                    for (i = 0; i < names.Length; i++)
+                    {
+                        switch ((boxes[i] != null) && (boxes[i].IsChecked == true) ? 1 : 0)
+                        {
+                            case 1:
+                                CmbNoiseSrc.Items.Add(MakeNoiseSrcBox(names[i], NoiseSrcHas(names[i])));
+                                break;
+                            default:
+                                break;
+                        }
+                    }
                     break;
             }
+            CmbNoiseSrc.SelectedIndex = -1;
+            SyncNoiseSrcText();
             NoiseSrcMute = 0;
             NextNoise = DateTime.MinValue;
             PaintNoise();
+        }
+
+        private static bool NoiseSrcKeep(string[] keep, string name)
+        {
+            int i;
+            switch (keep == null ? 1 : 0)
+            {
+                case 1:
+                    return false;
+                default:
+                    break;
+            }
+            for (i = 0; i < keep.Length; i++)
+            {
+                switch (keep[i] == name ? 1 : 0)
+                {
+                    case 1:
+                        return true;
+                    default:
+                        break;
+                }
+            }
+            return false;
         }
 
         private double[] NoiseSorted(string name, out string fmt)
