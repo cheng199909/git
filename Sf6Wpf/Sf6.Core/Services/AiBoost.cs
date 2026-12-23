@@ -154,6 +154,31 @@ namespace ModbusASCIIClient.Services
                     ok.Add("R0=" + F(m.FaRZero));
                     break;
             }
+            switch ((d.NoiseZeroOk == 0) || (d.NoiseSpanOk == 0) ? 1 : 0)
+            {
+                case 1:
+                    warn.Add("未记满度幅值，%FS 未定");
+                    break;
+                default:
+                    ok.Add("噪声零气/满度幅值已记");
+                    break;
+            }
+            switch ((d.WorkMode == 4) && (d.CoefOk == 0) ? 1 : 0)
+            {
+                case 1:
+                    warn.Add("新寄存器系数未导入");
+                    break;
+                default:
+                    break;
+            }
+            switch (string.IsNullOrEmpty(d.FacText) ? 1 : 0)
+            {
+                case 0:
+                    ok.Add(Clip(d.FacText, 80));
+                    break;
+                default:
+                    break;
+            }
             switch (string.IsNullOrEmpty(calSnap) ? 1 : 0)
             {
                 case 0:
@@ -472,7 +497,10 @@ namespace ModbusASCIIClient.Services
                 "请只规划「重做B」：T0抓零+标气采点+拟合a/b/c，文末给act。",
                 "请只规划「重做C」：N2扫温通道温补，文末给act。",
                 "请根据向导与TEC状态，给出下一步操作（换气/等待/拟合）。",
-                "告警复盘：结合会话与告警历史判断真泄漏还是干扰。"
+                "告警复盘：结合会话与告警历史判断真泄漏还是干扰。",
+                "噪声是否合格：引用宽度、相对、%FS，以及零气/满度幅值是否已记。",
+                "浓度系数是否齐：对照当前模型和寄存器系数，指出缺哪一项。",
+                "出厂检验还缺哪项：按当前步骤和已采点数说明。"
             };
         }
 

@@ -44,6 +44,41 @@ namespace Sf6.Wpf.Views
         private readonly int[] DriftSpanN = new int[3];
         private readonly StringBuilder LogBuf = new StringBuilder();
 
+        public string Fac_Snap()
+        {
+            StringBuilder sb;
+            int i;
+            int k;
+            int miss;
+            sb = new StringBuilder();
+            sb.Append("【出厂检验】型号=").Append(string.IsNullOrEmpty(Book.Model) ? "未选" : Book.Model);
+            sb.Append(" SN=").Append(string.IsNullOrEmpty(TxtSn.Text) ? "未读" : TxtSn.Text.Trim());
+            sb.Append(" FA0=").Append((Book.Fa0 != null) && !double.IsNaN(Book.Fa0.Fa) ? "已采" : "未采");
+            sb.Append(" FAspan=").Append((Book.FaSpan != null) && !double.IsNaN(Book.FaSpan.Fa) ? "已采" : "未采");
+            miss = 0;
+            if (Model != null)
+            {
+                for (i = 0; i < Model.Gases.Length; i++)
+                {
+                    for (k = 0; k < 3; k++)
+                    {
+                        if (double.IsNaN(Book.Ind[i, k]))
+                        {
+                            miss++;
+                        }
+                    }
+                }
+            }
+            sb.Append(" 示值缺=").Append(miss.ToString(CultureInfo.InvariantCulture));
+            sb.Append(" 重复性=").Append(RptN.ToString(CultureInfo.InvariantCulture)).Append("/6");
+            sb.Append(" 零气稳定=").Append(Stab0N.ToString(CultureInfo.InvariantCulture)).Append("/3");
+            sb.Append(" 满度稳定=").Append(StabFsN.ToString(CultureInfo.InvariantCulture)).Append("/3");
+            sb.Append(" T90=").Append(T90N.ToString(CultureInfo.InvariantCulture)).Append("/3");
+            sb.Append(" 温漂=").Append((ChkDrift != null) && (ChkDrift.IsChecked == true) ? "要做" : "不做");
+            sb.Append("\r\n状态 ").Append(LblStat.Text ?? "");
+            return sb.ToString();
+        }
+
         public FactoryInspectView(AppHub hub, Action<string> log)
         {
             Hub = hub;

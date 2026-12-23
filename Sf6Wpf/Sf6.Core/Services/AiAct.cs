@@ -28,6 +28,7 @@ namespace ModbusASCIIClient.Services
             "read_conc", "read_temp", "read_zero", "read_full", "read_filter",
             "read_flag", "read_regs", "read_alarm", "read_sess", "read_frame",
             "read_cal", "read_tec", "read_fit",
+            "read_noise", "read_fa", "read_calcoef", "read_fac",
             "write_filter", "write_0065", "start_mon", "stop_mon", "set_alarm",
             "set_conck", "set_corr", "set_host_filter",
             "cal_zero", "cal_full", "send_ascii",
@@ -73,6 +74,7 @@ namespace ModbusASCIIClient.Services
             return "可执行动作需用户点「执行建议」确认后才下发（读类可由AI先自动读）。"
                 + "白名单: read_conc/read_temp/read_zero/read_full/read_filter/read_flag/read_regs/"
                 + "read_alarm/read_sess/read_frame/read_cal/read_tec/read_fit/"
+                + "read_noise/read_fa/read_calcoef/read_fac/"
                 + "write_filter/write_0065/start_mon/stop_mon/set_alarm/set_conck/set_corr/set_host_filter/"
                 + "cal_zero/cal_full/send_ascii/"
                 + "cal_start/cal_start_a/cal_start_b/cal_start_c/cal_gas/cal_abort/cal_pause/"
@@ -99,6 +101,10 @@ namespace ModbusASCIIClient.Services
                 case "read_cal":
                 case "read_tec":
                 case "read_fit":
+                case "read_noise":
+                case "read_fa":
+                case "read_calcoef":
+                case "read_fac":
                     ok = true;
                     break;
                 default:
@@ -530,6 +536,10 @@ namespace ModbusASCIIClient.Services
                 case "read_cal": t = "读取标定向导状态"; break;
                 case "read_tec": t = "读取 TEC/PTC 状态"; break;
                 case "read_fit": t = "读取拟合与残差"; break;
+                case "read_noise": t = "读取噪声"; break;
+                case "read_fa": t = "读取 FA/C"; break;
+                case "read_calcoef": t = "读取浓度系数"; break;
+                case "read_fac": t = "读取出厂检验进度"; break;
                 case "write_filter":
                     t = "探头输出模式=" + ((a.N == 1) ? "滤波" : "原始");
                     break;

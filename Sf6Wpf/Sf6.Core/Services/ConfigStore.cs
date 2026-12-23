@@ -343,6 +343,9 @@ namespace ModbusASCIIClient.Services
         public bool AiReason = true;
         public bool AiAllPage;
         public bool AiAutoAlm;
+        public string AiUrl = "https://api.deepseek.com/chat/completions";
+        public string AiModel = "deepseek-flash";
+        public bool AiSeeChart;
         /* 0=未选 1=单机 2=多机 3=718 4=新寄存器 */
         public int WorkMode;
         /* 718 上位机 TEC 温补，与单传感器红外温补分开 */

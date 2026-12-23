@@ -34,6 +34,9 @@ namespace ModbusASCIIClient.Services
         public bool Reason;
         public int Mode;
         public List<t_AiTurn> Hist;
+        public string Url = "";
+        public string Model = "";
+        public string ImageB64 = "";
     }
 
     public sealed class t_AiRsp
@@ -54,11 +57,11 @@ namespace ModbusASCIIClient.Services
     // ==================== 区域：DeepSeek 对话 ====================
     public static class DeepSeekClient
     {
-        private const string Url = "https://api.deepseek.com/chat/completions";
-        private const string ModelChat = "deepseek-chat";
-        private const string ModelReason = "deepseek-reasoner";
-        private const int HistMax = 16;
-        private const int ClipN = 4000;
+        public const string DefaultUrl = "https://api.deepseek.com/chat/completions";
+        public const string ModelFlash = "deepseek-flash";
+        public const string ModelPro = "deepseek-v4-pro";
+        private const int HistMax = 32;
+        private const int ClipN = 12000;
         private static readonly HttpClient Http = new HttpClient
         {
             Timeout = Timeout.InfiniteTimeSpan
@@ -113,7 +116,7 @@ namespace ModbusASCIIClient.Services
             r = new t_AiRsp();
             stream = (onTok != null) ? 1 : 0;
             key = (ask != null) ? ask.Key : "";
-            wait = ((ask != null) && ask.Reason && (tools == 0)) ? 180000 : 90000;
+            wait = ((ask != null) && ask.Reason) ? 180000 : 90000;
             switch (string.IsNullOrWhiteSpace(key) ? 1 : 0)
             {
                 case 1:
@@ -123,7 +126,7 @@ namespace ModbusASCIIClient.Services
                     try
                     {
                         using (cts = new CancellationTokenSource(wait))
-                        using (req = new HttpRequestMessage(HttpMethod.Post, Url))
+                        using (req = new HttpRequestMessage(HttpMethod.Post, UrlOf(ask)))
                         {
                             req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + key.Trim());
                             req.Content = new StringContent(BuildBody(ask, extra, tools, stream),
@@ -135,7 +138,7 @@ namespace ModbusASCIIClient.Services
                                 switch (((int)rsp.StatusCode >= 200) && ((int)rsp.StatusCode < 300) ? 1 : 0)
                                 {
                                     case 0:
-                                        r.Err = "DeepSeek: HTTP " + (int)rsp.StatusCode + " "
+                                        r.Err = "AI: HTTP " + (int)rsp.StatusCode + " "
                                             + Clip(rsp.Content.ReadAsStringAsync().GetAwaiter().GetResult(), 240);
                                         break;
                                     default:
@@ -324,11 +327,21 @@ namespace ModbusASCIIClient.Services
             msgs = new JArray(new JObject { ["role"] = "system", ["content"] = SysOf(ask) });
             AddHist(msgs, (ask != null) ? ask.Hist : null);
             AddExtra(msgs, extra, ask, q);
-            reason = ((ask != null) && ask.Reason && (tools == 0)) ? 1 : 0;
+            reason = ((ask != null) && ask.Reason) ? 1 : 0;
             o = new JObject();
-            o["model"] = (reason == 1) ? ModelReason : ModelChat;
+            o["model"] = ModelOf(ask, reason);
             o["stream"] = (stream == 1);
             o["messages"] = msgs;
+            switch (reason)
+            {
+                case 1:
+                    o["thinking"] = new JObject { ["type"] = "enabled" };
+                    o["reasoning_effort"] = "high";
+                    break;
+                default:
+                    o["thinking"] = new JObject { ["type"] = "disabled" };
+                    break;
+            }
             switch (tools)
             {
                 case 1:
@@ -369,13 +382,11 @@ namespace ModbusASCIIClient.Services
                     {
                         PutTurn(msgs, extra[i], 0);
                     }
+                    PatchImage(msgs, (ask != null) ? ask.ImageB64 : "");
                     break;
                 default:
-                    msgs.Add(new JObject
-                    {
-                        ["role"] = "user",
-                        ["content"] = (((ask != null) ? ask.Ctx : "") + "\n用户问题：" + q)
-                    });
+                    PutUser(msgs, ((ask != null) ? ask.Ctx : "") + "\n用户问题：" + q,
+                        (ask != null) ? ask.ImageB64 : "");
                     break;
             }
         }
@@ -435,6 +446,97 @@ namespace ModbusASCIIClient.Services
             }
         }
 
+        private static string UrlOf(t_AiAsk ask)
+        {
+            string url;
+            url = ((ask != null) && !string.IsNullOrWhiteSpace(ask.Url))
+                ? ask.Url.Trim() : DefaultUrl;
+            return url;
+        }
+
+        private static string ModelOf(t_AiAsk ask, int reason)
+        {
+            string model;
+            model = ((ask != null) && !string.IsNullOrWhiteSpace(ask.Model))
+                ? ask.Model.Trim() : "";
+            switch (model.Length > 0 ? 1 : 0)
+            {
+                case 1:
+                    return model;
+                default:
+                    return (reason == 1) ? ModelPro : ModelFlash;
+            }
+        }
+
+        private static void PutUser(JArray msgs, string text, string imageB64)
+        {
+            JArray parts;
+            switch (string.IsNullOrWhiteSpace(imageB64) ? 1 : 0)
+            {
+                case 1:
+                    msgs.Add(new JObject
+                    {
+                        ["role"] = "user",
+                        ["content"] = text ?? ""
+                    });
+                    break;
+                default:
+                    parts = new JArray();
+                    parts.Add(new JObject { ["type"] = "text", ["text"] = text ?? "" });
+                    parts.Add(new JObject
+                    {
+                        ["type"] = "image_url",
+                        ["image_url"] = new JObject
+                        {
+                            ["url"] = "data:image/png;base64," + imageB64.Trim()
+                        }
+                    });
+                    msgs.Add(new JObject
+                    {
+                        ["role"] = "user",
+                        ["content"] = parts
+                    });
+                    break;
+            }
+        }
+
+        private static void PatchImage(JArray msgs, string imageB64)
+        {
+            int i;
+            JObject o;
+            string text;
+            switch (string.IsNullOrWhiteSpace(imageB64) || (msgs == null) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            for (i = 0; i < msgs.Count; i++)
+            {
+                o = msgs[i] as JObject;
+                switch ((o != null) && ((string)o["role"] == "user")
+                    && (o["content"] != null) && (o["content"].Type == JTokenType.String) ? 1 : 0)
+                {
+                    case 1:
+                        text = o["content"].ToString();
+                        msgs.RemoveAt(i);
+                        PutUserAt(msgs, i, text, imageB64);
+                        return;
+                    default:
+                        break;
+                }
+            }
+        }
+
+        private static void PutUserAt(JArray msgs, int i, string text, string imageB64)
+        {
+            JArray tmp;
+            tmp = new JArray();
+            PutUser(tmp, text, imageB64);
+            msgs.Insert(i, tmp[0]);
+        }
+
         private static string SysOf(t_AiAsk ask)
         {
             int m;
@@ -461,8 +563,18 @@ namespace ModbusASCIIClient.Services
                         + "分析链路落差时引用【机器预判】中的最大落差级。";
                     break;
                 default:
-                    s += " 当前是单传感器直连探头。关注 ConcK/TempK、T0 温补、FLAGS、0x0065 与上位机滤波是否叠滤、"
-                        + "ΔC/ΔT 斜率、信号分析的低频/中频/高频能量。不要用 718 数据链路框架解释单机读数。";
+                    switch (m)
+                    {
+                        case 4:
+                            s += " 当前是新寄存器模式。浓度系数在 0090–00B1 的 float32。"
+                                + "006A：0 纯反演，1 三次多项式，2 分段反演。关注噪声 %FS、零气/满度幅值、出厂检验缺项。"
+                                + "不要用旧的 006C 或 00F0 解释这台探头的系数。";
+                            break;
+                        default:
+                            s += " 当前是单传感器直连探头。关注 ConcK/TempK、T0 温补、FLAGS、0x0065 与上位机滤波是否叠滤、"
+                                + "ΔC/ΔT 斜率、噪声宽度与 %FS、信号分析的低频/中频/高频能量。不要用 718 数据链路框架解释单机读数。";
+                            break;
+                    }
                     break;
             }
             return s;
@@ -483,7 +595,11 @@ namespace ModbusASCIIClient.Services
                 OneTool("read_frame", "读取通信页末次发送/接收 ASCII 帧"),
                 OneTool("read_cal", "读取标定向导当前阶段与勾选步骤"),
                 OneTool("read_tec", "读取 TEC 连接/实际温度/PTC 拟合"),
-                OneTool("read_fit", "读取浓度 a/b/c、R0、采点与残差孪生摘要"));
+                OneTool("read_fit", "读取浓度 a/b/c、R0、采点与残差孪生摘要"),
+                OneTool("read_noise", "读取当前噪声宽度、相对值和 %FS，以及零气/满度幅值是否已记"),
+                OneTool("read_fa", "读取参考、测量、FA 和 C"),
+                OneTool("read_calcoef", "读取当前浓度系数。新寄存器模式读 0090–00B1"),
+                OneTool("read_fac", "读取出厂检验进度和缺项"));
         }
 
         private static JObject OneTool(string name, string desc)

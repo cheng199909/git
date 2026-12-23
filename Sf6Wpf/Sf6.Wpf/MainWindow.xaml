@@ -1658,6 +1658,9 @@
                                 <Button Content="只规划 C" Style="{StaticResource NeutralBtn}" Click="BtnAiTask_Click" Tag="5"/>
                                 <Button Content="向导下一步" Style="{StaticResource NeutralBtn}" Click="BtnAiTask_Click" Tag="6"/>
                                 <Button Content="告警复盘" Style="{StaticResource NeutralBtn}" Click="BtnAiTask_Click" Tag="7"/>
+                                <Button Content="噪声是否合格" Style="{StaticResource NeutralBtn}" Click="BtnAiTask_Click" Tag="8"/>
+                                <Button Content="浓度系数是否齐" Style="{StaticResource NeutralBtn}" Click="BtnAiTask_Click" Tag="9"/>
+                                <Button Content="出厂检验还缺哪项" Style="{StaticResource NeutralBtn}" Click="BtnAiTask_Click" Tag="10"/>
                                 <Button Content="一键自检(含读寄存器)" Style="{StaticResource NeutralBtn}" Click="BtnSelf_Click"/>
                             </WrapPanel>
                             <WrapPanel Margin="0,4,0,0">
@@ -1680,6 +1683,20 @@
                                 <CheckBox x:Name="ChkAiAll" Content="跨页" VerticalAlignment="Center" Margin="10,0,0,0"/>
                                 <CheckBox x:Name="ChkAiReason" Content="推理" IsChecked="True" VerticalAlignment="Center" Margin="8,0,0,0"/>
                                 <CheckBox x:Name="ChkAiAlm" Content="告警智问" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                <CheckBox x:Name="ChkAiChart" Content="附图" VerticalAlignment="Center" Margin="8,0,0,0"
+                                          ToolTip="勾选后把当前趋势图一起送给支持识图的模型。"/>
+                            </DockPanel>
+                            <DockPanel Margin="0,6,0,0">
+                                <Label Content="接口" Width="64"/>
+                                <TextBox x:Name="TxtAiUrl" Width="320" VerticalAlignment="Center"
+                                         Text="https://api.deepseek.com/chat/completions"
+                                         ToolTip="OpenAI 兼容的 chat/completions 地址。"/>
+                                <Label Content="模型" Width="40" Margin="8,0,0,0"/>
+                                <ComboBox x:Name="CmbAiModel" Width="160" IsEditable="True" VerticalAlignment="Center"
+                                          ToolTip="默认 deepseek-flash。推理时若仍是 flash，会改用 deepseek-v4-pro。">
+                                    <ComboBoxItem Content="deepseek-flash" IsSelected="True"/>
+                                    <ComboBoxItem Content="deepseek-v4-pro"/>
+                                </ComboBox>
                             </DockPanel>
                             <DockPanel Margin="0,6,0,0">
                                 <TextBlock Text="接着问" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="4,0"/>

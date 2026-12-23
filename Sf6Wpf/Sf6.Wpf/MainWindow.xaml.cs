@@ -14498,6 +14498,9 @@ namespace Sf6.Wpf
             Hub.Cfg.Host.AiReason = ChkAiReason.IsChecked == true;
             Hub.Cfg.Host.AiAllPage = ChkAiAll.IsChecked == true;
             Hub.Cfg.Host.AiAutoAlm = ChkAiAlm.IsChecked == true;
+            Hub.Cfg.Host.AiUrl = AiUrlText();
+            Hub.Cfg.Host.AiModel = AiModelText();
+            Hub.Cfg.Host.AiSeeChart = (ChkAiChart != null) && (ChkAiChart.IsChecked == true);
             switch (TecPage != null ? 1 : 0)
             {
                 case 1:
@@ -14554,6 +14557,53 @@ namespace Sf6.Wpf
             ChkAiReason.IsChecked = h.AiReason;
             ChkAiAll.IsChecked = h.AiAllPage;
             ChkAiAlm.IsChecked = h.AiAutoAlm;
+            switch (TxtAiUrl != null ? 1 : 0)
+            {
+                case 1:
+                    TxtAiUrl.Text = string.IsNullOrWhiteSpace(h.AiUrl)
+                        ? DeepSeekClient.DefaultUrl : h.AiUrl;
+                    break;
+                default:
+                    break;
+            }
+            switch (CmbAiModel != null ? 1 : 0)
+            {
+                case 1:
+                    CmbAiModel.Text = string.IsNullOrWhiteSpace(h.AiModel)
+                        ? DeepSeekClient.ModelFlash : h.AiModel;
+                    break;
+                default:
+                    break;
+            }
+            switch (ChkAiChart != null ? 1 : 0)
+            {
+                case 1:
+                    ChkAiChart.IsChecked = h.AiSeeChart;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private string AiUrlText()
+        {
+            string s;
+            s = (TxtAiUrl != null) ? (TxtAiUrl.Text ?? "").Trim() : "";
+            return (s.Length > 0) ? s : DeepSeekClient.DefaultUrl;
+        }
+
+        private string AiModelText()
+        {
+            string s;
+            s = (CmbAiModel != null) ? (CmbAiModel.Text ?? "").Trim() : "";
+            switch (s.Length > 0 ? 1 : 0)
+            {
+                case 1:
+                    return s;
+                default:
+                    return ((ChkAiReason != null) && (ChkAiReason.IsChecked == true))
+                        ? DeepSeekClient.ModelPro : DeepSeekClient.ModelFlash;
+            }
         }
 
         private static void SelectCmb(ComboBox box, string v)
@@ -14826,7 +14876,10 @@ namespace Sf6.Wpf
                 Q = q,
                 Reason = (ChkAiReason.IsChecked == true) || AiDiag.Diag_NeedReason(q),
                 Mode = WorkMode,
-                Hist = new List<t_AiTurn>(Ai.Hist)
+                Hist = new List<t_AiTurn>(Ai.Hist),
+                Url = AiUrlText(),
+                Model = AiAskModel(),
+                ImageB64 = AiChartB64()
             };
             stop = 0;
             fail = 0;
@@ -15047,6 +15100,10 @@ namespace Sf6.Wpf
             sb.AppendLine("【向导】" + CalSnap());
             sb.AppendLine("【TEC】" + TecSnap());
             sb.Append(FitSnap());
+            sb.AppendLine(NoiseSnap());
+            sb.AppendLine(FaSnap());
+            sb.AppendLine(CoefSnap());
+            sb.AppendLine(FacSnap());
             sb.Append(AiBoost.Mem_Ctx(AppDomain.CurrentDomain.BaseDirectory, ProbeSn(), 5));
             switch (mode)
             {
@@ -15114,6 +15171,14 @@ namespace Sf6.Wpf
             FillDiagMode(x);
             FillDiagAlm(x);
             x.SigText = SigAnal.Sig_Line(LastSig.Ok == 1 ? LastSig : SigAnal.Sig_Pack(TakeSig()));
+            x.NoiseText = NoiseSnap();
+            x.FaText = FaSnap();
+            x.CoefText = CoefSnap();
+            x.FacText = FacSnap();
+            x.WorkMode = WorkMode;
+            x.NoiseZeroOk = ((Hub.Cfg != null) && (Hub.Cfg.NoiseZeroRef > 1.0) && (Hub.Cfg.NoiseZeroSig > 1.0)) ? 1 : 0;
+            x.NoiseSpanOk = ((Hub.Cfg != null) && (Hub.Cfg.NoiseSpanSig > 1.0) && (Hub.Cfg.NoiseSpanGas > 0.05)) ? 1 : 0;
+            x.CoefOk = CoefReady();
             return x;
         }
 
@@ -15287,6 +15352,170 @@ namespace Sf6.Wpf
             return sb.ToString();
         }
 
+        private string NoiseSnap()
+        {
+            string s;
+            s = "【噪声】";
+            switch ((ChkNoise != null) && (ChkNoise.IsChecked == true) ? 1 : 0)
+            {
+                case 1:
+                    s = s + ((LblNoise != null) ? (LblNoise.Text ?? "") : "");
+                    s = s + "  " + ((LblNoiseFs != null) ? (LblNoiseFs.Text ?? "") : "");
+                    break;
+                default:
+                    s = s + "未打开噪声显示";
+                    break;
+            }
+            switch ((Hub.Cfg != null) && (Hub.Cfg.NoiseZeroRef > 1.0) && (Hub.Cfg.NoiseZeroSig > 1.0) ? 1 : 0)
+            {
+                case 1:
+                    s = s + "  已记零气幅值";
+                    break;
+                default:
+                    s = s + "  未记零气幅值";
+                    break;
+            }
+            switch ((Hub.Cfg != null) && (Hub.Cfg.NoiseSpanSig > 1.0) && (Hub.Cfg.NoiseSpanGas > 0.05) ? 1 : 0)
+            {
+                case 1:
+                    s = s + "  已记满度幅值";
+                    break;
+                default:
+                    s = s + "  未记满度幅值，%FS 未定";
+                    break;
+            }
+            return s;
+        }
+
+        private string FaSnap()
+        {
+            return "【FA】参考=" + ((TxtRawY != null) ? TxtRawY.Text : "—")
+                + " 测量=" + ((TxtRawX != null) ? TxtRawX.Text : "—")
+                + " FA=" + ((TxtFa != null) ? TxtFa.Text : "—")
+                + " C=" + ((TxtFaC != null) ? TxtFaC.Text : "—");
+        }
+
+        private string CoefSnap()
+        {
+            StringBuilder sb;
+            t_MonitorBuf m;
+            m = Hub.State.Monitor;
+            sb = new StringBuilder();
+            sb.Append("【浓度系数】模式=").Append(WorkMode.ToString(CultureInfo.InvariantCulture));
+            sb.Append(" 006A=").Append(((CmbConcModel != null) ? CmbConcModel.SelectedIndex : -1)
+                .ToString(CultureInfo.InvariantCulture));
+            sb.Append(" 算法页模型=").Append(((CmbFaCmode != null) ? CmbFaCmode.SelectedIndex : -1)
+                .ToString(CultureInfo.InvariantCulture));
+            sb.Append(" 拟合 a/b/c=").Append(m.FaFitA.ToString("G5", CultureInfo.InvariantCulture))
+                .Append("/").Append(m.FaFitB.ToString("G5", CultureInfo.InvariantCulture))
+                .Append("/").Append(m.FaK0.ToString("G5", CultureInfo.InvariantCulture));
+            sb.Append(" 物理 Span/b/c=").Append(((TxtFaPhysSpan != null) ? TxtFaPhysSpan.Text : ""))
+                .Append("/").Append(((TxtFaPhysB != null) ? TxtFaPhysB.Text : ""))
+                .Append("/").Append(((TxtFaPhysC != null) ? TxtFaPhysC.Text : ""));
+            sb.Append(" 低段=").Append(((TxtSplitLoA != null) ? TxtSplitLoA.Text : ""))
+                .Append("/").Append(((TxtSplitLoB != null) ? TxtSplitLoB.Text : ""))
+                .Append("/").Append(((TxtSplitLoC != null) ? TxtSplitLoC.Text : ""));
+            sb.Append(" 高段=").Append(((TxtSplitHiSpan != null) ? TxtSplitHiSpan.Text : ""))
+                .Append("/").Append(((TxtSplitHiB != null) ? TxtSplitHiB.Text : ""))
+                .Append("/").Append(((TxtSplitHiC != null) ? TxtSplitHiC.Text : ""));
+            sb.Append(" 温漂 α0/α1/α2/β0/β1=")
+                .Append(((TxtFaQuadA0 != null) ? TxtFaQuadA0.Text : "")).Append("/")
+                .Append(((TxtFaQuadA1 != null) ? TxtFaQuadA1.Text : "")).Append("/")
+                .Append(((TxtFaQuadA2 != null) ? TxtFaQuadA2.Text : "")).Append("/")
+                .Append(((TxtFaQuadBt0 != null) ? TxtFaQuadBt0.Text : "")).Append("/")
+                .Append(((TxtFaQuadBt1 != null) ? TxtFaQuadBt1.Text : ""));
+            switch (WorkMode == 4 ? 1 : 0)
+            {
+                case 1:
+                    sb.Append(" 新寄存器纯反演=").Append(((TxtCalInvSpan != null) ? TxtCalInvSpan.Text : ""))
+                        .Append("/").Append(((TxtCalInvB != null) ? TxtCalInvB.Text : ""))
+                        .Append("/").Append(((TxtCalInvC != null) ? TxtCalInvC.Text : ""));
+                    sb.Append((CoefReady() == 1) ? " 已导入" : " 未导入或未读齐");
+                    break;
+                default:
+                    break;
+            }
+            return sb.ToString();
+        }
+
+        private int CoefReady()
+        {
+            int ok;
+            ok = 1;
+            switch (WorkMode == 4 ? 1 : 0)
+            {
+                case 1:
+                    switch ((TxtPolyA == null) || string.IsNullOrWhiteSpace(TxtPolyA.Text)
+                        || (TxtCalInvSpan == null) || string.IsNullOrWhiteSpace(TxtCalInvSpan.Text)
+                        || (TxtFaQuadA0 == null) || string.IsNullOrWhiteSpace(TxtFaQuadA0.Text) ? 1 : 0)
+                    {
+                        case 1:
+                            ok = 0;
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                default:
+                    switch ((Math.Abs(Hub.State.Monitor.FaFitA) + Math.Abs(Hub.State.Monitor.FaFitB)
+                        + Math.Abs(Hub.State.Monitor.FaK0)) < 1.0e-12 ? 1 : 0)
+                    {
+                        case 1:
+                            ok = 0;
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
+            return ok;
+        }
+
+        private string FacSnap()
+        {
+            return (FacPage != null) ? FacPage.Fac_Snap() : "【出厂检验】页未加载";
+        }
+
+        private string AiAskModel()
+        {
+            string s;
+            int reason;
+            s = AiModelText();
+            reason = ((ChkAiReason != null) && (ChkAiReason.IsChecked == true)) ? 1 : 0;
+            switch ((reason == 1) && (s == DeepSeekClient.ModelFlash) ? 1 : 0)
+            {
+                case 1:
+                    return DeepSeekClient.ModelPro;
+                default:
+                    return s;
+            }
+        }
+
+        private string AiChartB64()
+        {
+            string path;
+            string b64;
+            b64 = "";
+            switch ((ChkAiChart != null) && (ChkAiChart.IsChecked == true) && (PlotTrend != null) ? 1 : 0)
+            {
+                case 1:
+                    path = Path.Combine(Path.GetTempPath(), "sf6-ai-trend.png");
+                    try
+                    {
+                        PlotTrend.Plot.SavePng(path, 1200, 700);
+                        b64 = Convert.ToBase64String(File.ReadAllBytes(path));
+                    }
+                    catch
+                    {
+                        b64 = "";
+                    }
+                    break;
+                default:
+                    break;
+            }
+            return b64;
+        }
+
         private string ProbeSn()
         {
             string s;
@@ -15339,6 +15568,18 @@ namespace Sf6.Wpf
                 case "read_fit":
                     RefreshAiBoard();
                     r = FitSnap() + "\n" + (Ai.LastTwin ?? "");
+                    break;
+                case "read_noise":
+                    r = NoiseSnap();
+                    break;
+                case "read_fa":
+                    r = FaSnap();
+                    break;
+                case "read_calcoef":
+                    r = CoefSnap();
+                    break;
+                case "read_fac":
+                    r = FacSnap();
                     break;
                 case "write_filter":
                 case "write_0065":

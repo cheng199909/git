@@ -45,6 +45,14 @@ namespace ModbusASCIIClient.Services
         public string Rx = "";
         public double K1;
         public string SigText = "";
+        public string NoiseText = "";
+        public string CoefText = "";
+        public string FacText = "";
+        public string FaText = "";
+        public int WorkMode;
+        public int NoiseZeroOk;
+        public int NoiseSpanOk;
+        public int CoefOk;
     }
 
     // ==================== 区域：本地预判（先算再问） ====================
@@ -99,6 +107,10 @@ namespace ModbusASCIIClient.Services
             sb.AppendLine(Pipe(d.Pipe));
             sb.AppendLine(Verdict(d));
             sb.AppendLine(string.IsNullOrEmpty(d.SigText) ? "信号分析：尚未计算" : d.SigText);
+            sb.AppendLine(string.IsNullOrEmpty(d.NoiseText) ? "噪声：尚未计算" : d.NoiseText);
+            sb.AppendLine(string.IsNullOrEmpty(d.FaText) ? "FA/C：尚未刷新" : d.FaText);
+            sb.AppendLine(string.IsNullOrEmpty(d.CoefText) ? "浓度系数：尚未汇总" : d.CoefText);
+            sb.AppendLine(string.IsNullOrEmpty(d.FacText) ? "出厂检验：页未加载" : d.FacText);
             sb.AppendLine(Tail("浓度最近", d.Conc, 20));
             sb.AppendLine(Tail("原始最近", d.Raw, 16));
             return sb.ToString();
@@ -123,6 +135,9 @@ namespace ModbusASCIIClient.Services
             PushHit(xs, LagRule(d), "滤波滞后明显的话，该关哪一路或改哪组参数？");
             PushHit(xs, SigRule(d), "高频毛刺多还是低频慢漂？频谱能量在哪一段？");
             PushHit(xs, LinkRule(d), "通信掉线该先查串口、地址还是供电？");
+            PushHit(xs, ((d.NoiseZeroOk == 0) || (d.NoiseSpanOk == 0))
+                ? "噪声满度未定" : "", "噪声 %FS 还没记零气或满度幅值，该先通哪一种气？");
+            PushHit(xs, (d.CoefOk == 0) ? "浓度系数未齐" : "", "浓度系数还缺哪一项？");
             switch (xs.Count > 0 ? 1 : 0)
             {
                 case 0:
