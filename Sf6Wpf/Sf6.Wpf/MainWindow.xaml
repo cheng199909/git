@@ -241,6 +241,14 @@
                                           SelectionChanged="CmbNoiseSrc_Sel"
                                           DropDownClosed="CmbNoiseSrc_DropDownClosed" Margin="2,1"
                                           ToolTip="只列出趋势栏上已勾选的读数。可勾多项，同时看这些项的噪声。"/>
+                                <TextBox x:Name="TxtNoiseFsGas" Width="44" Visibility="Collapsed" Text="50" Margin="2,1"
+                                         ToolTip="满度标气 ppm。记满度幅值时写入，浓度 %FS 用这个数。"/>
+                                <Button x:Name="BtnNoiseZero" Content="记零气幅值" Style="{StaticResource NeutralBtn}"
+                                        Visibility="Collapsed" Click="BtnNoiseZero_Click" Margin="2,1" Padding="8,2" MinHeight="26"
+                                        ToolTip="通氮气稳定后点此。记下参考、测量幅值，供噪声 %FS 使用。不改零点，不写探头。"/>
+                                <Button x:Name="BtnNoiseSpan" Content="记满度幅值" Style="{StaticResource NeutralBtn}"
+                                        Visibility="Collapsed" Click="BtnNoiseSpan_Click" Margin="2,1" Padding="8,2" MinHeight="26"
+                                        ToolTip="通满量程气稳定后点此。记下测量幅值和标气 ppm。测量 %FS 用零气测量幅值减满度测量幅值。"/>
                                 <Button Content="保存图表" Style="{StaticResource NeutralBtn}" Click="BtnSaveChart_Click" Margin="2,1" Padding="8,2" MinHeight="26"
                                         ToolTip="保存当前趋势图。温度走平才写噪声；温度变化按幅度和用时写滞后。"/>
                                 <Button Content="标线" Style="{StaticResource NeutralBtn}" Click="BtnSetBand_Click" Margin="2,1" Padding="8,2" MinHeight="26"/>
@@ -317,8 +325,11 @@
                     </Border>
                     <Border x:Name="BoxNoise" Grid.Row="1" Visibility="Collapsed" Background="White"
                             BorderBrush="{StaticResource Border}" BorderThickness="0,0,0,1" Padding="8,3,8,4">
-                        <TextBlock x:Name="LblNoise" Text="" TextWrapping="Wrap" Foreground="{StaticResource Muted}"
-                                   ToolTip="宽是绝对宽度。相对 = 宽 / |中值|。浓度 %FS = 宽 / 满度量程。参考 %FS = 宽 / 零气参考幅值。测量 %FS = 宽 / (零气测量幅值 − 满度测量幅值)。"/>
+                        <StackPanel>
+                            <TextBlock x:Name="LblNoiseFs" Text="" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,2"/>
+                            <TextBlock x:Name="LblNoise" Text="" TextWrapping="Wrap" Foreground="{StaticResource Muted}"
+                                       ToolTip="宽是绝对宽度。相对 = 宽 / |中值|。浓度 %FS = 宽 / 满度量程。参考 %FS = 宽 / 零气参考幅值。测量 %FS = 宽 / (零气测量幅值 − 满度测量幅值)。零气、满度幅值要先点旁边按钮记下。"/>
+                        </StackPanel>
                     </Border>
                     <Grid Grid.Row="2">
                         <scott:WpfPlot x:Name="PlotTrend" MouseMove="PlotTrend_MouseMove" MouseLeave="PlotTrend_MouseLeave"

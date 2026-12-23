@@ -11416,6 +11416,7 @@ namespace Sf6.Wpf
             FillChartVis(cfg);
             FillReadVis(cfg);
             FillFaTxt(cfg);
+            FillNoiseFs(cfg);
             cmbs = StBoxes();
             btns = ColBtns();
             LoadSkinArr(cmbs, btns, cfg.ChartKind, cfg.ChartHex);
@@ -11876,6 +11877,31 @@ namespace Sf6.Wpf
                 default:
                     break;
             }
+            switch (TxtNoiseFsGas == null ? 1 : 0)
+            {
+                case 0:
+                    TxtNoiseFsGas.Visibility = v;
+                    break;
+                default:
+                    break;
+            }
+            switch (BtnNoiseZero == null ? 1 : 0)
+            {
+                case 0:
+                    BtnNoiseZero.Visibility = v;
+                    break;
+                default:
+                    break;
+            }
+            switch (BtnNoiseSpan == null ? 1 : 0)
+            {
+                case 0:
+                    BtnNoiseSpan.Visibility = v;
+                    break;
+                default:
+                    break;
+            }
+            ShowNoiseFs();
             switch (v == Visibility.Visible ? 1 : 0)
             {
                 case 1:
@@ -11902,6 +11928,227 @@ namespace Sf6.Wpf
             }
             NextNoise = DateTime.MinValue;
             PaintNoise();
+        }
+
+        private void BtnNoiseZero_Click(object sender, RoutedEventArgs e)
+        {
+            double x;
+            double y;
+            switch (TakeNoiseAmp(out x, out y) ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            Hub.Cfg.NoiseZeroRef = y;
+            Hub.Cfg.NoiseZeroSig = x;
+            SaveAppCfg();
+            ShowNoiseFs();
+            NextNoise = DateTime.MinValue;
+            PaintNoise();
+            Tip("已记零气幅值  参考 " + y.ToString("0.0", CultureInfo.InvariantCulture)
+                + "  测量 " + x.ToString("0.0", CultureInfo.InvariantCulture));
+            Log("噪声零气幅值 参考=" + y.ToString("0.0", CultureInfo.InvariantCulture)
+                + " 测量=" + x.ToString("0.0", CultureInfo.InvariantCulture));
+        }
+
+        private void BtnNoiseSpan_Click(object sender, RoutedEventArgs e)
+        {
+            double x;
+            double y;
+            double gas;
+            gas = ParseDouble((TxtNoiseFsGas == null) ? "" : TxtNoiseFsGas.Text, 0);
+            switch (gas > 0.05 ? 1 : 0)
+            {
+                case 0:
+                    Tip("请先填满度标气 ppm");
+                    return;
+                default:
+                    break;
+            }
+            switch ((Hub.Cfg == null) || (Hub.Cfg.NoiseZeroSig <= 1.0) ? 1 : 0)
+            {
+                case 1:
+                    Tip("请先通氮气记零气幅值");
+                    return;
+                default:
+                    break;
+            }
+            switch (TakeNoiseAmp(out x, out y) ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            switch ((Hub.Cfg.NoiseZeroSig - x) > 1.0 ? 1 : 0)
+            {
+                case 0:
+                    Tip("满度测量幅值应低于零气测量幅值，请确认已通满量程气");
+                    return;
+                default:
+                    break;
+            }
+            Hub.Cfg.NoiseSpanSig = x;
+            Hub.Cfg.NoiseSpanGas = gas;
+            SaveAppCfg();
+            ShowNoiseFs();
+            NextNoise = DateTime.MinValue;
+            PaintNoise();
+            Tip("已记满度幅值  测量 " + x.ToString("0.0", CultureInfo.InvariantCulture)
+                + "  标气 " + gas.ToString("0.###", CultureInfo.InvariantCulture) + " ppm");
+            Log("噪声满度幅值 测量=" + x.ToString("0.0", CultureInfo.InvariantCulture)
+                + " 标气=" + gas.ToString("0.###", CultureInfo.InvariantCulture) + " ppm");
+        }
+
+        private bool TakeNoiseAmp(out double x, out double y)
+        {
+            t_MonitorBuf m;
+            DateTime cut;
+            double sec;
+            int i;
+            int n;
+            int used;
+            double[] xa;
+            double[] ya;
+            x = double.NaN;
+            y = double.NaN;
+            switch ((Hub.Monitor == null) || !Hub.Monitor.Mon_IsRunning ? 1 : 0)
+            {
+                case 1:
+                    Tip("请先开始监控");
+                    return false;
+                default:
+                    break;
+            }
+            sec = ParseDouble((TxtFaFitSec == null) ? "" : TxtFaFitSec.Text, 10);
+            sec = (sec < 2.0) ? 2.0 : sec;
+            sec = (sec > 60.0) ? 60.0 : sec;
+            m = Hub.State.Monitor;
+            cut = DateTime.Now.AddSeconds(-sec);
+            lock (Hub.State.DataLock)
+            {
+                n = (m.TimeStamps == null) ? 0 : m.TimeStamps.Count;
+                xa = new double[n];
+                ya = new double[n];
+                used = 0;
+                for (i = 0; i < n; i++)
+                {
+                    switch (m.TimeStamps[i] < cut ? 1 : 0)
+                    {
+                        case 1:
+                            break;
+                        default:
+                            xa[used] = ((m.Pa1 != null) && (i < m.Pa1.Count)) ? m.Pa1[i] : double.NaN;
+                            ya[used] = ((m.Pa0 != null) && (i < m.Pa0.Count)) ? m.Pa0[i] : double.NaN;
+                            used++;
+                            break;
+                    }
+                }
+            }
+            x = NoiseMed(xa, used);
+            y = NoiseMed(ya, used);
+            switch ((double.IsNaN(x) || double.IsNaN(y) || (x <= 1.0) || (y <= 1.0)) ? 1 : 0)
+            {
+                case 1:
+                    Tip("平均窗内没有有效的参考、测量幅值");
+                    return false;
+                default:
+                    return true;
+            }
+        }
+
+        private static double NoiseMed(double[] a, int n)
+        {
+            double[] b;
+            int i;
+            int m;
+            switch ((a == null) || (n < 1) ? 1 : 0)
+            {
+                case 1:
+                    return double.NaN;
+                default:
+                    break;
+            }
+            b = new double[n];
+            m = 0;
+            for (i = 0; i < n; i++)
+            {
+                switch (double.IsNaN(a[i]) ? 1 : 0)
+                {
+                    case 1:
+                        break;
+                    default:
+                        b[m] = a[i];
+                        m++;
+                        break;
+                }
+            }
+            switch (m < 1 ? 1 : 0)
+            {
+                case 1:
+                    return double.NaN;
+                default:
+                    break;
+            }
+            Array.Sort(b, 0, m);
+            switch ((m % 2) == 1 ? 1 : 0)
+            {
+                case 1:
+                    return b[m / 2];
+                default:
+                    return 0.5 * (b[m / 2 - 1] + b[m / 2]);
+            }
+        }
+
+        private void FillNoiseFs(t_AppConfig cfg)
+        {
+            switch ((cfg != null) && (TxtNoiseFsGas != null) ? 1 : 0)
+            {
+                case 1:
+                    TxtNoiseFsGas.Text = ((cfg.NoiseSpanGas > 0.05) ? cfg.NoiseSpanGas
+                        : ((cfg.FaCalGas > 0.05) ? cfg.FaCalGas : 50)).ToString("0.###", CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
+            ShowNoiseFs();
+        }
+
+        private void ShowNoiseFs()
+        {
+            string s;
+            switch (LblNoiseFs == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            s = "噪声满量程：";
+            switch ((Hub.Cfg != null) && (Hub.Cfg.NoiseZeroRef > 1.0) && (Hub.Cfg.NoiseZeroSig > 1.0) ? 1 : 0)
+            {
+                case 1:
+                    s = s + "零气 参考 " + Hub.Cfg.NoiseZeroRef.ToString("0.0", CultureInfo.InvariantCulture)
+                        + "  测量 " + Hub.Cfg.NoiseZeroSig.ToString("0.0", CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    s = s + "未记零气幅值";
+                    break;
+            }
+            switch ((Hub.Cfg != null) && (Hub.Cfg.NoiseSpanSig > 1.0) && (Hub.Cfg.NoiseSpanGas > 0.05) ? 1 : 0)
+            {
+                case 1:
+                    s = s + "    满度 测量 " + Hub.Cfg.NoiseSpanSig.ToString("0.0", CultureInfo.InvariantCulture)
+                        + "  " + Hub.Cfg.NoiseSpanGas.ToString("0.###", CultureInfo.InvariantCulture) + " ppm"
+                        + "  光学跨度 " + (Hub.Cfg.NoiseZeroSig - Hub.Cfg.NoiseSpanSig).ToString("0.0", CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    s = s + "    未记满度幅值";
+                    break;
+            }
+            LblNoiseFs.Text = s;
         }
 
         private void CmbNoise_Changed(object sender, SelectionChangedEventArgs e)
@@ -12182,47 +12429,21 @@ namespace Sf6.Wpf
 
         private double NoiseConcFs()
         {
-            double gas;
-            gas = ParseDouble((TxtFaCalGas == null) ? "" : TxtFaCalGas.Text, 0);
-            switch (gas > 0.05 ? 1 : 0)
+            switch ((Hub.Cfg != null) && (Hub.Cfg.NoiseSpanGas > 0.05) ? 1 : 0)
             {
                 case 1:
-                    return gas;
+                    return Hub.Cfg.NoiseSpanGas;
                 default:
-                    break;
-            }
-            gas = ParseDouble((TxtCalGas == null) ? "" : TxtCalGas.Text, 0);
-            switch (gas > 0.05 ? 1 : 0)
-            {
-                case 1:
-                    return gas;
-                default:
-                    return 50.0;
+                    return double.NaN;
             }
         }
 
         private double NoiseRef0(double mid)
         {
-            double x;
-            double y;
-            switch (NoiseFitAmp(0.0, out x, out y) && !double.IsNaN(y) && (y > 1.0) ? 1 : 0)
+            switch ((Hub.Cfg != null) && (Hub.Cfg.NoiseZeroRef > 1.0) ? 1 : 0)
             {
                 case 1:
-                    return y;
-                default:
-                    break;
-            }
-            switch (NoiseZeroAmp(out x, out y) && !double.IsNaN(y) && (y > 1.0) ? 1 : 0)
-            {
-                case 1:
-                    return y;
-                default:
-                    break;
-            }
-            switch ((!double.IsNaN(mid) && (Math.Abs(mid) > 1.0)) ? 1 : 0)
-            {
-                case 1:
-                    return Math.Abs(mid);
+                    return Hub.Cfg.NoiseZeroRef;
                 default:
                     return double.NaN;
             }
@@ -12230,19 +12451,10 @@ namespace Sf6.Wpf
 
         private double NoiseSig0()
         {
-            double x;
-            double y;
-            switch (NoiseFitAmp(0.0, out x, out y) && !double.IsNaN(x) && (x > 1.0) ? 1 : 0)
+            switch ((Hub.Cfg != null) && (Hub.Cfg.NoiseZeroSig > 1.0) ? 1 : 0)
             {
                 case 1:
-                    return x;
-                default:
-                    break;
-            }
-            switch (NoiseZeroAmp(out x, out y) && !double.IsNaN(x) && (x > 1.0) ? 1 : 0)
-            {
-                case 1:
-                    return x;
+                    return Hub.Cfg.NoiseZeroSig;
                 default:
                     return double.NaN;
             }
@@ -12250,105 +12462,12 @@ namespace Sf6.Wpf
 
         private double NoiseSigFs()
         {
-            double x;
-            double y;
-            double gas;
-            gas = NoiseConcFs();
-            switch (NoiseFitAmp(gas, out x, out y) && !double.IsNaN(x) && (x > 1.0) ? 1 : 0)
+            switch ((Hub.Cfg != null) && (Hub.Cfg.NoiseSpanSig > 1.0) ? 1 : 0)
             {
                 case 1:
-                    return x;
+                    return Hub.Cfg.NoiseSpanSig;
                 default:
                     return double.NaN;
-            }
-        }
-
-        private bool NoiseFitAmp(double gas, out double x, out double y)
-        {
-            t_MonitorBuf m;
-            t_FaFitPt pt;
-            int i;
-            int hit;
-            double best;
-            double d;
-            double tol;
-            x = double.NaN;
-            y = double.NaN;
-            m = Hub.State.Monitor;
-            hit = -1;
-            best = 1.0e99;
-            tol = (gas <= 0.05) ? 1.0 : Math.Max(0.5, gas * 0.05);
-            lock (Hub.State.DataLock)
-            {
-                switch ((m.FaFitPts == null) ? 1 : 0)
-                {
-                    case 1:
-                        return false;
-                    default:
-                        break;
-                }
-                for (i = 0; i < m.FaFitPts.Count; i++)
-                {
-                    pt = m.FaFitPts[i];
-                    switch (pt == null ? 1 : 0)
-                    {
-                        case 1:
-                            break;
-                        default:
-                            d = Math.Abs(pt.Gas - gas);
-                            switch ((d <= tol) && (d < best) && !double.IsNaN(pt.X) && !double.IsNaN(pt.Y)
-                                && ((gas > 0.05) || (pt.Gas <= 1.0)) ? 1 : 0)
-                            {
-                                case 1:
-                                    best = d;
-                                    hit = i;
-                                    break;
-                                default:
-                                    break;
-                            }
-                            break;
-                    }
-                }
-                switch (hit >= 0 ? 1 : 0)
-                {
-                    case 1:
-                        x = m.FaFitPts[hit].X;
-                        y = m.FaFitPts[hit].Y;
-                        return true;
-                    default:
-                        return false;
-                }
-            }
-        }
-
-        private bool NoiseZeroAmp(out double x, out double y)
-        {
-            t_FaZeroSnap s;
-            x = double.NaN;
-            y = double.NaN;
-            switch (((Hub.State.Monitor != null) && Hub.State.Monitor.ChEn) ? 1 : 0)
-            {
-                case 1:
-                    return false;
-                default:
-                    break;
-            }
-            switch ((Hub.Cfg == null) || (Hub.Cfg.FaZeroHist == null) || (Hub.Cfg.FaZeroHist.Count < 1) ? 1 : 0)
-            {
-                case 1:
-                    return false;
-                default:
-                    break;
-            }
-            s = Hub.Cfg.FaZeroHist[0];
-            switch ((s == null) || (s.X <= 1.0) || (s.Y <= 1.0) ? 1 : 0)
-            {
-                case 1:
-                    return false;
-                default:
-                    x = s.X;
-                    y = s.Y;
-                    return true;
             }
         }
 

@@ -477,6 +477,10 @@ namespace ModbusASCIIClient.Services
         public double[] FaFitX;
         public int[] FaFitRole;
         public double FaFitAvgSec = 10;
+        public double NoiseZeroRef;
+        public double NoiseZeroSig;
+        public double NoiseSpanSig;
+        public double NoiseSpanGas;
         public List<t_FaFitSnap> FaFitHist = new List<t_FaFitSnap>();
         public List<t_ChFitSnap> ChFitHist = new List<t_ChFitSnap>();
         public List<t_FaZeroSnap> FaZeroHist = new List<t_FaZeroSnap>();
