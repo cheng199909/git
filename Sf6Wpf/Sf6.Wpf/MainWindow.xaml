@@ -30,6 +30,12 @@
                     <Menu Background="Transparent" VerticalAlignment="Center">
                         <MenuItem Header="更多操作">
                             <MenuItem Header="打开记录夹" Click="BtnOpenLog_Click"/>
+                            <MenuItem x:Name="MiTabRel" Header="显示温差关系" IsCheckable="True"
+                                      Click="MiTabRel_Click"
+                                      ToolTip="平时隐藏。勾选后才出现温差关系页，并画出图像。"/>
+                            <MenuItem x:Name="MiTabSig" Header="显示信号分析" IsCheckable="True"
+                                      Click="MiTabSig_Click"
+                                      ToolTip="平时隐藏。勾选后才出现信号分析页，并画出图像。"/>
                         </MenuItem>
                     </Menu>
                 </StackPanel>
@@ -1516,7 +1522,7 @@
                     <scott:WpfPlot x:Name="PlotFlt" Grid.Column="1" PreviewMouseWheel="Plot_UserZoom"/>
                 </Grid>
             </TabItem>
-            <TabItem Header="温差关系" x:Name="TabRel">
+            <TabItem Header="温差关系" x:Name="TabRel" Visibility="Collapsed">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="300"/>
@@ -1540,11 +1546,13 @@
                                   Checked="RelKind_Changed" Unchecked="RelKind_Changed"/>
                         <TextBlock x:Name="LblRel" TextWrapping="Wrap" Margin="0,12,0,0"
                                    Foreground="{StaticResource Accent}"/>
+                        <Button Content="隐藏本页" Style="{StaticResource NeutralBtn}" Margin="0,12,0,0"
+                                Click="BtnHideRel_Click"/>
                     </StackPanel>
                     <scott:WpfPlot x:Name="PlotRel" Grid.Column="1" PreviewMouseWheel="Plot_UserZoom"/>
                 </Grid>
             </TabItem>
-            <TabItem Header="信号分析" x:Name="TabSig">
+            <TabItem Header="信号分析" x:Name="TabSig" Visibility="Collapsed">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="300"/>
@@ -1572,6 +1580,7 @@
                                   Checked="SigOpt_Changed" Unchecked="SigOpt_Changed"/>
                         <Button Content="分析" Style="{StaticResource PrimaryBtn}" Click="BtnSigGo_Click"/>
                         <Button Content="导出频谱" Style="{StaticResource NeutralBtn}" Click="BtnSigCsv_Click"/>
+                        <Button Content="隐藏本页" Style="{StaticResource NeutralBtn}" Click="BtnHideSig_Click"/>
                         <TextBlock x:Name="LblSigAcq" TextWrapping="Wrap" Margin="0,12,0,0"
                                    Foreground="{StaticResource Text}"/>
                         <TextBlock x:Name="LblSigBand" TextWrapping="Wrap" Margin="0,6,0,0"

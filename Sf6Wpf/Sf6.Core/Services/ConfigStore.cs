@@ -372,6 +372,9 @@ namespace ModbusASCIIClient.Services
         public t_HostCfg Host = new t_HostCfg();
         public bool MultiMode;
         public int WorkMode;
+        /* 温差关系、信号分析默认隐藏，需要时再打开。 */
+        public bool ShowTabRel;
+        public bool ShowTabSig;
         public int CorrMode;
         public int CorrSrc;
         public double CorrK1 = -0.3;

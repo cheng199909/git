@@ -7260,6 +7260,13 @@ namespace Sf6.Wpf
         {
             t_RelPack p;
             t_MonitorBuf m;
+            switch (TabRelOn() ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
             double[] c;
             double[] t;
             double[] k;
@@ -7371,6 +7378,13 @@ namespace Sf6.Wpf
         private void RefreshSig()
         {
             t_SigPack p;
+            switch (TabSigOn() ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
             t_SigIn x;
             int hold;
             DateTime now;
@@ -8299,8 +8313,9 @@ namespace Sf6.Wpf
             SetTab(TabRec, (mode == 1) || (mode == 4));
             SetTab(TabDbg, (mode == 1) || (mode == 4));
             SetTab(TabFlt, (mode == 1) || (mode == 4));
-            SetTab(TabRel, (mode == 1) || (mode == 4));
-            SetTab(TabSig, (mode == 1) || (mode == 4));
+            SetTab(TabRel, ((mode == 1) || (mode == 4)) && TabRelOn());
+            SetTab(TabSig, ((mode == 1) || (mode == 4)) && TabSigOn());
+            SyncTabMenu();
             SetTab(TabTec, (mode == 1) || (mode == 4));
             SetTab(TabFac, (mode == 1) || (mode == 4));
             SetTab(TabMulti, mode == 2);
@@ -8461,6 +8476,126 @@ namespace Sf6.Wpf
         private void BtnModeMulti_Click(object sender, RoutedEventArgs e) { ApplyMode(2, true); }
         private void BtnModeHost_Click(object sender, RoutedEventArgs e) { ApplyMode(3, true); }
         private void BtnModeNewReg_Click(object sender, RoutedEventArgs e) { ApplyMode(4, true); }
+
+        private bool TabRelOn()
+        {
+            return (Hub != null) && (Hub.Cfg != null) && Hub.Cfg.ShowTabRel;
+        }
+
+        private bool TabSigOn()
+        {
+            return (Hub != null) && (Hub.Cfg != null) && Hub.Cfg.ShowTabSig;
+        }
+
+        private void SyncTabMenu()
+        {
+            switch (MiTabRel != null ? 1 : 0)
+            {
+                case 1:
+                    MiTabRel.IsChecked = TabRelOn();
+                    break;
+                default:
+                    break;
+            }
+            switch (MiTabSig != null ? 1 : 0)
+            {
+                case 1:
+                    MiTabSig.IsChecked = TabSigOn();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void MiTabRel_Click(object sender, RoutedEventArgs e)
+        {
+            SetTabRel((MiTabRel != null) && (MiTabRel.IsChecked == true));
+        }
+
+        private void MiTabSig_Click(object sender, RoutedEventArgs e)
+        {
+            SetTabSig((MiTabSig != null) && (MiTabSig.IsChecked == true));
+        }
+
+        private void BtnHideRel_Click(object sender, RoutedEventArgs e)
+        {
+            SetTabRel(false);
+        }
+
+        private void BtnHideSig_Click(object sender, RoutedEventArgs e)
+        {
+            SetTabSig(false);
+        }
+
+        private void SetTabRel(bool on)
+        {
+            switch ((Hub != null) && (Hub.Cfg != null) ? 1 : 0)
+            {
+                case 1:
+                    Hub.Cfg.ShowTabRel = on;
+                    break;
+                default:
+                    break;
+            }
+            ApplyMode(WorkMode, true);
+            switch (on && ((WorkMode == 1) || (WorkMode == 4)) ? 1 : 0)
+            {
+                case 1:
+                    Tabs.SelectedItem = TabRel;
+                    RelSeen = -1;
+                    RefreshRel(1);
+                    DrawForce = 1;
+                    ScheduleDraw();
+                    Tip("已显示温差关系");
+                    break;
+                default:
+                    switch ((TabTrend != null) && (TabTrend.Visibility == Visibility.Visible) ? 1 : 0)
+                    {
+                        case 1:
+                            Tabs.SelectedItem = TabTrend;
+                            break;
+                        default:
+                            break;
+                    }
+                    Tip("已隐藏温差关系");
+                    break;
+            }
+        }
+
+        private void SetTabSig(bool on)
+        {
+            switch ((Hub != null) && (Hub.Cfg != null) ? 1 : 0)
+            {
+                case 1:
+                    Hub.Cfg.ShowTabSig = on;
+                    break;
+                default:
+                    break;
+            }
+            ApplyMode(WorkMode, true);
+            switch (on && ((WorkMode == 1) || (WorkMode == 4)) ? 1 : 0)
+            {
+                case 1:
+                    Tabs.SelectedItem = TabSig;
+                    SigForce = true;
+                    RefreshSig();
+                    DrawForce = 1;
+                    ScheduleDraw();
+                    Tip("已显示信号分析");
+                    break;
+                default:
+                    switch ((TabTrend != null) && (TabTrend.Visibility == Visibility.Visible) ? 1 : 0)
+                    {
+                        case 1:
+                            Tabs.SelectedItem = TabTrend;
+                            break;
+                        default:
+                            break;
+                    }
+                    Tip("已隐藏信号分析");
+                    break;
+            }
+        }
 
         private bool ProbeUiOn()
         {
@@ -14343,6 +14478,8 @@ namespace Sf6.Wpf
             Hub.Cfg.Comm.TempK = ParseDouble(TxtTempK.Text, 0.1);
             Hub.Cfg.MultiMode = ChkMultiMode.IsChecked == true;
             Hub.Cfg.WorkMode = WorkMode;
+            Hub.Cfg.ShowTabRel = TabRelOn();
+            Hub.Cfg.ShowTabSig = TabSigOn();
             Hub.Cfg.LogKeepMin = LogKeepMin;
             Hub.Cfg.CorrMode = ClampIdx(CmbCorrMode.SelectedIndex, 2);
             Hub.Cfg.CorrSrc = ClampIdx(CmbT0Src.SelectedIndex, 2);
