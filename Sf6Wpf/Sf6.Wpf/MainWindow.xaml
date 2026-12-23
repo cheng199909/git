@@ -317,7 +317,8 @@
                     </Border>
                     <Border x:Name="BoxNoise" Grid.Row="1" Visibility="Collapsed" Background="White"
                             BorderBrush="{StaticResource Border}" BorderThickness="0,0,0,1" Padding="8,3,8,4">
-                        <TextBlock x:Name="LblNoise" Text="" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
+                        <TextBlock x:Name="LblNoise" Text="" TextWrapping="Wrap" Foreground="{StaticResource Muted}"
+                                   ToolTip="宽是绝对宽度。相对 = 宽 / |中值|。浓度 %FS = 宽 / 满度量程。参考 %FS = 宽 / 零气参考幅值。测量 %FS = 宽 / (零气测量幅值 − 满度测量幅值)。"/>
                     </Border>
                     <Grid Grid.Row="2">
                         <scott:WpfPlot x:Name="PlotTrend" MouseMove="PlotTrend_MouseMove" MouseLeave="PlotTrend_MouseLeave"

@@ -11833,7 +11833,8 @@ namespace Sf6.Wpf
             now = DateTime.Now;
             n = (Hub.State.Monitor.TimeStamps == null) ? 0 : Hub.State.Monitor.TimeStamps.Count;
             key = ((CmbNoise == null) ? "" : (CmbNoise.Text ?? ""))
-                + "|" + NoiseSrcKey();
+                + "|" + NoiseSrcKey()
+                + "|" + NoiseFsKey();
             switch ((now < NextNoise) && (n == NoiseSeen) && (key == NoiseKey) ? 1 : 0)
             {
                 case 1:
@@ -12066,7 +12067,303 @@ namespace Sf6.Wpf
             hi = NoiseAt(b, p1);
             return name + "  " + pct + "  " + lo.ToString(fmt, CultureInfo.InvariantCulture)
                 + " ~ " + hi.ToString(fmt, CultureInfo.InvariantCulture)
-                + "  宽 " + (hi - lo).ToString(fmt, CultureInfo.InvariantCulture);
+                + "  宽 " + (hi - lo).ToString(fmt, CultureInfo.InvariantCulture)
+                + NoiseRelText(name, b, hi - lo);
+        }
+
+        private string NoiseRelText(string name, double[] b, double width)
+        {
+            double mid;
+            double rel;
+            double fs;
+            string s;
+            mid = b[b.Length / 2];
+            s = "";
+            switch ((Math.Abs(mid) >= NoiseRelMin(name)) ? 1 : 0)
+            {
+                case 1:
+                    rel = width / Math.Abs(mid) * 100.0;
+                    s = "  相对 " + rel.ToString("0.00", CultureInfo.InvariantCulture) + "%";
+                    break;
+                default:
+                    break;
+            }
+            fs = NoiseFs(name, mid);
+            switch ((fs > 1.0e-9) ? 1 : 0)
+            {
+                case 1:
+                    s = s + "  " + (width / fs * 100.0).ToString("0.00", CultureInfo.InvariantCulture) + "%FS";
+                    break;
+                default:
+                    switch (NoiseNeedFs(name) ? 1 : 0)
+                    {
+                        case 1:
+                            s = s + "  满度未定";
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
+            return s;
+        }
+
+        private static double NoiseRelMin(string name)
+        {
+            switch (name)
+            {
+                case "浓度":
+                case "修正":
+                case "滤波":
+                case "C":
+                    return 0.5;
+                case "FA":
+                case "FA₀":
+                case "固件FA":
+                case "固件FA₀":
+                    return 0.001;
+                default:
+                    return 1.0;
+            }
+        }
+
+        private bool NoiseNeedFs(string name)
+        {
+            switch (name)
+            {
+                case "浓度":
+                case "修正":
+                case "滤波":
+                case "C":
+                case "参考":
+                case "测量":
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        private double NoiseFs(string name, double mid)
+        {
+            double fs;
+            double sig0;
+            double sigFs;
+            double ref0;
+            fs = double.NaN;
+            switch (name)
+            {
+                case "浓度":
+                case "修正":
+                case "滤波":
+                case "C":
+                    fs = NoiseConcFs();
+                    break;
+                case "参考":
+                    ref0 = NoiseRef0(mid);
+                    fs = ref0;
+                    break;
+                case "测量":
+                    sig0 = NoiseSig0();
+                    sigFs = NoiseSigFs();
+                    switch ((!double.IsNaN(sig0) && !double.IsNaN(sigFs) && ((sig0 - sigFs) > 1.0)) ? 1 : 0)
+                    {
+                        case 1:
+                            fs = sig0 - sigFs;
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                default:
+                    break;
+            }
+            return fs;
+        }
+
+        private double NoiseConcFs()
+        {
+            double gas;
+            gas = ParseDouble((TxtFaCalGas == null) ? "" : TxtFaCalGas.Text, 0);
+            switch (gas > 0.05 ? 1 : 0)
+            {
+                case 1:
+                    return gas;
+                default:
+                    break;
+            }
+            gas = ParseDouble((TxtCalGas == null) ? "" : TxtCalGas.Text, 0);
+            switch (gas > 0.05 ? 1 : 0)
+            {
+                case 1:
+                    return gas;
+                default:
+                    return 50.0;
+            }
+        }
+
+        private double NoiseRef0(double mid)
+        {
+            double x;
+            double y;
+            switch (NoiseFitAmp(0.0, out x, out y) && !double.IsNaN(y) && (y > 1.0) ? 1 : 0)
+            {
+                case 1:
+                    return y;
+                default:
+                    break;
+            }
+            switch (NoiseZeroAmp(out x, out y) && !double.IsNaN(y) && (y > 1.0) ? 1 : 0)
+            {
+                case 1:
+                    return y;
+                default:
+                    break;
+            }
+            switch ((!double.IsNaN(mid) && (Math.Abs(mid) > 1.0)) ? 1 : 0)
+            {
+                case 1:
+                    return Math.Abs(mid);
+                default:
+                    return double.NaN;
+            }
+        }
+
+        private double NoiseSig0()
+        {
+            double x;
+            double y;
+            switch (NoiseFitAmp(0.0, out x, out y) && !double.IsNaN(x) && (x > 1.0) ? 1 : 0)
+            {
+                case 1:
+                    return x;
+                default:
+                    break;
+            }
+            switch (NoiseZeroAmp(out x, out y) && !double.IsNaN(x) && (x > 1.0) ? 1 : 0)
+            {
+                case 1:
+                    return x;
+                default:
+                    return double.NaN;
+            }
+        }
+
+        private double NoiseSigFs()
+        {
+            double x;
+            double y;
+            double gas;
+            gas = NoiseConcFs();
+            switch (NoiseFitAmp(gas, out x, out y) && !double.IsNaN(x) && (x > 1.0) ? 1 : 0)
+            {
+                case 1:
+                    return x;
+                default:
+                    return double.NaN;
+            }
+        }
+
+        private bool NoiseFitAmp(double gas, out double x, out double y)
+        {
+            t_MonitorBuf m;
+            t_FaFitPt pt;
+            int i;
+            int hit;
+            double best;
+            double d;
+            double tol;
+            x = double.NaN;
+            y = double.NaN;
+            m = Hub.State.Monitor;
+            hit = -1;
+            best = 1.0e99;
+            tol = (gas <= 0.05) ? 1.0 : Math.Max(0.5, gas * 0.05);
+            lock (Hub.State.DataLock)
+            {
+                switch ((m.FaFitPts == null) ? 1 : 0)
+                {
+                    case 1:
+                        return false;
+                    default:
+                        break;
+                }
+                for (i = 0; i < m.FaFitPts.Count; i++)
+                {
+                    pt = m.FaFitPts[i];
+                    switch (pt == null ? 1 : 0)
+                    {
+                        case 1:
+                            break;
+                        default:
+                            d = Math.Abs(pt.Gas - gas);
+                            switch ((d <= tol) && (d < best) && !double.IsNaN(pt.X) && !double.IsNaN(pt.Y)
+                                && ((gas > 0.05) || (pt.Gas <= 1.0)) ? 1 : 0)
+                            {
+                                case 1:
+                                    best = d;
+                                    hit = i;
+                                    break;
+                                default:
+                                    break;
+                            }
+                            break;
+                    }
+                }
+                switch (hit >= 0 ? 1 : 0)
+                {
+                    case 1:
+                        x = m.FaFitPts[hit].X;
+                        y = m.FaFitPts[hit].Y;
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+        }
+
+        private bool NoiseZeroAmp(out double x, out double y)
+        {
+            t_FaZeroSnap s;
+            x = double.NaN;
+            y = double.NaN;
+            switch (((Hub.State.Monitor != null) && Hub.State.Monitor.ChEn) ? 1 : 0)
+            {
+                case 1:
+                    return false;
+                default:
+                    break;
+            }
+            switch ((Hub.Cfg == null) || (Hub.Cfg.FaZeroHist == null) || (Hub.Cfg.FaZeroHist.Count < 1) ? 1 : 0)
+            {
+                case 1:
+                    return false;
+                default:
+                    break;
+            }
+            s = Hub.Cfg.FaZeroHist[0];
+            switch ((s == null) || (s.X <= 1.0) || (s.Y <= 1.0) ? 1 : 0)
+            {
+                case 1:
+                    return false;
+                default:
+                    x = s.X;
+                    y = s.Y;
+                    return true;
+            }
+        }
+
+        private string NoiseFsKey()
+        {
+            double x0;
+            double y0;
+            double xFs;
+            x0 = NoiseSig0();
+            y0 = NoiseRef0(double.NaN);
+            xFs = NoiseSigFs();
+            return NoiseConcFs().ToString("G7", CultureInfo.InvariantCulture)
+                + "," + (double.IsNaN(y0) ? "" : y0.ToString("G7", CultureInfo.InvariantCulture))
+                + "," + (double.IsNaN(x0) ? "" : x0.ToString("G7", CultureInfo.InvariantCulture))
+                + "," + (double.IsNaN(xFs) ? "" : xFs.ToString("G7", CultureInfo.InvariantCulture));
         }
 
         private string NoiseSrcKey()
