@@ -3101,14 +3101,22 @@ namespace Sf6.Wpf.Views
         {
             try
             {
-                WriteF32(ModbusRegisterMap.CalPolyAHAddr, a);
-                WriteF32(ModbusRegisterMap.CalPolyBHAddr, b);
-                WriteF32(ModbusRegisterMap.CalPolyCHAddr, c);
-                WriteI32(ModbusRegisterMap.PolyAHAddr, ModbusRegisterMap.PolyALAddr, a, ModbusRegisterMap.ConcTrimScale);
-                WriteI32(ModbusRegisterMap.PolyBHAddr, ModbusRegisterMap.PolyBLAddr, b, ModbusRegisterMap.ConcTrimScale);
-                WriteI32(ModbusRegisterMap.PolyCHAddr, ModbusRegisterMap.PolyCLAddr, c, ModbusRegisterMap.ConcTrimScale);
+                switch ((Hub != null) && (Hub.Cfg != null) && (Hub.Cfg.WorkMode == 4) ? 1 : 0)
+                {
+                    case 1:
+                        WriteF32(ModbusRegisterMap.CalPolyAHAddr, a);
+                        WriteF32(ModbusRegisterMap.CalPolyBHAddr, b);
+                        WriteF32(ModbusRegisterMap.CalPolyCHAddr, c);
+                        Note("已写多项式 0096–009B，公式=多项式");
+                        break;
+                    default:
+                        WriteI32(ModbusRegisterMap.PolyAHAddr, ModbusRegisterMap.PolyALAddr, a, ModbusRegisterMap.ConcTrimScale);
+                        WriteI32(ModbusRegisterMap.PolyBHAddr, ModbusRegisterMap.PolyBLAddr, b, ModbusRegisterMap.ConcTrimScale);
+                        WriteI32(ModbusRegisterMap.PolyCHAddr, ModbusRegisterMap.PolyCLAddr, c, ModbusRegisterMap.ConcTrimScale);
+                        Note("已写多项式 006C–0071，公式=多项式");
+                        break;
+                }
                 WritePack(new ushort[] { ModbusRegisterMap.ConcModelAddr }, new ushort[] { 1 });
-                Note("已写多项式 0096–009B，公式=多项式");
                 ReadBackAsync();
             }
             catch (Exception ex)

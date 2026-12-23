@@ -343,7 +343,7 @@ namespace ModbusASCIIClient.Services
         public bool AiReason = true;
         public bool AiAllPage;
         public bool AiAutoAlm;
-        /* 0=未选 1=单机 2=多机 3=718 4=DMT143 */
+        /* 0=未选 1=单机 2=多机 3=718 4=新寄存器 */
         public int WorkMode;
         /* 718 上位机 TEC 温补，与单传感器红外温补分开 */
         public bool TecCorrOn;
@@ -429,9 +429,9 @@ namespace ModbusASCIIClient.Services
         public double FaAlphaFit = 0.001;
         public double FaFitA;
         public double FaFitB;
-        public double FaPhysSpan = 0.6108;
-        public double FaPhysB = 0.009753;
-        public double FaPhysC = 0.80233;
+        public double FaPhysSpan;
+        public double FaPhysB;
+        public double FaPhysC;
         public double SplitFa = 0.255;
         public double SplitFa0;
         public double SplitGas = 100.0;
@@ -455,11 +455,11 @@ namespace ModbusASCIIClient.Services
         public double FaQuadB = 8.26e-5;
         public double FaQuadP = -0.003208;
         public double FaQuadQ = 0.011781;
-        public double FaQuadA0 = 9.606656e-5;
-        public double FaQuadA1 = -0.0026446222;
-        public double FaQuadA2 = 0.011961422;
-        public double FaQuadBt0 = -5.258224e-7;
-        public double FaQuadBt1 = -4.1467109e-5;
+        public double FaQuadA0 = 9.8968838e-5;
+        public double FaQuadA1 = -0.0017075873;
+        public double FaQuadA2 = 0.014483347;
+        public double FaQuadBt0 = -9.0628586e-7;
+        public double FaQuadBt1 = -5.5565344e-6;
         public int DriftKb;
         public double DriftK;
         public double DriftB;

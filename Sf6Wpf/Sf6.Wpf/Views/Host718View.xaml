@@ -172,12 +172,12 @@
                         </DockPanel>
                         <DockPanel Margin="0,4,0,0">
                             <Label Content="模型" Foreground="White" Width="52"/>
-                            <ComboBox x:Name="CmbConcModelHost" Width="150" SelectedIndex="2"
-                                      ToolTip="默认 2 分段反演；0 纯反演 0054；1 三次多项式 0073。分段低段满量程 007A，段位 007B">
-                                <ComboBoxItem Content="0 纯反演"/>
-                                <ComboBoxItem Content="1 三次多项式"/>
-                                <ComboBoxItem Content="2 分段反演"/>
-                                <ComboBoxItem Content="3 分段反演"/>
+                            <ComboBox x:Name="CmbConcModelHost" Width="150" SelectedIndex="0"
+                                      ToolTip="0 反演 0054；1 多项式 0073；2 和 3 都是双反演，分界 100 ppm，段位 007B">
+                                <ComboBoxItem Content="0 反演"/>
+                                <ComboBoxItem Content="1 多项式"/>
+                                <ComboBoxItem Content="2 双反演"/>
+                                <ComboBoxItem Content="3 双反演"/>
                             </ComboBox>
                             <TextBlock x:Name="LblSpanReg" Text="Span 0054" Foreground="#FFDC00"
                                        VerticalAlignment="Center" Margin="8,0,0,0"/>
