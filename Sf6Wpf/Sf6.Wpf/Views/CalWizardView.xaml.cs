@@ -3101,11 +3101,14 @@ namespace Sf6.Wpf.Views
         {
             try
             {
+                WriteF32(ModbusRegisterMap.CalPolyAHAddr, a);
+                WriteF32(ModbusRegisterMap.CalPolyBHAddr, b);
+                WriteF32(ModbusRegisterMap.CalPolyCHAddr, c);
                 WriteI32(ModbusRegisterMap.PolyAHAddr, ModbusRegisterMap.PolyALAddr, a, ModbusRegisterMap.ConcTrimScale);
                 WriteI32(ModbusRegisterMap.PolyBHAddr, ModbusRegisterMap.PolyBLAddr, b, ModbusRegisterMap.ConcTrimScale);
                 WriteI32(ModbusRegisterMap.PolyCHAddr, ModbusRegisterMap.PolyCLAddr, c, ModbusRegisterMap.ConcTrimScale);
                 WritePack(new ushort[] { ModbusRegisterMap.ConcModelAddr }, new ushort[] { 1 });
-                Note("已写多项式 006C–0071，公式=多项式");
+                Note("已写多项式 0096–009B，公式=多项式");
                 ReadBackAsync();
             }
             catch (Exception ex)
@@ -3431,6 +3434,14 @@ namespace Sf6.Wpf.Views
             {
                 Note("写通道失败: " + ex.Message);
             }
+        }
+
+        private void WriteF32(ushort hiAddr, double v)
+        {
+            ushort hi;
+            ushort lo;
+            TempCorr.F32Split((float)v, out hi, out lo);
+            WritePack(new ushort[] { hiAddr, (ushort)(hiAddr + 1) }, new ushort[] { hi, lo });
         }
 
         private void WriteI32(ushort hiAddr, ushort loAddr, double v, double scale)

@@ -83,6 +83,7 @@ namespace Sf6.Wpf
         public string Sn = "";
         public string Ver = "";
         public int Filt;
+        public t_CalCoef Coef;
     }
 
     /* 浓度算法整包。只含算法页的数，不含串口和滤波。 */
@@ -155,6 +156,49 @@ namespace Sf6.Wpf
     {
         public string Kind = "sf6-regs";
         public t_RegFileItem[] Items;
+    }
+
+    /* 探头 006A / 0074 / 007A 与 0090–00B1 浓度系数。 */
+    public sealed class t_CalCoef
+    {
+        public int Model;
+        public int ModelOk;
+        public float InvSpan;
+        public float InvB;
+        public float InvC;
+        public int InvOk;
+        public float PolyA;
+        public float PolyB;
+        public float PolyC;
+        public int PolyOk;
+        public float HiSpan;
+        public float HiB;
+        public float HiC;
+        public int HiOk;
+        public float LoSpan;
+        public float LoB;
+        public float LoC;
+        public int LoOk;
+        public float A0;
+        public float A1;
+        public float A2;
+        public float B0;
+        public float B1;
+        public int DriftOk;
+        public double T0;
+        public int T0Ok;
+        public double SplitGas;
+        public int SplitOk;
+        public double AlphaPhys;
+        public int AlphaPhysOk;
+        public double AlphaFit;
+        public int AlphaFitOk;
+        public double GainPhys;
+        public int GainPhysOk;
+        public double GainFit;
+        public int GainFitOk;
+        public double ZeroBias;
+        public int ZeroBiasOk;
     }
 
     // ==================== 区域：主窗口 ====================
@@ -2478,11 +2522,11 @@ namespace Sf6.Wpf
         private void BtnFaQuadFill_Click(object sender, RoutedEventArgs e)
         {
             TxtFaQuadT0.Text = "25";
-            TxtFaQuadA0.Text = "9.8968838e-5";
-            TxtFaQuadA1.Text = "-0.0017075873";
-            TxtFaQuadA2.Text = "0.014483347";
-            TxtFaQuadBt0.Text = "-9.0628586e-7";
-            TxtFaQuadBt1.Text = "-5.5565344e-6";
+            TxtFaQuadA0.Text = "9.606656e-5";
+            TxtFaQuadA1.Text = "-0.0026446222";
+            TxtFaQuadA2.Text = "0.011961422";
+            TxtFaQuadBt0.Text = "-5.258224e-7";
+            TxtFaQuadBt1.Text = "-4.1467109e-5";
             switch (TxtDriftA0 != null ? 1 : 0)
             {
                 case 1:
@@ -2502,7 +2546,7 @@ namespace Sf6.Wpf
                 + " α2=" + TxtFaQuadA2.Text
                 + " β0=" + TxtFaQuadBt0.Text
                 + " β1=" + TxtFaQuadBt1.Text);
-            Tip("已填入温漂 α/β。寄存器页 00F0–00F9 已同步，写入探头需再点写入。");
+            Tip("已填入温漂 α/β。寄存器页 00A8–00B1 已同步，写入探头需再点写入。");
         }
 
         private void SyncFaQuadToDrift()
@@ -2530,21 +2574,26 @@ namespace Sf6.Wpf
                     SyncFaQuadToDrift();
                     ok = 1;
                     ok = (PutDrift(TxtDriftA0, TxtFaQuadA0,
-                        ModbusRegisterMap.DriftA0HAddr, ModbusRegisterMap.DriftA0LAddr, "温漂α0") == 1) ? ok : 0;
+                        ModbusRegisterMap.Fa2tA0HAddr, ModbusRegisterMap.DriftA0HAddr,
+                        ModbusRegisterMap.DriftA0LAddr, "温漂α0") == 1) ? ok : 0;
                     ok = (PutDrift(TxtDriftA1, TxtFaQuadA1,
-                        ModbusRegisterMap.DriftA1HAddr, ModbusRegisterMap.DriftA1LAddr, "温漂α1") == 1) ? ok : 0;
+                        ModbusRegisterMap.Fa2tA1HAddr, ModbusRegisterMap.DriftA1HAddr,
+                        ModbusRegisterMap.DriftA1LAddr, "温漂α1") == 1) ? ok : 0;
                     ok = (PutDrift(TxtDriftA2, TxtFaQuadA2,
-                        ModbusRegisterMap.DriftA2HAddr, ModbusRegisterMap.DriftA2LAddr, "温漂α2") == 1) ? ok : 0;
+                        ModbusRegisterMap.Fa2tA2HAddr, ModbusRegisterMap.DriftA2HAddr,
+                        ModbusRegisterMap.DriftA2LAddr, "温漂α2") == 1) ? ok : 0;
                     ok = (PutDrift(TxtDriftB0, TxtFaQuadBt0,
-                        ModbusRegisterMap.DriftB0HAddr, ModbusRegisterMap.DriftB0LAddr, "温漂β0") == 1) ? ok : 0;
+                        ModbusRegisterMap.Fa2tB0HAddr, ModbusRegisterMap.DriftB0HAddr,
+                        ModbusRegisterMap.DriftB0LAddr, "温漂β0") == 1) ? ok : 0;
                     ok = (PutDrift(TxtDriftB1, TxtFaQuadBt1,
-                        ModbusRegisterMap.DriftB1HAddr, ModbusRegisterMap.DriftB1LAddr, "温漂β1") == 1) ? ok : 0;
+                        ModbusRegisterMap.Fa2tB1HAddr, ModbusRegisterMap.DriftB1HAddr,
+                        ModbusRegisterMap.DriftB1LAddr, "温漂β1") == 1) ? ok : 0;
                     switch (ok)
                     {
                         case 1:
                             Hub.Hub_RecOp("写寄存器", "温漂αβ", CurTab());
                             await ReadDriftRegsAsync();
-                            Tip("温漂 α/β 已写入 00F0–00F9，并已读回。");
+                            Tip("温漂 α/β 已写入 00A8–00B1，并已读回。");
                             break;
                         default:
                             Tip("温漂系数请填十进制物理量");
@@ -2562,7 +2611,7 @@ namespace Sf6.Wpf
             {
                 case 1:
                     await ReadDriftRegsAsync();
-                    Tip("已从 00F0–00F9 读回温漂 α/β。");
+                    Tip("已从探头读回温漂 α/β。");
                     break;
                 default:
                     break;
@@ -2571,10 +2620,12 @@ namespace Sf6.Wpf
 
         private async Task ReadDriftRegsAsync()
         {
+            t_CalCoef coef;
             string[] hi;
             string[] lo;
             ushort[] addr;
             int i;
+            coef = new t_CalCoef();
             hi = new string[5];
             lo = new string[5];
             addr = new ushort[]
@@ -2590,18 +2641,34 @@ namespace Sf6.Wpf
             {
                 await Task.Run(() =>
                 {
-                    for (i = 0; i < 5; i++)
+                    GrabDriftCoef(coef);
+                    switch (coef.DriftOk)
                     {
-                        hi[i] = ReadOptText(addr[i * 2], 2);
-                        lo[i] = ReadOptText(addr[i * 2 + 1], 2);
+                        case 1:
+                            break;
+                        default:
+                            for (i = 0; i < 5; i++)
+                            {
+                                hi[i] = ReadOptText(addr[i * 2], 2);
+                                lo[i] = ReadOptText(addr[i * 2 + 1], 2);
+                            }
+                            break;
                     }
                 });
-                SetDriftHl(TxtDriftA0H, TxtDriftA0L, hi[0], lo[0]);
-                SetDriftHl(TxtDriftA1H, TxtDriftA1L, hi[1], lo[1]);
-                SetDriftHl(TxtDriftA2H, TxtDriftA2L, hi[2], lo[2]);
-                SetDriftHl(TxtDriftB0H, TxtDriftB0L, hi[3], lo[3]);
-                SetDriftHl(TxtDriftB1H, TxtDriftB1L, hi[4], lo[4]);
-                FillDriftFromHl();
+                switch (coef.DriftOk)
+                {
+                    case 1:
+                        ApplyDriftCoef(coef);
+                        break;
+                    default:
+                        SetDriftHl(TxtDriftA0H, TxtDriftA0L, hi[0], lo[0]);
+                        SetDriftHl(TxtDriftA1H, TxtDriftA1L, hi[1], lo[1]);
+                        SetDriftHl(TxtDriftA2H, TxtDriftA2L, hi[2], lo[2]);
+                        SetDriftHl(TxtDriftB0H, TxtDriftB0L, hi[3], lo[3]);
+                        SetDriftHl(TxtDriftB1H, TxtDriftB1L, hi[4], lo[4]);
+                        FillDriftFromHl();
+                        break;
+                }
                 Log("温漂寄存器已读取 α0=" + ((TxtFaQuadA0 != null) ? TxtFaQuadA0.Text : "")
                     + " α1=" + ((TxtFaQuadA1 != null) ? TxtFaQuadA1.Text : "")
                     + " α2=" + ((TxtFaQuadA2 != null) ? TxtFaQuadA2.Text : "")
@@ -3146,11 +3213,11 @@ namespace Sf6.Wpf
                 case 1:
                     m.FaQuadOn = ChkFaQuad.IsChecked == true;
                     m.FaQuadT0 = ParseDouble(TxtFaQuadT0.Text, 25);
-                    m.FaQuadA0 = ParseDouble(TxtFaQuadA0.Text, 9.8968838e-5);
-                    m.FaQuadA1 = ParseDouble(TxtFaQuadA1.Text, -0.0017075873);
-                    m.FaQuadA2 = ParseDouble(TxtFaQuadA2.Text, 0.014483347);
-                    m.FaQuadBt0 = ParseDouble(TxtFaQuadBt0.Text, -9.0628586e-7);
-                    m.FaQuadBt1 = ParseDouble(TxtFaQuadBt1.Text, -5.5565344e-6);
+                    m.FaQuadA0 = ParseDouble(TxtFaQuadA0.Text, 9.606656e-5);
+                    m.FaQuadA1 = ParseDouble(TxtFaQuadA1.Text, -0.0026446222);
+                    m.FaQuadA2 = ParseDouble(TxtFaQuadA2.Text, 0.011961422);
+                    m.FaQuadBt0 = ParseDouble(TxtFaQuadBt0.Text, -5.258224e-7);
+                    m.FaQuadBt1 = ParseDouble(TxtFaQuadBt1.Text, -4.1467109e-5);
                     break;
                 default:
                     break;
@@ -5005,6 +5072,42 @@ namespace Sf6.Wpf
             Hub.Hub_RecOp("FA", "导入算法", CurTab());
             Tip("算法已导入。跳过 " + skip.ToString(CultureInfo.InvariantCulture) + " 项");
             UiDirty = true;
+        }
+
+        private async void BtnFaAlgoFromProbe_Click(object sender, RoutedEventArgs e)
+        {
+            t_CalCoef coef;
+            switch (NeedLink() ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            switch (FaSampOn)
+            {
+                case 1:
+                    Tip("请等采点结束，或先点停止");
+                    return;
+                default:
+                    break;
+            }
+            coef = new t_CalCoef();
+            Tip("正在从探头导入浓度算法…");
+            try
+            {
+                await Task.Run(() =>
+                {
+                    GrabCalCoef(coef);
+                });
+                ApplyCalCoef(coef);
+                Hub.Hub_RecOp("FA", "一键导入", CurTab());
+                Tip(CalCoefTip(coef));
+            }
+            catch (Exception ex)
+            {
+                Tip("从探头导入失败: " + ex.Message);
+            }
         }
 
         private void BtnRegPackSave_Click(object sender, RoutedEventArgs e)
@@ -8525,44 +8628,85 @@ namespace Sf6.Wpf
                                 ModbusRegisterMap.ActTcBHAddr, ModbusRegisterMap.ActTcBLAddr, "ACT B");
                             await FinishOptWrite(ok, "ACT B");
                             break;
+                        case "calinvspan":
+                            ok = PutF32(TxtCalInvSpan, ModbusRegisterMap.CalInvSpanHAddr, "纯反演Span");
+                            await FinishF32Write(ok, "纯反演Span");
+                            break;
+                        case "calinvb":
+                            ok = PutF32(TxtCalInvB, ModbusRegisterMap.CalInvBHAddr, "纯反演b");
+                            await FinishF32Write(ok, "纯反演b");
+                            break;
+                        case "calinvc":
+                            ok = PutF32(TxtCalInvC, ModbusRegisterMap.CalInvCHAddr, "纯反演c");
+                            await FinishF32Write(ok, "纯反演c");
+                            break;
                         case "polya":
-                            ok = PutOptI32(TxtPolyA, ModbusRegisterMap.ConcTrimScale,
+                            ok = PutPolyF32(TxtPolyA, ModbusRegisterMap.CalPolyAHAddr,
                                 ModbusRegisterMap.PolyAHAddr, ModbusRegisterMap.PolyALAddr, "拟合a");
                             await FinishPolyWrite(ok, "拟合a");
                             break;
                         case "polyb":
-                            ok = PutOptI32(TxtPolyB, ModbusRegisterMap.ConcTrimScale,
+                            ok = PutPolyF32(TxtPolyB, ModbusRegisterMap.CalPolyBHAddr,
                                 ModbusRegisterMap.PolyBHAddr, ModbusRegisterMap.PolyBLAddr, "拟合b");
                             await FinishPolyWrite(ok, "拟合b");
                             break;
                         case "polyc":
-                            ok = PutOptI32(TxtPolyC, ModbusRegisterMap.ConcTrimScale,
+                            ok = PutPolyF32(TxtPolyC, ModbusRegisterMap.CalPolyCHAddr,
                                 ModbusRegisterMap.PolyCHAddr, ModbusRegisterMap.PolyCLAddr, "拟合c");
                             await FinishPolyWrite(ok, "拟合c");
                             break;
+                        case "calhispan":
+                            ok = PutF32(TxtCalHiSpan, ModbusRegisterMap.CalHiSpanHAddr, "高段Span");
+                            await FinishF32Write(ok, "高段Span");
+                            break;
+                        case "calhib":
+                            ok = PutF32(TxtCalHiB, ModbusRegisterMap.CalHiBHAddr, "高段b");
+                            await FinishF32Write(ok, "高段b");
+                            break;
+                        case "calhic":
+                            ok = PutF32(TxtCalHiC, ModbusRegisterMap.CalHiCHAddr, "高段c");
+                            await FinishF32Write(ok, "高段c");
+                            break;
+                        case "callospan":
+                            ok = PutF32(TxtCalLoSpan, ModbusRegisterMap.CalLoSpanHAddr, "低段Span");
+                            await FinishF32Write(ok, "低段Span");
+                            break;
+                        case "callob":
+                            ok = PutF32(TxtCalLoB, ModbusRegisterMap.CalLoBHAddr, "低段b");
+                            await FinishF32Write(ok, "低段b");
+                            break;
+                        case "calloc":
+                            ok = PutF32(TxtCalLoC, ModbusRegisterMap.CalLoCHAddr, "低段c");
+                            await FinishF32Write(ok, "低段c");
+                            break;
                         case "drifta0":
                             ok = PutDrift(TxtDriftA0, TxtFaQuadA0,
-                                ModbusRegisterMap.DriftA0HAddr, ModbusRegisterMap.DriftA0LAddr, "温漂α0");
+                                ModbusRegisterMap.Fa2tA0HAddr, ModbusRegisterMap.DriftA0HAddr,
+                                ModbusRegisterMap.DriftA0LAddr, "温漂α0");
                             await FinishOptWrite(ok, "温漂α0");
                             break;
                         case "drifta1":
                             ok = PutDrift(TxtDriftA1, TxtFaQuadA1,
-                                ModbusRegisterMap.DriftA1HAddr, ModbusRegisterMap.DriftA1LAddr, "温漂α1");
+                                ModbusRegisterMap.Fa2tA1HAddr, ModbusRegisterMap.DriftA1HAddr,
+                                ModbusRegisterMap.DriftA1LAddr, "温漂α1");
                             await FinishOptWrite(ok, "温漂α1");
                             break;
                         case "drifta2":
                             ok = PutDrift(TxtDriftA2, TxtFaQuadA2,
-                                ModbusRegisterMap.DriftA2HAddr, ModbusRegisterMap.DriftA2LAddr, "温漂α2");
+                                ModbusRegisterMap.Fa2tA2HAddr, ModbusRegisterMap.DriftA2HAddr,
+                                ModbusRegisterMap.DriftA2LAddr, "温漂α2");
                             await FinishOptWrite(ok, "温漂α2");
                             break;
                         case "driftb0":
                             ok = PutDrift(TxtDriftB0, TxtFaQuadBt0,
-                                ModbusRegisterMap.DriftB0HAddr, ModbusRegisterMap.DriftB0LAddr, "温漂β0");
+                                ModbusRegisterMap.Fa2tB0HAddr, ModbusRegisterMap.DriftB0HAddr,
+                                ModbusRegisterMap.DriftB0LAddr, "温漂β0");
                             await FinishOptWrite(ok, "温漂β0");
                             break;
                         case "driftb1":
                             ok = PutDrift(TxtDriftB1, TxtFaQuadBt1,
-                                ModbusRegisterMap.DriftB1HAddr, ModbusRegisterMap.DriftB1LAddr, "温漂β1");
+                                ModbusRegisterMap.Fa2tB1HAddr, ModbusRegisterMap.DriftB1HAddr,
+                                ModbusRegisterMap.DriftB1LAddr, "温漂β1");
                             await FinishOptWrite(ok, "温漂β1");
                             break;
                         case "invblo":
@@ -8950,6 +9094,8 @@ namespace Sf6.Wpf
             s.Ver = ReadU16(ModbusRegisterMap.VerAddr).ToString(CultureInfo.InvariantCulture)
                 + "." + ReadU16(ModbusRegisterMap.Ver2Addr).ToString(CultureInfo.InvariantCulture);
             s.Filt = ProbeReg.Pr_FiltMode(ReadU16(ModbusRegisterMap.ConcFiltAddr));
+            s.Coef = new t_CalCoef();
+            GrabCalCoef(s.Coef);
             return s;
         }
 
@@ -8972,6 +9118,7 @@ namespace Sf6.Wpf
             FillOptFromHl();
             FillPolyFromHl();
             FillDriftFromHl();
+            ApplyCalCoef(s.Coef);
             FillZeroTc();
             CmbRegFilt.SelectedIndex = s.Filt;
             TxtPtc2.Text = string.IsNullOrWhiteSpace(TxtRegPtc.Text) ? "—" : TxtRegPtc.Text;
@@ -9078,22 +9225,23 @@ namespace Sf6.Wpf
                 ModbusRegisterMap.ActTcAHAddr, ModbusRegisterMap.ActTcALAddr, "ACT A");
             AddOptPair(xs, TxtOptActB, ModbusRegisterMap.OptBScale,
                 ModbusRegisterMap.ActTcBHAddr, ModbusRegisterMap.ActTcBLAddr, "ACT B");
-            AddOptPair(xs, TxtPolyA, ModbusRegisterMap.ConcTrimScale,
-                ModbusRegisterMap.PolyAHAddr, ModbusRegisterMap.PolyALAddr, "拟合a");
-            AddOptPair(xs, TxtPolyB, ModbusRegisterMap.ConcTrimScale,
-                ModbusRegisterMap.PolyBHAddr, ModbusRegisterMap.PolyBLAddr, "拟合b");
-            AddOptPair(xs, TxtPolyC, ModbusRegisterMap.ConcTrimScale,
-                ModbusRegisterMap.PolyCHAddr, ModbusRegisterMap.PolyCLAddr, "拟合c");
-            AddOptPair(xs, TxtDriftA0, ModbusRegisterMap.DriftScale,
-                ModbusRegisterMap.DriftA0HAddr, ModbusRegisterMap.DriftA0LAddr, "温漂α0");
-            AddOptPair(xs, TxtDriftA1, ModbusRegisterMap.DriftScale,
-                ModbusRegisterMap.DriftA1HAddr, ModbusRegisterMap.DriftA1LAddr, "温漂α1");
-            AddOptPair(xs, TxtDriftA2, ModbusRegisterMap.DriftScale,
-                ModbusRegisterMap.DriftA2HAddr, ModbusRegisterMap.DriftA2LAddr, "温漂α2");
-            AddOptPair(xs, TxtDriftB0, ModbusRegisterMap.DriftScale,
-                ModbusRegisterMap.DriftB0HAddr, ModbusRegisterMap.DriftB0LAddr, "温漂β0");
-            AddOptPair(xs, TxtDriftB1, ModbusRegisterMap.DriftScale,
-                ModbusRegisterMap.DriftB1HAddr, ModbusRegisterMap.DriftB1LAddr, "温漂β1");
+            AddF32Pair(xs, TxtCalInvSpan, ModbusRegisterMap.CalInvSpanHAddr, "纯反演Span");
+            AddF32Pair(xs, TxtCalInvB, ModbusRegisterMap.CalInvBHAddr, "纯反演b");
+            AddF32Pair(xs, TxtCalInvC, ModbusRegisterMap.CalInvCHAddr, "纯反演c");
+            AddF32Pair(xs, TxtPolyA, ModbusRegisterMap.CalPolyAHAddr, "拟合a");
+            AddF32Pair(xs, TxtPolyB, ModbusRegisterMap.CalPolyBHAddr, "拟合b");
+            AddF32Pair(xs, TxtPolyC, ModbusRegisterMap.CalPolyCHAddr, "拟合c");
+            AddF32Pair(xs, TxtCalHiSpan, ModbusRegisterMap.CalHiSpanHAddr, "高段Span");
+            AddF32Pair(xs, TxtCalHiB, ModbusRegisterMap.CalHiBHAddr, "高段b");
+            AddF32Pair(xs, TxtCalHiC, ModbusRegisterMap.CalHiCHAddr, "高段c");
+            AddF32Pair(xs, TxtCalLoSpan, ModbusRegisterMap.CalLoSpanHAddr, "低段Span");
+            AddF32Pair(xs, TxtCalLoB, ModbusRegisterMap.CalLoBHAddr, "低段b");
+            AddF32Pair(xs, TxtCalLoC, ModbusRegisterMap.CalLoCHAddr, "低段c");
+            AddF32Pair(xs, TxtDriftA0, ModbusRegisterMap.Fa2tA0HAddr, "温漂α0");
+            AddF32Pair(xs, TxtDriftA1, ModbusRegisterMap.Fa2tA1HAddr, "温漂α1");
+            AddF32Pair(xs, TxtDriftA2, ModbusRegisterMap.Fa2tA2HAddr, "温漂α2");
+            AddF32Pair(xs, TxtDriftB0, ModbusRegisterMap.Fa2tB0HAddr, "温漂β0");
+            AddF32Pair(xs, TxtDriftB1, ModbusRegisterMap.Fa2tB1HAddr, "温漂β1");
             return xs.ToArray();
         }
 
@@ -9235,10 +9383,18 @@ namespace Sf6.Wpf
             }
         }
 
-        private int PutDrift(TextBox box, TextBox faBox, ushort hiAddr, ushort loAddr, string name)
+        private int PutDrift(TextBox box, TextBox faBox, ushort newHi, ushort oldHi, ushort oldLo, string name)
         {
             int ok;
-            ok = PutOptI32(box, ModbusRegisterMap.DriftScale, hiAddr, loAddr, name);
+            ok = PutF32(box, newHi, name);
+            switch (ok)
+            {
+                case 1:
+                    break;
+                default:
+                    ok = PutOptI32(box, ModbusRegisterMap.DriftScale, oldHi, oldLo, name);
+                    break;
+            }
             switch ((ok == 1) && (faBox != null) && (box != null) ? 1 : 0)
             {
                 case 1:
@@ -9249,6 +9405,580 @@ namespace Sf6.Wpf
                     break;
             }
             return ok;
+        }
+
+        private int PutF32(TextBox box, ushort hiAddr, string name)
+        {
+            float v;
+            ushort hi;
+            ushort lo;
+            int ok;
+            v = 0;
+            ok = 0;
+            switch ((box != null) && float.TryParse((box.Text ?? "").Trim(),
+                NumberStyles.Float, CultureInfo.InvariantCulture, out v)
+                && !float.IsNaN(v) && !float.IsInfinity(v) ? 1 : 0)
+            {
+                case 1:
+                    TempCorr.F32Split(v, out hi, out lo);
+                    ok = PutReg(new t_RegW { Addr = hiAddr, Val = hi, Name = name + "高" });
+                    ok = (PutReg(new t_RegW
+                    {
+                        Addr = (ushort)(hiAddr + 1),
+                        Val = lo,
+                        Name = name + "低"
+                    }) == 1) ? ok : 0;
+                    break;
+                default:
+                    break;
+            }
+            return ok;
+        }
+
+        private int PutPolyF32(TextBox box, ushort newHi, ushort oldHi, ushort oldLo, string name)
+        {
+            int ok;
+            ok = PutF32(box, newHi, name);
+            switch (ok)
+            {
+                case 1:
+                    break;
+                default:
+                    ok = PutOptI32(box, ModbusRegisterMap.ConcTrimScale, oldHi, oldLo, name);
+                    break;
+            }
+            return ok;
+        }
+
+        private static void AddF32Pair(List<t_RegW> xs, TextBox box, ushort hiAddr, string name)
+        {
+            float v;
+            ushort hi;
+            ushort lo;
+            v = 0;
+            switch ((box != null) && float.TryParse((box.Text ?? "").Trim(),
+                NumberStyles.Float, CultureInfo.InvariantCulture, out v)
+                && !float.IsNaN(v) && !float.IsInfinity(v) ? 1 : 0)
+            {
+                case 1:
+                    TempCorr.F32Split(v, out hi, out lo);
+                    xs.Add(new t_RegW { Addr = hiAddr, Val = hi, Name = name + "高" });
+                    xs.Add(new t_RegW { Addr = (ushort)(hiAddr + 1), Val = lo, Name = name + "低" });
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private async Task FinishF32Write(int ok, string name)
+        {
+            switch (ok)
+            {
+                case 1:
+                    Hub.Hub_RecOp("写寄存器", name, CurTab());
+                    await ReadRegsAsync();
+                    break;
+                default:
+                    Tip(name + " 请填十进制物理量");
+                    break;
+            }
+        }
+
+        private int TryReadU16(ushort addr, out ushort v)
+        {
+            short raw;
+            int ok;
+            v = 0;
+            ok = 0;
+            switch (Hub.Proto.TryReadOnce(addr, out raw))
+            {
+                case 1:
+                    v = (ushort)raw;
+                    Hub.State.RegMiss.Ok(addr);
+                    ok = 1;
+                    break;
+                default:
+                    NoteOptFail(addr);
+                    break;
+            }
+            return ok;
+        }
+
+        private int TryReadF32(ushort hiAddr, out float v)
+        {
+            ushort hi;
+            ushort lo;
+            int ok;
+            v = 0;
+            ok = 0;
+            hi = 0;
+            lo = 0;
+            switch ((TryReadU16(hiAddr, out hi) == 1)
+                && (TryReadU16((ushort)(hiAddr + 1), out lo) == 1) ? 1 : 0)
+            {
+                case 1:
+                    v = TempCorr.F32Join(hi, lo);
+                    switch (float.IsNaN(v) || float.IsInfinity(v) ? 1 : 0)
+                    {
+                        case 1:
+                            break;
+                        default:
+                            ok = 1;
+                            break;
+                    }
+                    break;
+                default:
+                    break;
+            }
+            return ok;
+        }
+
+        private int TryReadI32Scale(ushort hiAddr, double scale, out double v)
+        {
+            ushort hi;
+            ushort lo;
+            int n;
+            int ok;
+            v = 0;
+            ok = 0;
+            hi = 0;
+            lo = 0;
+            switch ((TryReadU16(hiAddr, out hi) == 1)
+                && (TryReadU16((ushort)(hiAddr + 1), out lo) == 1) ? 1 : 0)
+            {
+                case 1:
+                    n = TempCorr.PtcJoinI32(hi, lo);
+                    v = n / scale;
+                    ok = 1;
+                    break;
+                default:
+                    break;
+            }
+            return ok;
+        }
+
+        private void GrabPolyCoef(t_CalCoef coef)
+        {
+            double a;
+            double b;
+            double c;
+            a = 0;
+            b = 0;
+            c = 0;
+            coef.PolyOk = 0;
+            switch ((TryReadF32(ModbusRegisterMap.CalPolyAHAddr, out coef.PolyA) == 1)
+                && (TryReadF32(ModbusRegisterMap.CalPolyBHAddr, out coef.PolyB) == 1)
+                && (TryReadF32(ModbusRegisterMap.CalPolyCHAddr, out coef.PolyC) == 1) ? 1 : 0)
+            {
+                case 1:
+                    coef.PolyOk = 1;
+                    break;
+                default:
+                    switch ((TryReadI32Scale(ModbusRegisterMap.PolyAHAddr, ModbusRegisterMap.ConcTrimScale, out a) == 1)
+                        && (TryReadI32Scale(ModbusRegisterMap.PolyBHAddr, ModbusRegisterMap.ConcTrimScale, out b) == 1)
+                        && (TryReadI32Scale(ModbusRegisterMap.PolyCHAddr, ModbusRegisterMap.ConcTrimScale, out c) == 1) ? 1 : 0)
+                    {
+                        case 1:
+                            coef.PolyA = (float)a;
+                            coef.PolyB = (float)b;
+                            coef.PolyC = (float)c;
+                            coef.PolyOk = 1;
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        private void GrabDriftCoef(t_CalCoef coef)
+        {
+            double a0;
+            double a1;
+            double a2;
+            double b0;
+            double b1;
+            a0 = 0;
+            a1 = 0;
+            a2 = 0;
+            b0 = 0;
+            b1 = 0;
+            coef.DriftOk = 0;
+            switch ((TryReadF32(ModbusRegisterMap.Fa2tA0HAddr, out coef.A0) == 1)
+                && (TryReadF32(ModbusRegisterMap.Fa2tA1HAddr, out coef.A1) == 1)
+                && (TryReadF32(ModbusRegisterMap.Fa2tA2HAddr, out coef.A2) == 1)
+                && (TryReadF32(ModbusRegisterMap.Fa2tB0HAddr, out coef.B0) == 1)
+                && (TryReadF32(ModbusRegisterMap.Fa2tB1HAddr, out coef.B1) == 1) ? 1 : 0)
+            {
+                case 1:
+                    coef.DriftOk = 1;
+                    break;
+                default:
+                    switch ((TryReadI32Scale(ModbusRegisterMap.DriftA0HAddr, ModbusRegisterMap.DriftScale, out a0) == 1)
+                        && (TryReadI32Scale(ModbusRegisterMap.DriftA1HAddr, ModbusRegisterMap.DriftScale, out a1) == 1)
+                        && (TryReadI32Scale(ModbusRegisterMap.DriftA2HAddr, ModbusRegisterMap.DriftScale, out a2) == 1)
+                        && (TryReadI32Scale(ModbusRegisterMap.DriftB0HAddr, ModbusRegisterMap.DriftScale, out b0) == 1)
+                        && (TryReadI32Scale(ModbusRegisterMap.DriftB1HAddr, ModbusRegisterMap.DriftScale, out b1) == 1) ? 1 : 0)
+                    {
+                        case 1:
+                            coef.A0 = (float)a0;
+                            coef.A1 = (float)a1;
+                            coef.A2 = (float)a2;
+                            coef.B0 = (float)b0;
+                            coef.B1 = (float)b1;
+                            coef.DriftOk = 1;
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        private void GrabCalCoef(t_CalCoef coef)
+        {
+            ushort raw;
+            short sraw;
+            raw = 0;
+            sraw = 0;
+            switch (coef == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            switch (TryReadU16(ModbusRegisterMap.ConcModelAddr, out raw))
+            {
+                case 1:
+                    coef.Model = raw;
+                    coef.ModelOk = 1;
+                    break;
+                default:
+                    break;
+            }
+            switch ((TryReadF32(ModbusRegisterMap.CalInvSpanHAddr, out coef.InvSpan) == 1)
+                && (TryReadF32(ModbusRegisterMap.CalInvBHAddr, out coef.InvB) == 1)
+                && (TryReadF32(ModbusRegisterMap.CalInvCHAddr, out coef.InvC) == 1) ? 1 : 0)
+            {
+                case 1:
+                    coef.InvOk = 1;
+                    break;
+                default:
+                    break;
+            }
+            GrabPolyCoef(coef);
+            switch ((TryReadF32(ModbusRegisterMap.CalHiSpanHAddr, out coef.HiSpan) == 1)
+                && (TryReadF32(ModbusRegisterMap.CalHiBHAddr, out coef.HiB) == 1)
+                && (TryReadF32(ModbusRegisterMap.CalHiCHAddr, out coef.HiC) == 1) ? 1 : 0)
+            {
+                case 1:
+                    coef.HiOk = 1;
+                    break;
+                default:
+                    break;
+            }
+            switch ((TryReadF32(ModbusRegisterMap.CalLoSpanHAddr, out coef.LoSpan) == 1)
+                && (TryReadF32(ModbusRegisterMap.CalLoBHAddr, out coef.LoB) == 1)
+                && (TryReadF32(ModbusRegisterMap.CalLoCHAddr, out coef.LoC) == 1) ? 1 : 0)
+            {
+                case 1:
+                    coef.LoOk = 1;
+                    break;
+                default:
+                    break;
+            }
+            GrabDriftCoef(coef);
+            switch (TryReadU16(ModbusRegisterMap.FitT0Addr, out raw))
+            {
+                case 1:
+                    coef.T0 = raw / ModbusRegisterMap.FitT0Scale;
+                    coef.T0Ok = ((coef.T0 >= 1.0) && (coef.T0 <= 80.0)) ? 1 : 0;
+                    break;
+                default:
+                    break;
+            }
+            switch (TryReadU16(ModbusRegisterMap.SegLoFsAddr, out raw))
+            {
+                case 1:
+                    coef.SplitGas = raw / 100.0;
+                    coef.SplitOk = (coef.SplitGas > 1.0) ? 1 : 0;
+                    break;
+                default:
+                    break;
+            }
+            switch (Hub.Proto.TryReadOnce(ModbusRegisterMap.ConcTrimAddr, out sraw))
+            {
+                case 1:
+                    coef.AlphaPhys = sraw / ModbusRegisterMap.ConcTrimScale;
+                    coef.AlphaPhysOk = 1;
+                    break;
+                default:
+                    break;
+            }
+            switch (Hub.Proto.TryReadOnce(ModbusRegisterMap.FitAlphaAddr, out sraw))
+            {
+                case 1:
+                    coef.AlphaFit = sraw / ModbusRegisterMap.ConcTrimScale;
+                    coef.AlphaFitOk = 1;
+                    break;
+                default:
+                    break;
+            }
+            switch (TryReadU16(ModbusRegisterMap.FullAddr, out raw))
+            {
+                case 1:
+                    coef.GainPhys = raw;
+                    coef.GainPhysOk = (raw > 0) ? 1 : 0;
+                    break;
+                default:
+                    break;
+            }
+            switch (TryReadU16(ModbusRegisterMap.FitGainAddr, out raw))
+            {
+                case 1:
+                    coef.GainFit = raw;
+                    coef.GainFitOk = (raw > 0) ? 1 : 0;
+                    break;
+                default:
+                    break;
+            }
+            switch (Hub.Proto.TryReadOnce(ModbusRegisterMap.ZeroBiasAddr, out sraw))
+            {
+                case 1:
+                    coef.ZeroBias = sraw / ModbusRegisterMap.ZeroBiasScale;
+                    coef.ZeroBiasOk = 1;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private static void SetBoxF32(TextBox box, float v)
+        {
+            switch (box != null ? 1 : 0)
+            {
+                case 1:
+                    box.Text = TempCorr.F32Fmt(v);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void ApplyDriftCoef(t_CalCoef coef)
+        {
+            switch ((coef != null) && (coef.DriftOk == 1) ? 1 : 0)
+            {
+                case 1:
+                    SetBoxF32(TxtDriftA0, coef.A0);
+                    SetBoxF32(TxtDriftA1, coef.A1);
+                    SetBoxF32(TxtDriftA2, coef.A2);
+                    SetBoxF32(TxtDriftB0, coef.B0);
+                    SetBoxF32(TxtDriftB1, coef.B1);
+                    SetBoxF32(TxtFaQuadA0, coef.A0);
+                    SetBoxF32(TxtFaQuadA1, coef.A1);
+                    SetBoxF32(TxtFaQuadA2, coef.A2);
+                    SetBoxF32(TxtFaQuadBt0, coef.B0);
+                    SetBoxF32(TxtFaQuadBt1, coef.B1);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void ApplyCalCoef(t_CalCoef coef)
+        {
+            int mode;
+            switch (coef == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            FaUiFill = 1;
+            switch (coef.ModelOk)
+            {
+                case 1:
+                    switch (CmbConcModel != null ? 1 : 0)
+                    {
+                        case 1:
+                            CmbConcModel.SelectedIndex = ((coef.Model >= 0) && (coef.Model <= 3)) ? coef.Model : 0;
+                            break;
+                        default:
+                            break;
+                    }
+                    switch (coef.Model)
+                    {
+                        case 0:
+                            mode = MonitorService.FaModePhys;
+                            break;
+                        case 1:
+                            mode = MonitorService.FaModeFit;
+                            break;
+                        default:
+                            mode = MonitorService.FaModeSplit;
+                            break;
+                    }
+                    switch (CmbFaCmode != null ? 1 : 0)
+                    {
+                        case 1:
+                            CmbFaCmode.SelectedIndex = mode;
+                            ApplyFaCmodeUi();
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                default:
+                    break;
+            }
+            switch (coef.InvOk)
+            {
+                case 1:
+                    SetBoxF32(TxtCalInvSpan, coef.InvSpan);
+                    SetBoxF32(TxtCalInvB, coef.InvB);
+                    SetBoxF32(TxtCalInvC, coef.InvC);
+                    SetBoxF32(TxtFaPhysSpan, coef.InvSpan);
+                    SetBoxF32(TxtFaPhysB, coef.InvB);
+                    SetBoxF32(TxtFaPhysC, coef.InvC);
+                    break;
+                default:
+                    break;
+            }
+            switch (coef.PolyOk)
+            {
+                case 1:
+                    SetBoxF32(TxtPolyA, coef.PolyA);
+                    SetBoxF32(TxtPolyB, coef.PolyB);
+                    SetBoxF32(TxtPolyC, coef.PolyC);
+                    SetBoxF32(TxtFaFitA, coef.PolyA);
+                    SetBoxF32(TxtFaFitB, coef.PolyB);
+                    SetBoxF32(TxtFaFitC, coef.PolyC);
+                    break;
+                default:
+                    break;
+            }
+            switch (coef.HiOk)
+            {
+                case 1:
+                    SetBoxF32(TxtCalHiSpan, coef.HiSpan);
+                    SetBoxF32(TxtCalHiB, coef.HiB);
+                    SetBoxF32(TxtCalHiC, coef.HiC);
+                    SetBoxF32(TxtSplitHiSpan, coef.HiSpan);
+                    SetBoxF32(TxtSplitHiB, coef.HiB);
+                    SetBoxF32(TxtSplitHiC, coef.HiC);
+                    break;
+                default:
+                    break;
+            }
+            switch (coef.LoOk)
+            {
+                case 1:
+                    SetBoxF32(TxtCalLoSpan, coef.LoSpan);
+                    SetBoxF32(TxtCalLoB, coef.LoB);
+                    SetBoxF32(TxtCalLoC, coef.LoC);
+                    SetBoxF32(TxtSplitLoA, coef.LoSpan);
+                    SetBoxF32(TxtSplitLoB, coef.LoB);
+                    SetBoxF32(TxtSplitLoC, coef.LoC);
+                    break;
+                default:
+                    break;
+            }
+            ApplyDriftCoef(coef);
+            switch (coef.T0Ok)
+            {
+                case 1:
+                    TxtFaQuadT0.Text = coef.T0.ToString("G7", CultureInfo.InvariantCulture);
+                    TxtChT0.Text = coef.T0.ToString("G7", CultureInfo.InvariantCulture);
+                    TxtFitT0.Text = coef.T0.ToString("G7", CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
+            switch (coef.SplitOk)
+            {
+                case 1:
+                    TxtSplitGas.Text = coef.SplitGas.ToString("G7", CultureInfo.InvariantCulture);
+                    TxtSegLoFs.Text = coef.SplitGas.ToString("G7", CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
+            switch (coef.AlphaPhysOk)
+            {
+                case 1:
+                    TxtConcTrim.Text = coef.AlphaPhys.ToString("G7", CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
+            switch (coef.AlphaFitOk)
+            {
+                case 1:
+                    TxtFitAlpha.Text = coef.AlphaFit.ToString("G7", CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
+            switch (coef.GainPhysOk)
+            {
+                case 1:
+                    TxtRegSpan.Text = coef.GainPhys.ToString("G7", CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
+            switch (coef.GainFitOk)
+            {
+                case 1:
+                    TxtFitGain.Text = coef.GainFit.ToString("G7", CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
+            switch (coef.ZeroBiasOk)
+            {
+                case 1:
+                    TxtFaD.Text = coef.ZeroBias.ToString("G7", CultureInfo.InvariantCulture);
+                    TxtZeroBias.Text = coef.ZeroBias.ToString("G7", CultureInfo.InvariantCulture);
+                    switch (Math.Abs(coef.ZeroBias) > 1.0e-12 ? 1 : 0)
+                    {
+                        case 1:
+                            ChkFaDOn.IsChecked = true;
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                default:
+                    break;
+            }
+            FaUiFill = 0;
+            PushConcRegs();
+            SyncFaParm();
+            UiDirty = true;
+            Log("已从探头导入浓度算法 " + CalCoefTip(coef));
+        }
+
+        private static string CalCoefTip(t_CalCoef coef)
+        {
+            string s;
+            s = "浓度算法已导入";
+            switch (coef == null ? 1 : 0)
+            {
+                case 1:
+                    return s;
+                default:
+                    break;
+            }
+            s = s + ((coef.ModelOk == 1) ? ("  公式" + coef.Model.ToString(CultureInfo.InvariantCulture)) : "  公式未读到");
+            s = s + ((coef.InvOk == 1) ? "  纯反演" : "");
+            s = s + ((coef.PolyOk == 1) ? "  多项式" : "");
+            s = s + ((coef.LoOk == 1) && (coef.HiOk == 1) ? "  分段" : "");
+            s = s + ((coef.DriftOk == 1) ? "  温漂" : "");
+            return s;
         }
 
         private void FillDriftFromHl()
@@ -9545,7 +10275,7 @@ namespace Sf6.Wpf
                     await ReadRegsAsync();
                     break;
                 default:
-                    Tip(name + " 请填十进制。寄存器为该数×100000，再拆成高低 16 位");
+                    Tip(name + " 请填十进制物理量。新探头写 0096–009B 的 float32");
                     break;
             }
         }
@@ -11538,11 +12268,11 @@ namespace Sf6.Wpf
             cfg.FaExpOn = ChkFaExp.IsChecked == true;
             cfg.FaQuadOn = (ChkFaQuad != null) && (ChkFaQuad.IsChecked == true);
             cfg.FaQuadT0 = (TxtFaQuadT0 != null) ? ParseDouble(TxtFaQuadT0.Text, 25) : 25;
-            cfg.FaQuadA0 = (TxtFaQuadA0 != null) ? ParseDouble(TxtFaQuadA0.Text, 9.8968838e-5) : 9.8968838e-5;
-            cfg.FaQuadA1 = (TxtFaQuadA1 != null) ? ParseDouble(TxtFaQuadA1.Text, -0.0017075873) : -0.0017075873;
-            cfg.FaQuadA2 = (TxtFaQuadA2 != null) ? ParseDouble(TxtFaQuadA2.Text, 0.014483347) : 0.014483347;
-            cfg.FaQuadBt0 = (TxtFaQuadBt0 != null) ? ParseDouble(TxtFaQuadBt0.Text, -9.0628586e-7) : -9.0628586e-7;
-            cfg.FaQuadBt1 = (TxtFaQuadBt1 != null) ? ParseDouble(TxtFaQuadBt1.Text, -5.5565344e-6) : -5.5565344e-6;
+            cfg.FaQuadA0 = (TxtFaQuadA0 != null) ? ParseDouble(TxtFaQuadA0.Text, 9.606656e-5) : 9.606656e-5;
+            cfg.FaQuadA1 = (TxtFaQuadA1 != null) ? ParseDouble(TxtFaQuadA1.Text, -0.0026446222) : -0.0026446222;
+            cfg.FaQuadA2 = (TxtFaQuadA2 != null) ? ParseDouble(TxtFaQuadA2.Text, 0.011961422) : 0.011961422;
+            cfg.FaQuadBt0 = (TxtFaQuadBt0 != null) ? ParseDouble(TxtFaQuadBt0.Text, -5.258224e-7) : -5.258224e-7;
+            cfg.FaQuadBt1 = (TxtFaQuadBt1 != null) ? ParseDouble(TxtFaQuadBt1.Text, -4.1467109e-5) : -4.1467109e-5;
             cfg.FaExpT0 = ParseDouble(TxtFaExpT0.Text, 24.1);
             cfg.FaExpZ = ParseDouble(TxtFaExpZ.Text, 0);
             cfg.FaExpAlpha = MonitorService.FaExpAlphaOf(cfg.FaExpT0, ParseDouble(TxtFaExpA.Text, 0));

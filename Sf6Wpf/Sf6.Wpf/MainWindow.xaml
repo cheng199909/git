@@ -680,17 +680,17 @@
                                             <DockPanel><Label Content="ZERO_TC 0069" Width="96"/><TextBox x:Name="TxtRegR69" IsReadOnly="True"/></DockPanel>
                                             <TextBlock Text="0069 为温度补偿后的 ZERO×10000（只读，固件隐式刷新）。0047 读同样是 ZERO×10000；写 1 触发零点校准，写其他值（&gt;100）直接设零点。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,4"/>
-                                            <TextBlock Text="006A：0 反演（满量程 0054），1 多项式（满量程 0073），2 和 3 都是双反演。低段 Span 0.428676，高段 Span 0.594914，分界 100 ppm。007B 只读：0 低段，1 高段。007C 是固件温度归一化 FA，007D 是固件 FA₀。"
+                                            <TextBlock Text="006A：默认 2 分段反演；0 纯反演（满量程 0054）；1 三次多项式（满量程 0073）。分段低段满量程校准是 007A。007B 只读：0 低段，1 高段。007C 是固件温度归一化 FA，007D 是固件 FA₀。浓度系数在 0090–00B1，float32，高 16 位在前。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,4"/>
                                             <DockPanel>
                                                 <Label Content="公式 006A" Width="96"/>
                                                 <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
                                                         Tag="cmodel" Click="BtnRegWriteOne_Click"/>
                                                 <ComboBox x:Name="CmbConcModel" SelectionChanged="CmbConcModel_Changed">
-                                                    <ComboBoxItem Content="0 反演" IsSelected="True"/>
-                                                    <ComboBoxItem Content="1 多项式"/>
-                                                    <ComboBoxItem Content="2 双反演"/>
-                                                    <ComboBoxItem Content="3 双反演"/>
+                                                    <ComboBoxItem Content="0 纯反演"/>
+                                                    <ComboBoxItem Content="1 三次多项式"/>
+                                                    <ComboBoxItem Content="2 分段反演" IsSelected="True"/>
+                                                    <ComboBoxItem Content="3 分段反演"/>
                                                 </ComboBox>
                                             </DockPanel>
                                             <DockPanel>
@@ -705,23 +705,79 @@
                                                         Tag="fitalpha" Click="BtnRegWriteOne_Click"/>
                                                 <TextBox x:Name="TxtFitAlpha" Text="0.001"/>
                                             </DockPanel>
+                                            <TextBlock Text="0090–00B1：float32。纯反演 Span/b/c，多项式 a/b/c，高段/低段 Span/b/c，FA 二次温补 a0 a1 a2 b0 b1。"
+                                                       TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,4"/>
                                             <DockPanel>
-                                                <Label Content="拟合a" Width="96"/>
+                                                <Label Content="纯反演Span" Width="96"/>
                                                 <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
-                                                        Tag="polya" Click="BtnRegWriteOne_Click"/>
-                                                <TextBox x:Name="TxtPolyA" Text="4621.41852"/>
+                                                        Tag="calinvspan" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtCalInvSpan" Text="0.6108"/>
                                             </DockPanel>
                                             <DockPanel>
-                                                <Label Content="拟合b" Width="96"/>
+                                                <Label Content="纯反演b" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="calinvb" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtCalInvB" Text="0.009753"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="纯反演c" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="calinvc" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtCalInvC" Text="0.80233"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="拟合a 0096" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="polya" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtPolyA" Text="4682.367"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="拟合b 0098" Width="96"/>
                                                 <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
                                                         Tag="polyb" Click="BtnRegWriteOne_Click"/>
                                                 <TextBox x:Name="TxtPolyB" Text="4.87124"/>
                                             </DockPanel>
                                             <DockPanel>
-                                                <Label Content="拟合c" Width="96"/>
+                                                <Label Content="拟合c 009A" Width="96"/>
                                                 <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
                                                         Tag="polyc" Click="BtnRegWriteOne_Click"/>
-                                                <TextBox x:Name="TxtPolyC" Text="420.97552"/>
+                                                <TextBox x:Name="TxtPolyC" Text="452.4328"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="高段Span" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="calhispan" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtCalHiSpan" Text="0.594914"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="高段b" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="calhib" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtCalHiB" Text="0.00707348"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="高段c" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="calhic" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtCalHiC" Text="0.864587"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="低段Span" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="callospan" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtCalLoSpan" Text="0.428676"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="低段b" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="callob" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtCalLoB" Text="0.00510573"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <Label Content="低段c" Width="96"/>
+                                                <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
+                                                        Tag="calloc" Click="BtnRegWriteOne_Click"/>
+                                                <TextBox x:Name="TxtCalLoC" Text="1.03239"/>
                                             </DockPanel>
                                             <DockPanel Visibility="Collapsed">
                                                 <TextBox x:Name="TxtConcModelRaw"/>
@@ -787,37 +843,37 @@
                                             </DockPanel>
                                             <TextBlock Text="0074 = T25×100，与浓度算法「归一 T0」同一量。填 ℃（默认 25），写入时×100。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,6"/>
-                                            <TextBlock Text="温漂 00F0–00F9：α0 α1 α2 β0 β1，有符号 32 位，物理量×1e10。读回后填到浓度温漂的对应框。"
+                                            <TextBlock Text="温漂 00A8–00B1：α0 α1 α2 β0 β1，float32。旧探头读不到时回退 00F0–00F9（×1e10）。读回后填到浓度温漂的对应框。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,4"/>
                                             <DockPanel>
-                                                <Label Content="α0 00F0" Width="96"/>
+                                                <Label Content="α0 00A8" Width="96"/>
                                                 <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
                                                         Tag="drifta0" Click="BtnRegWriteOne_Click"/>
-                                                <TextBox x:Name="TxtDriftA0" Text="9.8968838e-5"/>
+                                                <TextBox x:Name="TxtDriftA0" Text="9.606656e-5"/>
                                             </DockPanel>
                                             <DockPanel>
-                                                <Label Content="α1 00F2" Width="96"/>
+                                                <Label Content="α1 00AA" Width="96"/>
                                                 <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
                                                         Tag="drifta1" Click="BtnRegWriteOne_Click"/>
-                                                <TextBox x:Name="TxtDriftA1" Text="-0.0017075873"/>
+                                                <TextBox x:Name="TxtDriftA1" Text="-0.0026446222"/>
                                             </DockPanel>
                                             <DockPanel>
-                                                <Label Content="α2 00F4" Width="96"/>
+                                                <Label Content="α2 00AC" Width="96"/>
                                                 <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
                                                         Tag="drifta2" Click="BtnRegWriteOne_Click"/>
-                                                <TextBox x:Name="TxtDriftA2" Text="0.014483347"/>
+                                                <TextBox x:Name="TxtDriftA2" Text="0.011961422"/>
                                             </DockPanel>
                                             <DockPanel>
-                                                <Label Content="β0 00F6" Width="96"/>
+                                                <Label Content="β0 00AE" Width="96"/>
                                                 <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
                                                         Tag="driftb0" Click="BtnRegWriteOne_Click"/>
-                                                <TextBox x:Name="TxtDriftB0" Text="-9.0628586e-7"/>
+                                                <TextBox x:Name="TxtDriftB0" Text="-5.258224e-7"/>
                                             </DockPanel>
                                             <DockPanel>
-                                                <Label Content="β1 00F8" Width="96"/>
+                                                <Label Content="β1 00B0" Width="96"/>
                                                 <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
                                                         Tag="driftb1" Click="BtnRegWriteOne_Click"/>
-                                                <TextBox x:Name="TxtDriftB1" Text="-5.5565344e-6"/>
+                                                <TextBox x:Name="TxtDriftB1" Text="-4.1467109e-5"/>
                                             </DockPanel>
                                             <DockPanel Visibility="Collapsed">
                                                 <TextBox x:Name="TxtDriftA0H"/><TextBox x:Name="TxtDriftA0L"/>
@@ -955,6 +1011,11 @@
                                         <StackPanel x:Name="PanConc" Visibility="Collapsed">
                                             <TextBlock Text="C = C′ × (1+αΔT) × (尺子/10000)[+ d]。勾选启用 d 时，通氮气可抓零偏代替改 R0。C′ 由 FA 拟合或物理得到。不写探头。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,8"/>
+                                            <WrapPanel Margin="0,0,0,8">
+                                                <Button x:Name="BtnFaAlgoFromProbe" Content="一键导入" Style="{StaticResource PrimaryBtn}"
+                                                        Click="BtnFaAlgoFromProbe_Click"
+                                                        ToolTip="从探头读取 006A、0074、007A 与 0090–00B1，填入浓度模型、反演/多项式/分段系数和温漂。"/>
+                                            </WrapPanel>
                                             <TextBlock Text="1  通道比例"
                                                        FontWeight="Bold" Margin="0,0,0,4"/>
                                             <TextBlock Text="g(T)=1+αΔT+βΔT²，A_ref=A(T)/g(T)，ΔT=T−T0。T0 默认 25℃，可改；与探头 0074（T25×100）一致。改 T0 后需重拟合通道并重抓 R0，密度也跟此 T0。写探头 00E4 仍按固件标定约定。"
@@ -1039,7 +1100,7 @@
                                                     <Button Content="填入a/b/c到寄存器" Style="{StaticResource NeutralBtn}"
                                                             Click="BtnFaPolyFill_Click"/>
                                                 </WrapPanel>
-                                                <TextBlock Text="只填通信页「拟合a/b/c」框（006C–0071），不自动写探头；需写入时到寄存器页点写入。"
+                                                <TextBlock Text="只填通信页「拟合a/b/c」框（0096–009B），不自动写探头；需写入时到寄存器页点写入。"
                                                            TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
                                                 <TextBlock Text="拟合历史（自动拟合后保存温度与 a/b/c、映射点；可选填入或删除）"
                                                            TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,8,0,4"/>
@@ -1075,15 +1136,15 @@
                                             <StackPanel x:Name="PnlFaPhys" Visibility="Collapsed">
                                                 <DockPanel>
                                                     <Label Content="饱和SPAN" Width="96"/>
-                                                    <TextBox x:Name="TxtFaPhysSpan"/>
+                                                    <TextBox x:Name="TxtFaPhysSpan" Text="0.6108"/>
                                                 </DockPanel>
                                                 <DockPanel>
                                                     <Label Content="物理 b" Width="96"/>
-                                                    <TextBox x:Name="TxtFaPhysB"/>
+                                                    <TextBox x:Name="TxtFaPhysB" Text="0.009753"/>
                                                 </DockPanel>
                                                 <DockPanel>
                                                     <Label Content="物理 c" Width="96"/>
-                                                    <TextBox x:Name="TxtFaPhysC"/>
+                                                    <TextBox x:Name="TxtFaPhysC" Text="0.80233"/>
                                                 </DockPanel>
                                             </StackPanel>
                                             <StackPanel x:Name="PnlFaSplit" Visibility="Collapsed">
@@ -1219,31 +1280,31 @@
                                             </DockPanel>
                                             <DockPanel>
                                                 <Label Content="α0 /℃" Width="96"/>
-                                                <TextBox x:Name="TxtFaQuadA0" Text="9.8968838e-5" LostFocus="ChkFaQuad_Changed"/>
+                                                <TextBox x:Name="TxtFaQuadA0" Text="9.606656e-5" LostFocus="ChkFaQuad_Changed"/>
                                             </DockPanel>
                                             <DockPanel>
                                                 <Label Content="α1 /℃" Width="96"/>
-                                                <TextBox x:Name="TxtFaQuadA1" Text="-0.0017075873" LostFocus="ChkFaQuad_Changed"/>
+                                                <TextBox x:Name="TxtFaQuadA1" Text="-0.0026446222" LostFocus="ChkFaQuad_Changed"/>
                                             </DockPanel>
                                             <DockPanel>
                                                 <Label Content="α2 /℃" Width="96"/>
-                                                <TextBox x:Name="TxtFaQuadA2" Text="0.014483347" LostFocus="ChkFaQuad_Changed"/>
+                                                <TextBox x:Name="TxtFaQuadA2" Text="0.011961422" LostFocus="ChkFaQuad_Changed"/>
                                             </DockPanel>
                                             <DockPanel>
                                                 <Label Content="β0 /℃²" Width="96"/>
-                                                <TextBox x:Name="TxtFaQuadBt0" Text="-9.0628586e-7" LostFocus="ChkFaQuad_Changed"/>
+                                                <TextBox x:Name="TxtFaQuadBt0" Text="-5.258224e-7" LostFocus="ChkFaQuad_Changed"/>
                                             </DockPanel>
                                             <DockPanel>
                                                 <Label Content="β1 /℃²" Width="96"/>
-                                                <TextBox x:Name="TxtFaQuadBt1" Text="-5.5565344e-6" LostFocus="ChkFaQuad_Changed"/>
+                                                <TextBox x:Name="TxtFaQuadBt1" Text="-4.1467109e-5" LostFocus="ChkFaQuad_Changed"/>
                                             </DockPanel>
                                             <WrapPanel Margin="0,4,0,0">
                                                 <Button Content="填入本次温漂" Style="{StaticResource OkBtn}" Click="BtnFaQuadFill_Click"
-                                                        ToolTip="填入 2026-12-18 合成温漂：T0=25，α0 α1 α2 β0 β1。同时填到寄存器页 00F0–00F9，不写探头。"/>
+                                                        ToolTip="填入 2026-12-23 探头默认温漂：T0=25，α0 α1 α2 β0 β1。同时填到寄存器页 00A8–00B1，不写探头。"/>
                                                 <Button Content="写入寄存器" Style="{StaticResource PrimaryBtn}" Click="BtnFaQuadWriteReg_Click"
-                                                        ToolTip="把这里的 α0 α1 α2 β0 β1 写入探头 00F0–00F9。"/>
+                                                        ToolTip="把这里的 α0 α1 α2 β0 β1 写入探头 00A8–00B1。"/>
                                                 <Button Content="从寄存器读取" Style="{StaticResource OkBtn}" Click="BtnFaQuadReadReg_Click"
-                                                        ToolTip="读取探头 00F0–00F9，填到这里的 α0 α1 α2 β0 β1。"/>
+                                                        ToolTip="读取探头 00A8–00B1，填到这里的 α0 α1 α2 β0 β1。"/>
                                             </WrapPanel>
                                         </StackPanel>
                                         <StackPanel x:Name="PanFlt" Visibility="Collapsed">

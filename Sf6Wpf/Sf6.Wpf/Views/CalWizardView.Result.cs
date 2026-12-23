@@ -543,9 +543,12 @@ namespace Sf6.Wpf.Views
             }
             if (FitBOk == 1)
             {
-                AddFitI32(pack, ModbusRegisterMap.PolyAHAddr, ModbusRegisterMap.PolyALAddr, "拟合a", FitBA, ModbusRegisterMap.ConcTrimScale);
-                AddFitI32(pack, ModbusRegisterMap.PolyBHAddr, ModbusRegisterMap.PolyBLAddr, "拟合b", FitBB, ModbusRegisterMap.ConcTrimScale);
-                AddFitI32(pack, ModbusRegisterMap.PolyCHAddr, ModbusRegisterMap.PolyCLAddr, "拟合c", FitBC, ModbusRegisterMap.ConcTrimScale);
+                AddFitF32(pack, ModbusRegisterMap.CalPolyAHAddr, "拟合a", FitBA);
+                AddFitF32(pack, ModbusRegisterMap.CalPolyBHAddr, "拟合b", FitBB);
+                AddFitF32(pack, ModbusRegisterMap.CalPolyCHAddr, "拟合c", FitBC);
+                AddFitI32(pack, ModbusRegisterMap.PolyAHAddr, ModbusRegisterMap.PolyALAddr, "旧拟合a", FitBA, ModbusRegisterMap.ConcTrimScale);
+                AddFitI32(pack, ModbusRegisterMap.PolyBHAddr, ModbusRegisterMap.PolyBLAddr, "旧拟合b", FitBB, ModbusRegisterMap.ConcTrimScale);
+                AddFitI32(pack, ModbusRegisterMap.PolyCHAddr, ModbusRegisterMap.PolyCLAddr, "旧拟合c", FitBC, ModbusRegisterMap.ConcTrimScale);
             }
             why = "";
             return pack;
@@ -562,6 +565,15 @@ namespace Sf6.Wpf.Views
             row.Def = 0;
             row.Hex = "0x" + val.ToString("X4", CultureInfo.InvariantCulture);
             pack.Regs.Add(row);
+        }
+
+        private static void AddFitF32(t_ProbeCalPack pack, ushort hiAddr, string name, double v)
+        {
+            ushort hi;
+            ushort lo;
+            TempCorr.F32Split((float)v, out hi, out lo);
+            AddFitU16(pack, hiAddr, name + "高", "B浓度", hi);
+            AddFitU16(pack, (ushort)(hiAddr + 1), name + "低", "B浓度", lo);
         }
 
         private static void AddFitI32(t_ProbeCalPack pack, ushort hiAddr, ushort loAddr, string name, double v, double scale)

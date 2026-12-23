@@ -85,6 +85,24 @@ namespace ModbusASCIIClient.Models
         public const double ConcTrimScale = 100000.0;
         public const double FitT0Scale = 100.0;
         public const double ZeroBiasScale = 100.0;
+        /* 2026-12-23-A4U：浓度系数改为 float32，高 16 位在前。0090–00B1 共 17 组。 */
+        public const ushort CalInvSpanHAddr = 0x0090;
+        public const ushort CalInvBHAddr = 0x0092;
+        public const ushort CalInvCHAddr = 0x0094;
+        public const ushort CalPolyAHAddr = 0x0096;
+        public const ushort CalPolyBHAddr = 0x0098;
+        public const ushort CalPolyCHAddr = 0x009A;
+        public const ushort CalHiSpanHAddr = 0x009C;
+        public const ushort CalHiBHAddr = 0x009E;
+        public const ushort CalHiCHAddr = 0x00A0;
+        public const ushort CalLoSpanHAddr = 0x00A2;
+        public const ushort CalLoBHAddr = 0x00A4;
+        public const ushort CalLoCHAddr = 0x00A6;
+        public const ushort Fa2tA0HAddr = 0x00A8;
+        public const ushort Fa2tA1HAddr = 0x00AA;
+        public const ushort Fa2tA2HAddr = 0x00AC;
+        public const ushort Fa2tB0HAddr = 0x00AE;
+        public const ushort Fa2tB1HAddr = 0x00B0;
         public const ushort VerAddr = 0x0084;
         public const ushort Ver2Addr = 0x0085;
         public const ushort SnYmAddr = 0x0086;

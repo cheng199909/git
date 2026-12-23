@@ -455,6 +455,31 @@ namespace ModbusASCIIClient.Services
             return (int)u;
         }
 
+        /* IEEE754 float32 拆成高 16 位 + 低 16 位，对应探头 0090 起的系数寄存器。 */
+        public static void F32Split(float v, out ushort hi, out ushort lo)
+        {
+            uint u;
+            byte[] b;
+            b = BitConverter.GetBytes(v);
+            u = BitConverter.ToUInt32(b, 0);
+            hi = (ushort)(u >> 16);
+            lo = (ushort)(u & 0xFFFFu);
+        }
+
+        public static float F32Join(int hi, int lo)
+        {
+            uint u;
+            byte[] b;
+            u = ((uint)(hi & 0xFFFF) << 16) | (uint)(lo & 0xFFFF);
+            b = BitConverter.GetBytes(u);
+            return BitConverter.ToSingle(b, 0);
+        }
+
+        public static string F32Fmt(float v)
+        {
+            return v.ToString("G9", CultureInfo.InvariantCulture);
+        }
+
         public static string PtcFmtHex16(int w)
         {
             return ((ushort)(w & 0xFFFF)).ToString("X4", CultureInfo.InvariantCulture);
