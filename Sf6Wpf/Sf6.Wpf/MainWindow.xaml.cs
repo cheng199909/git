@@ -8627,13 +8627,16 @@ namespace Sf6.Wpf
                 default:
                     break;
             }
+            SetPanVis(PanTrim006B, NewRegOn() ? Visibility.Collapsed : Visibility.Visible);
+            SetPanVis(PanFitAlpha0072, NewRegOn() ? Visibility.Collapsed : Visibility.Visible);
+            SetPanVis(PanFitGain0073, NewRegOn() ? Visibility.Collapsed : Visibility.Visible);
             switch (NewRegOn() ? 1 : 0)
             {
                 case 1:
                     switch (Lbl006A != null ? 1 : 0)
                     {
                         case 1:
-                            Lbl006A.Text = "006A：默认 2 分段反演；0 纯反演（满量程 0054）；1 三次多项式（满量程 0073）。分段低段满量程校准是 007A。007B 只读：0 低段，1 高段。浓度系数在 0090–00B1，float32，高 16 位在前。";
+                            Lbl006A.Text = "006A：默认 2 分段反演；0 纯反演（满量程 0054）；1 三次多项式。分段低段满量程校准是 007A。007B 只读：0 低段，1 高段。浓度系数在 0090–00B1，float32，高 16 位在前。";
                             break;
                         default:
                             break;
@@ -8658,6 +8661,12 @@ namespace Sf6.Wpf
                     SetLblText(LblDriftA2, "α2 00AC");
                     SetLblText(LblDriftB0, "β0 00AE");
                     SetLblText(LblDriftB1, "β1 00B0");
+                    SetHintText(LblFaAlphaHint, "新寄存器模式不再使用 006B、0072、0073。浓度系数走 0090–00B1。");
+                    SetHintText(LblFaPolyHint, "只填通信页「拟合a/b/c」框（0096–009B），不自动写探头；需写入时到寄存器页点写入。");
+                    SetHintText(LblFaGainHint, "10000 = 增益 1。满量程写 0054。标气 ppm 在上方模型区填写（与采点共用）。");
+                    SetBtnTip(BtnFaQuadFill, "填入 2026-12-18 合成温漂：T0=25，α0 α1 α2 β0 β1。同时填到寄存器页 00A8–00B1，不写探头。");
+                    SetBtnTip(BtnFaQuadWrite, "把这里的 α0 α1 α2 β0 β1 写入探头 00A8–00B1。");
+                    SetBtnTip(BtnFaQuadRead, "读取探头 00A8–00B1，填到这里的 α0 α1 α2 β0 β1。");
                     break;
                 default:
                     switch (Lbl006A != null ? 1 : 0)
@@ -8672,6 +8681,12 @@ namespace Sf6.Wpf
                     SetCmbText(CmbModel1, "1 多项式");
                     SetCmbText(CmbModel2, "2 双反演");
                     SetCmbText(CmbModel3, "3 双反演");
+                    SetHintText(LblFaAlphaHint, "拟合 α 是 0072，物理 α 是 006B。拟合增益是 0073，物理增益是 0054。默认 0.001，物理值约 0.0036。");
+                    SetHintText(LblFaPolyHint, "只填通信页「拟合a/b/c」框（006C–0071），不自动写探头；需写入时到寄存器页点写入。");
+                    SetHintText(LblFaGainHint, "10000 = 增益 1。物理写 0054，拟合写 0073。标气 ppm 在上方模型区填写（与采点共用）。");
+                    SetBtnTip(BtnFaQuadFill, "填入 2026-12-18 合成温漂：T0=25，α0 α1 α2 β0 β1。同时填到寄存器页 00F0–00F9，不写探头。");
+                    SetBtnTip(BtnFaQuadWrite, "把这里的 α0 α1 α2 β0 β1 写入探头 00F0–00F9。");
+                    SetBtnTip(BtnFaQuadRead, "读取探头 00F0–00F9，填到这里的 α0 α1 α2 β0 β1。");
                     SetLblText(LblPolyA, "拟合a");
                     SetLblText(LblPolyB, "拟合b");
                     SetLblText(LblPolyC, "拟合c");
@@ -8714,6 +8729,83 @@ namespace Sf6.Wpf
                 default:
                     break;
             }
+        }
+
+        private static void SetPanVis(FrameworkElement pan, Visibility vis)
+        {
+            switch (pan != null ? 1 : 0)
+            {
+                case 1:
+                    pan.Visibility = vis;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private static void SetHintText(TextBlock lab, string text)
+        {
+            switch (lab != null ? 1 : 0)
+            {
+                case 1:
+                    lab.Text = text;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private static void SetBtnTip(Button btn, string text)
+        {
+            switch (btn != null ? 1 : 0)
+            {
+                case 1:
+                    btn.ToolTip = text;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        /* 新寄存器模式里，这些旧系数地址已被 0090–00B1 替换。 */
+        private bool NewRegSkipAddr(ushort addr)
+        {
+            int skip;
+            skip = 0;
+            switch (NewRegOn() ? 1 : 0)
+            {
+                case 1:
+                    switch (addr)
+                    {
+                        case ModbusRegisterMap.ConcTrimAddr:
+                        case ModbusRegisterMap.PolyAHAddr:
+                        case ModbusRegisterMap.PolyALAddr:
+                        case ModbusRegisterMap.PolyBHAddr:
+                        case ModbusRegisterMap.PolyBLAddr:
+                        case ModbusRegisterMap.PolyCHAddr:
+                        case ModbusRegisterMap.PolyCLAddr:
+                        case ModbusRegisterMap.FitAlphaAddr:
+                        case ModbusRegisterMap.FitGainAddr:
+                        case ModbusRegisterMap.DriftA0HAddr:
+                        case ModbusRegisterMap.DriftA0LAddr:
+                        case ModbusRegisterMap.DriftA1HAddr:
+                        case ModbusRegisterMap.DriftA1LAddr:
+                        case ModbusRegisterMap.DriftA2HAddr:
+                        case ModbusRegisterMap.DriftA2LAddr:
+                        case ModbusRegisterMap.DriftB0HAddr:
+                        case ModbusRegisterMap.DriftB0LAddr:
+                        case ModbusRegisterMap.DriftB1HAddr:
+                        case ModbusRegisterMap.DriftB1LAddr:
+                            skip = 1;
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                default:
+                    break;
+            }
+            return skip == 1;
         }
 
         #endregion
@@ -9352,7 +9444,10 @@ namespace Sf6.Wpf
 
         private t_RegBox[] RegReadList()
         {
-            return new t_RegBox[]
+            t_RegBox[] all;
+            List<t_RegBox> xs;
+            int i;
+            all = new t_RegBox[]
             {
                 new t_RegBox { Addr = ModbusRegisterMap.FlagAddr, Box = TxtRegFlag, Kind = 2 },
                 new t_RegBox { Addr = ModbusRegisterMap.ConcAddr, Box = TxtRegConc, Kind = 1 },
@@ -9410,6 +9505,19 @@ namespace Sf6.Wpf
                 new t_RegBox { Addr = ModbusRegisterMap.FitT0Addr, Box = TxtFitT0Raw, Kind = 0 },
                 new t_RegBox { Addr = ModbusRegisterMap.ZeroBiasAddr, Box = TxtZeroBiasRaw, Kind = 1 }
             };
+            xs = new List<t_RegBox>();
+            for (i = 0; i < all.Length; i++)
+            {
+                switch (NewRegSkipAddr(all[i].Addr) ? 1 : 0)
+                {
+                    case 1:
+                        break;
+                    default:
+                        xs.Add(all[i]);
+                        break;
+                }
+            }
+            return xs.ToArray();
         }
 
         private t_RegW[] RegWriteList()
@@ -9419,7 +9527,9 @@ namespace Sf6.Wpf
             t_RegW row;
             int i;
             int ok;
-            keys = new[] { "filt", "lockin", "adr", "pwm", "zero", "span", "fitgain", "fitt0", "cmodel", "ctrim", "fitalpha", "zerobias", "ktyr", "ktya", "ktybh", "ktybl" };
+            keys = NewRegOn()
+                ? new[] { "filt", "lockin", "adr", "pwm", "zero", "span", "fitt0", "cmodel", "zerobias", "ktyr", "ktya", "ktybh", "ktybl" }
+                : new[] { "filt", "lockin", "adr", "pwm", "zero", "span", "fitgain", "fitt0", "cmodel", "ctrim", "fitalpha", "zerobias", "ktyr", "ktya", "ktybh", "ktybl" };
             xs = new List<t_RegW>();
             for (i = 0; i < keys.Length; i++)
             {
@@ -9895,22 +10005,29 @@ namespace Sf6.Wpf
                 default:
                     break;
             }
-            switch (Hub.Proto.TryReadOnce(ModbusRegisterMap.ConcTrimAddr, out sraw))
+            switch (NewRegOn() ? 1 : 0)
             {
                 case 1:
-                    coef.AlphaPhys = sraw / ModbusRegisterMap.ConcTrimScale;
-                    coef.AlphaPhysOk = 1;
                     break;
                 default:
-                    break;
-            }
-            switch (Hub.Proto.TryReadOnce(ModbusRegisterMap.FitAlphaAddr, out sraw))
-            {
-                case 1:
-                    coef.AlphaFit = sraw / ModbusRegisterMap.ConcTrimScale;
-                    coef.AlphaFitOk = 1;
-                    break;
-                default:
+                    switch (Hub.Proto.TryReadOnce(ModbusRegisterMap.ConcTrimAddr, out sraw))
+                    {
+                        case 1:
+                            coef.AlphaPhys = sraw / ModbusRegisterMap.ConcTrimScale;
+                            coef.AlphaPhysOk = 1;
+                            break;
+                        default:
+                            break;
+                    }
+                    switch (Hub.Proto.TryReadOnce(ModbusRegisterMap.FitAlphaAddr, out sraw))
+                    {
+                        case 1:
+                            coef.AlphaFit = sraw / ModbusRegisterMap.ConcTrimScale;
+                            coef.AlphaFitOk = 1;
+                            break;
+                        default:
+                            break;
+                    }
                     break;
             }
             switch (TryReadU16(ModbusRegisterMap.FullAddr, out raw))
@@ -9922,13 +10039,20 @@ namespace Sf6.Wpf
                 default:
                     break;
             }
-            switch (TryReadU16(ModbusRegisterMap.FitGainAddr, out raw))
+            switch (NewRegOn() ? 1 : 0)
             {
                 case 1:
-                    coef.GainFit = raw;
-                    coef.GainFitOk = (raw > 0) ? 1 : 0;
                     break;
                 default:
+                    switch (TryReadU16(ModbusRegisterMap.FitGainAddr, out raw))
+                    {
+                        case 1:
+                            coef.GainFit = raw;
+                            coef.GainFitOk = (raw > 0) ? 1 : 0;
+                            break;
+                        default:
+                            break;
+                    }
                     break;
             }
             switch (Hub.Proto.TryReadOnce(ModbusRegisterMap.ZeroBiasAddr, out sraw))
@@ -10533,6 +10657,14 @@ namespace Sf6.Wpf
             int ok;
             row = new t_RegW();
             ok = -1;
+            switch (NewRegOn() && (((key ?? "") == "ctrim") || ((key ?? "") == "fitalpha")
+                || ((key ?? "") == "fitgain")) ? 1 : 0)
+            {
+                case 1:
+                    return 0;
+                default:
+                    break;
+            }
             switch (key ?? "")
             {
                 case "filt":

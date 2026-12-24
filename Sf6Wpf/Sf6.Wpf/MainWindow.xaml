@@ -699,13 +699,13 @@
                                                     <ComboBoxItem x:Name="CmbModel3" Content="3 双反演"/>
                                                 </ComboBox>
                                             </DockPanel>
-                                            <DockPanel>
+                                            <DockPanel x:Name="PanTrim006B">
                                                 <Label Content="物理α 006B" Width="96"/>
                                                 <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
                                                         Tag="ctrim" Click="BtnRegWriteOne_Click"/>
                                                 <TextBox x:Name="TxtConcTrim" Text="0.001"/>
                                             </DockPanel>
-                                            <DockPanel>
+                                            <DockPanel x:Name="PanFitAlpha0072">
                                                 <Label Content="拟合α 0072" Width="96"/>
                                                 <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
                                                         Tag="fitalpha" Click="BtnRegWriteOne_Click"/>
@@ -837,7 +837,7 @@
                                                         Tag="span" Click="BtnRegWriteOne_Click"/>
                                                 <TextBox x:Name="TxtRegSpan"/>
                                             </DockPanel>
-                                            <DockPanel>
+                                            <DockPanel x:Name="PanFitGain0073">
                                                 <Label Content="拟合增益 0073" Width="96"/>
                                                 <Button DockPanel.Dock="Right" Content="写入" Width="48" Margin="6,0,0,0"
                                                         Tag="fitgain" Click="BtnRegWriteOne_Click"/>
@@ -1087,7 +1087,7 @@
                                                 <Label x:Name="LblFaAlpha" Content="拟合α" Width="96"/>
                                                 <TextBox x:Name="TxtFaAlpha" Text="0.001"/>
                                             </DockPanel>
-                                            <TextBlock Text="拟合 α 是 0072，物理 α 是 006B。拟合增益是 0073，物理增益是 0054。默认 0.001，物理值约 0.0036。"
+                                            <TextBlock x:Name="LblFaAlphaHint" Text="拟合 α 是 0072，物理 α 是 006B。拟合增益是 0073，物理增益是 0054。默认 0.001，物理值约 0.0036。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,4"/>
                                             <StackPanel x:Name="PnlFaFit">
                                                 <StackPanel x:Name="PnlFaPoly">
@@ -1108,7 +1108,7 @@
                                                     <Button Content="填入a/b/c到寄存器" Style="{StaticResource NeutralBtn}"
                                                             Click="BtnFaPolyFill_Click"/>
                                                 </WrapPanel>
-                                                <TextBlock Text="只填通信页「拟合a/b/c」框（006C–0071），不自动写探头；需写入时到寄存器页点写入。"
+                                                <TextBlock x:Name="LblFaPolyHint" Text="只填通信页「拟合a/b/c」框（006C–0071），不自动写探头；需写入时到寄存器页点写入。"
                                                            TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
                                                 <TextBlock Text="拟合历史（自动拟合后保存温度与 a/b/c、映射点；可选填入或删除）"
                                                            TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,8,0,4"/>
@@ -1204,7 +1204,7 @@
                                                 <StackPanel x:Name="SpFaSplitPts" Margin="0,4,0,0"/>
                                             </StackPanel>
                                             <TextBlock Text="4  增益" FontWeight="Bold" Margin="0,8,0,4"/>
-                                            <TextBlock Text="10000 = 增益 1。物理写 0054，拟合写 0073。标气 ppm 在上方模型区填写（与采点共用）。"
+                                            <TextBlock x:Name="LblFaGainHint" Text="10000 = 增益 1。物理写 0054，拟合写 0073。标气 ppm 在上方模型区填写（与采点共用）。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
                                             <DockPanel>
                                                 <Label x:Name="LblFaGain" Content="拟合尺子" Width="96"/>
@@ -1307,11 +1307,11 @@
                                                 <TextBox x:Name="TxtFaQuadBt1" Text="-5.5565344e-6" LostFocus="ChkFaQuad_Changed"/>
                                             </DockPanel>
                                             <WrapPanel Margin="0,4,0,0">
-                                                <Button Content="填入本次温漂" Style="{StaticResource OkBtn}" Click="BtnFaQuadFill_Click"
+                                                <Button x:Name="BtnFaQuadFill" Content="填入本次温漂" Style="{StaticResource OkBtn}" Click="BtnFaQuadFill_Click"
                                                         ToolTip="填入 2026-12-18 合成温漂：T0=25，α0 α1 α2 β0 β1。同时填到寄存器页 00F0–00F9，不写探头。"/>
-                                                <Button Content="写入寄存器" Style="{StaticResource PrimaryBtn}" Click="BtnFaQuadWriteReg_Click"
+                                                <Button x:Name="BtnFaQuadWrite" Content="写入寄存器" Style="{StaticResource PrimaryBtn}" Click="BtnFaQuadWriteReg_Click"
                                                         ToolTip="把这里的 α0 α1 α2 β0 β1 写入探头 00F0–00F9。"/>
-                                                <Button Content="从寄存器读取" Style="{StaticResource OkBtn}" Click="BtnFaQuadReadReg_Click"
+                                                <Button x:Name="BtnFaQuadRead" Content="从寄存器读取" Style="{StaticResource OkBtn}" Click="BtnFaQuadReadReg_Click"
                                                         ToolTip="读取探头 00F0–00F9，填到这里的 α0 α1 α2 β0 β1。"/>
                                             </WrapPanel>
                                         </StackPanel>
