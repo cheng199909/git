@@ -317,7 +317,7 @@
                                 <StackPanel x:Name="BoxReadC" Orientation="Horizontal">
                                     <Label Content="C" Margin="2,0"/>
                                     <TextBox x:Name="TxtFaC" Width="58" IsReadOnly="True" Text="—" Margin="0" Padding="3,1"
-                                             ToolTip="按浓度模型从 FA₀ 算出的 C。拟合是 a·FA³+b·FA²+c·FA，再乘 (1+αΔT)×(尺子/10000)。两段反演先算低段，低段结果小于分界用低段，否则用高段。"/>
+                                             ToolTip="按浓度模型从 FA₀ 算出的 C。三次项是 a·FA³+b·FA²+c·FA，再乘 (1+αΔT)×(尺子/10000)。两段函数先算低段，低段结果小于分界用低段，否则用高段。"/>
                                     <TextBlock x:Name="LblHostSeg" Width="32" VerticalAlignment="Center" Margin="4,0,0,0"
                                                ToolTip="先用低段反演。结果小于分界 ppm 用低段，否则用高段。"/>
                                 </StackPanel>
@@ -1078,39 +1078,59 @@
                                             <DockPanel>
                                                 <Label Content="浓度模型" Width="96"/>
                                                 <ComboBox x:Name="CmbFaCmode" SelectionChanged="CmbFaCmode_Changed">
-                                                    <ComboBoxItem Content="拟合" IsSelected="True"/>
-                                                    <ComboBoxItem Content="物理"/>
-                                                    <ComboBoxItem Content="两段反演"/>
+                                                    <ComboBoxItem Content="三次项" IsSelected="True"/>
+                                                    <ComboBoxItem Content="指数"/>
+                                                    <ComboBoxItem Content="两段函数"/>
                                                 </ComboBox>
                                             </DockPanel>
                                             <DockPanel>
-                                                <Label x:Name="LblFaAlpha" Content="拟合α" Width="96"/>
+                                                <Label x:Name="LblFaAlpha" Content="三次项α" Width="96"/>
                                                 <TextBox x:Name="TxtFaAlpha" Text="0.001"/>
                                             </DockPanel>
-                                            <TextBlock x:Name="LblFaAlphaHint" Text="拟合 α 是 0072，物理 α 是 006B。拟合增益是 0073，物理增益是 0054。默认 0.001，物理值约 0.0036。"
+                                            <TextBlock x:Name="LblFaAlphaHint" Text="三次项 α 是 0072，指数 α 是 006B。三次项增益是 0073，指数增益是 0054。默认 0.001，指数值约 0.0036。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,4"/>
+                                            <StackPanel x:Name="PnlFaPhys" Visibility="Collapsed">
+                                                <TextBlock Text="指数：FA = Span·(1−e^(−b·C^c))，再用反函数由 FA 算浓度。用下方勾选的采点拟合 Span、b、c。"
+                                                           TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,6,0,4"/>
+                                                <DockPanel>
+                                                    <Label Content="饱和SPAN" Width="96"/>
+                                                    <TextBox x:Name="TxtFaPhysSpan"/>
+                                                </DockPanel>
+                                                <DockPanel>
+                                                    <Label Content="指数 b" Width="96"/>
+                                                    <TextBox x:Name="TxtFaPhysB"/>
+                                                </DockPanel>
+                                                <DockPanel>
+                                                    <Label Content="指数 c" Width="96"/>
+                                                    <TextBox x:Name="TxtFaPhysC"/>
+                                                </DockPanel>
+                                                <WrapPanel Margin="0,4,0,4">
+                                                    <Button x:Name="BtnFaInvGo" Content="拟合指数" Style="{StaticResource OkBtn}" Click="BtnFaInvGo_Click"/>
+                                                </WrapPanel>
+                                                <TextBlock x:Name="LblFaInv" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
+                                            </StackPanel>
                                             <StackPanel x:Name="PnlFaFit">
                                                 <StackPanel x:Name="PnlFaPoly">
                                                 <DockPanel>
-                                                    <Label Content="拟合 a" Width="96"/>
+                                                    <Label Content="三次项 a" Width="96"/>
                                                     <TextBox x:Name="TxtFaFitA" Text="0"/>
                                                 </DockPanel>
                                                 <DockPanel>
-                                                    <Label Content="拟合 b" Width="96"/>
+                                                    <Label Content="三次项 b" Width="96"/>
                                                     <TextBox x:Name="TxtFaFitB" Text="0"/>
                                                 </DockPanel>
                                                 <DockPanel>
-                                                    <Label Content="拟合 c" Width="96"/>
+                                                    <Label Content="三次项 c" Width="96"/>
                                                     <TextBox x:Name="TxtFaFitC"/>
                                                 </DockPanel>
                                                 <WrapPanel Margin="0,4,0,4">
-                                                    <Button x:Name="BtnFaPolyGo" Content="拟合a/b/c" Style="{StaticResource OkBtn}" Click="BtnFaFitGo_Click"/>
-                                                    <Button Content="填入a/b/c到寄存器" Style="{StaticResource NeutralBtn}"
+                                                    <Button x:Name="BtnFaPolyGo" Content="拟合三次项" Style="{StaticResource OkBtn}" Click="BtnFaFitGo_Click"/>
+                                                    <Button Content="填入三次项到寄存器" Style="{StaticResource NeutralBtn}"
                                                             Click="BtnFaPolyFill_Click"/>
                                                 </WrapPanel>
-                                                <TextBlock x:Name="LblFaPolyHint" Text="只填通信页「拟合a/b/c」框（006C–0071），不自动写探头；需写入时到寄存器页点写入。"
+                                                <TextBlock x:Name="LblFaPolyHint" Text="用下方勾选的采点拟合三次项。只填通信页系数框（006C–0071），不自动写探头；需写入时到寄存器页点写入。"
                                                            TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
-                                                <TextBlock Text="拟合历史（自动拟合后保存温度与 a/b/c、映射点；可选填入或删除）"
+                                                <TextBlock Text="三次项历史（自动拟合后保存温度与 a/b/c、映射点；可选填入或删除）"
                                                            TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,8,0,4"/>
                                                 <ComboBox x:Name="CmbFaFitHist"/>
                                                 <WrapPanel Margin="0,6,0,4">
@@ -1138,25 +1158,11 @@
                                                     <Button Content="清除采点" Style="{StaticResource NeutralBtn}" Click="BtnFaFitClr_Click"/>
                                                 </WrapPanel>
                                                 <TextBlock x:Name="LblFaFitPts" TextWrapping="Wrap" Foreground="{StaticResource Muted}"
-                                                           Text="勾选要参加拟合的档。例如只留 0 到 50 ppm，再点拟合。"/>
+                                                           Text="勾选要参加拟合的档。例如只留 0 到 50 ppm，再点拟合。三次项、指数、两段函数都用这些采点。"/>
                                                 <StackPanel x:Name="SpFaFitPts" Margin="0,4,0,0"/>
                                             </StackPanel>
-                                            <StackPanel x:Name="PnlFaPhys" Visibility="Collapsed">
-                                                <DockPanel>
-                                                    <Label Content="饱和SPAN" Width="96"/>
-                                                    <TextBox x:Name="TxtFaPhysSpan"/>
-                                                </DockPanel>
-                                                <DockPanel>
-                                                    <Label Content="物理 b" Width="96"/>
-                                                    <TextBox x:Name="TxtFaPhysB"/>
-                                                </DockPanel>
-                                                <DockPanel>
-                                                    <Label Content="物理 c" Width="96"/>
-                                                    <TextBox x:Name="TxtFaPhysC"/>
-                                                </DockPanel>
-                                            </StackPanel>
                                             <StackPanel x:Name="PnlFaSplit" Visibility="Collapsed">
-                                                <TextBlock Text="两段都是 Span·(1−e^(−b·C^c)) 的反函数。输入是 FA₀。先算低段，低段结果小于分界 ppm 用低段，否则用高段。顶栏 C 旁边标出当前段。"
+                                                <TextBlock Text="两段函数都是 Span·(1−e^(−b·C^c)) 的反函数。输入是 FA₀。先算低段，低段结果小于分界 ppm 用低段，否则用高段。顶栏 C 旁边标出当前段。"
                                                            TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,6,0,4"/>
                                                 <DockPanel Visibility="Collapsed">
                                                     <TextBox x:Name="TxtSplitFa" Text="0.255"/>
@@ -1204,10 +1210,10 @@
                                                 <StackPanel x:Name="SpFaSplitPts" Margin="0,4,0,0"/>
                                             </StackPanel>
                                             <TextBlock Text="4  增益" FontWeight="Bold" Margin="0,8,0,4"/>
-                                            <TextBlock x:Name="LblFaGainHint" Text="10000 = 增益 1。物理写 0054，拟合写 0073。标气 ppm 在上方模型区填写（与采点共用）。"
+                                            <TextBlock x:Name="LblFaGainHint" Text="10000 = 增益 1。指数写 0054，三次项写 0073。标气 ppm 在上方模型区填写（与采点共用）。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
                                             <DockPanel>
-                                                <Label x:Name="LblFaGain" Content="拟合尺子" Width="96"/>
+                                                <Label x:Name="LblFaGain" Content="三次项尺子" Width="96"/>
                                                 <TextBox x:Name="TxtFaGain"/>
                                             </DockPanel>
                                             <TextBlock Text="满度取扫描窗内 FA 中值（窗长≈平均秒，与采点一致），用模型区的标气 ppm。"
@@ -1278,7 +1284,7 @@
                                                 <TextBlock x:Name="LblFaExpA" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
                                             </StackPanel>
                                             <TextBlock Text="7  浓度温漂" FontWeight="Bold" Margin="0,12,0,4"/>
-                                            <TextBlock Text="只吃通道归一后的 FA，反解 FA₀。ΔT = T − T0。α2·ΔT·FA₀² + (1+α1·ΔT+β1·ΔT²)·FA₀ + (α0·ΔT+β0·ΔT²−FA) = 0。取离测到的 FA 最近、且在 −0.05～1.2 的根。α2·ΔT 很小时改为 FA₀ = (FA−α0·ΔT−β0·ΔT²) / (1+α1·ΔT+β1·ΔT²)。α、β 来自五瓶气各温度台阶的正向拟合，斜率随温度位置变化。解出 FA₀ 后按当前浓度模型算 C。模型选两段反演时才用低段 Span 0.428676、b 0.00510573、c 1.03239，高段 Span 0.594914、b 0.00707348、c 0.864587，小于 100 ppm 用低段。启用后不再走膨胀 z。温漂试验采集时关掉。"
+                                            <TextBlock Text="只吃通道归一后的 FA，反解 FA₀。ΔT = T − T0。α2·ΔT·FA₀² + (1+α1·ΔT+β1·ΔT²)·FA₀ + (α0·ΔT+β0·ΔT²−FA) = 0。取离测到的 FA 最近、且在 −0.05～1.2 的根。α2·ΔT 很小时改为 FA₀ = (FA−α0·ΔT−β0·ΔT²) / (1+α1·ΔT+β1·ΔT²)。α、β 来自五瓶气各温度台阶的正向拟合，斜率随温度位置变化。解出 FA₀ 后按当前浓度模型算 C。模型选两段函数时才用低段 Span 0.428676、b 0.00510573、c 1.03239，高段 Span 0.594914、b 0.00707348、c 0.864587，小于 100 ppm 用低段。启用后不再走膨胀 z。温漂试验采集时关掉。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
                                             <CheckBox x:Name="ChkFaQuad" Content="启用浓度温漂" IsChecked="True" Margin="4,0,4,4"
                                                       Checked="ChkFaQuad_Changed" Unchecked="ChkFaQuad_Changed"/>

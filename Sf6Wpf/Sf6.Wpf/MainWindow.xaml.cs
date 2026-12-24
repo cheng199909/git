@@ -2413,8 +2413,7 @@ namespace Sf6.Wpf
         {
             int mode;
             mode = ClampIdx(CmbFaCmode.SelectedIndex, MonitorService.FaModeSplit);
-            PnlFaFit.Visibility = (mode == MonitorService.FaModePhys)
-                ? Visibility.Collapsed : Visibility.Visible;
+            PnlFaFit.Visibility = Visibility.Visible;
             switch (PnlFaPoly != null ? 1 : 0)
             {
                 case 1:
@@ -2435,11 +2434,11 @@ namespace Sf6.Wpf
                 default:
                     break;
             }
-            LblFaGain.Content = (mode == MonitorService.FaModePhys) ? "物理增益" : "拟合增益";
+            LblFaGain.Content = (mode == MonitorService.FaModePhys) ? "指数增益" : "三次项增益";
             switch (LblFaAlpha != null ? 1 : 0)
             {
                 case 1:
-                    LblFaAlpha.Content = (mode == MonitorService.FaModePhys) ? "物理α" : "拟合α";
+                    LblFaAlpha.Content = (mode == MonitorService.FaModePhys) ? "指数α" : "三次项α";
                     break;
                 default:
                     break;
@@ -4044,8 +4043,8 @@ namespace Sf6.Wpf
                             {
                                 case 1:
                                     Tip((m.FaCmode == MonitorService.FaModePhys)
-                                        ? "物理模型请先填饱和 SPAN、b、c"
-                                        : "拟合模型 C′ 为 0，请先填 a/b/c 或先采点拟合");
+                                        ? "指数模型请先填饱和 SPAN、b、c，或先采点拟合"
+                                        : "三次项 C′ 为 0，请先填 a/b/c 或先采点拟合");
                                     return;
                                 default:
                                     span = ModbusRegisterMap.FaSpanScale * gas / (cp * den);
@@ -4060,7 +4059,7 @@ namespace Sf6.Wpf
                     PutFaGain(span);
                     RebuildFa();
                     PaintFaBox(Hub.State.Monitor);
-                    tag = (m.FaCmode == MonitorService.FaModePhys) ? "物理尺子" : "拟合尺子";
+                    tag = (m.FaCmode == MonitorService.FaModePhys) ? "指数尺子" : "三次项尺子";
                     Log(tag + "=" + TxtFaGain.Text
                         + " （10000=增益1，标气 " + gas.ToString("G7", CultureInfo.InvariantCulture)
                         + " ppm，FA中值 n=" + nMed.ToString(CultureInfo.InvariantCulture)
@@ -5416,16 +5415,107 @@ namespace Sf6.Wpf
                     PutFaGain(ModbusRegisterMap.FaSpanScale);
                     LblFaFitPts.Text = FaFitPtsLine() + "\n" + ans.Msg;
                     PushFaFitHist("自动拟合");
-                    Log("FA 拟合 " + ans.Msg
+                    Log("三次项拟合 " + ans.Msg
                         + " a=" + ans.A.ToString("G7", CultureInfo.InvariantCulture)
                         + " b=" + ans.B.ToString("G7", CultureInfo.InvariantCulture)
                         + " c=" + ans.C.ToString("G7", CultureInfo.InvariantCulture));
-                    Hub.Hub_RecOp("FA", "拟合a/b/c " + ans.Msg, CurTab());
+                    Hub.Hub_RecOp("FA", "拟合三次项 " + ans.Msg, CurTab());
                     RebuildFa();
                     PaintFaBox(m);
                     UiDirty = true;
                     break;
                 default:
+                    LblFaFitPts.Text = FaFitPtsLine() + "\n" + ans.Msg;
+                    Tip(ans.Msg);
+                    break;
+            }
+        }
+
+        private void BtnFaInvGo_Click(object sender, RoutedEventArgs e)
+        {
+            t_MonitorBuf m;
+            t_FaFitAns ans;
+            double[] fa;
+            double[] y;
+            double den;
+            double spanPad;
+            double maxFa;
+            int n;
+            int i;
+            switch (FaSampOn)
+            {
+                case 1:
+                    Tip("请等采点结束，或先点停止");
+                    return;
+                default:
+                    break;
+            }
+            SyncFaParm();
+            m = Hub.State.Monitor;
+            maxFa = 0.0;
+            lock (Hub.State.DataLock)
+            {
+                n = 0;
+                for (i = 0; i < m.FaFitPts.Count; i++)
+                {
+                    n += (m.FaFitPts[i].Role == MonitorService.SplitOff) ? 0 : 1;
+                }
+                fa = new double[n];
+                y = new double[n];
+                n = 0;
+                for (i = 0; i < m.FaFitPts.Count; i++)
+                {
+                    switch (m.FaFitPts[i].Role == MonitorService.SplitOff ? 1 : 0)
+                    {
+                        case 1:
+                            break;
+                        default:
+                            fa[n] = m.FaFitPts[i].FaP;
+                            den = MonitorService.FaDens(m, m.FaFitPts[i].Temp);
+                            y[n] = double.IsNaN(den) ? double.NaN : (m.FaFitPts[i].Gas / den);
+                            switch ((!double.IsNaN(fa[n]) && (fa[n] > maxFa)) ? 1 : 0)
+                            {
+                                case 1:
+                                    maxFa = fa[n];
+                                    break;
+                                default:
+                                    break;
+                            }
+                            n += 1;
+                            break;
+                    }
+                }
+            }
+            spanPad = 0.5;
+            switch ((maxFa + spanPad) < 0.8 ? 1 : 0)
+            {
+                case 1:
+                    spanPad = 0.8 - maxFa;
+                    break;
+                default:
+                    break;
+            }
+            ans = MonitorService.FitSplitInv(fa, y, null, n, ParseDouble(TxtFaPhysSpan.Text, 0.5), 1, spanPad);
+            switch (ans.Ok)
+            {
+                case 1:
+                    TxtFaPhysB.Text = ans.A.ToString("G7", CultureInfo.InvariantCulture);
+                    TxtFaPhysC.Text = ans.B.ToString("G7", CultureInfo.InvariantCulture);
+                    TxtFaPhysSpan.Text = ans.C.ToString("G7", CultureInfo.InvariantCulture);
+                    SyncFaParm();
+                    LblFaInv.Text = ans.Msg.Replace("高段反演", "指数");
+                    LblFaFitPts.Text = FaFitPtsLine() + "\n" + LblFaInv.Text;
+                    Log("指数拟合 " + LblFaInv.Text
+                        + " Span=" + ans.C.ToString("G7", CultureInfo.InvariantCulture)
+                        + " b=" + ans.A.ToString("G7", CultureInfo.InvariantCulture)
+                        + " c=" + ans.B.ToString("G7", CultureInfo.InvariantCulture));
+                    Hub.Hub_RecOp("FA", "拟合指数 " + LblFaInv.Text, CurTab());
+                    RebuildFa();
+                    PaintFaBox(m);
+                    UiDirty = true;
+                    break;
+                default:
+                    LblFaInv.Text = ans.Msg;
                     LblFaFitPts.Text = FaFitPtsLine() + "\n" + ans.Msg;
                     Tip(ans.Msg);
                     break;
@@ -8662,7 +8752,7 @@ namespace Sf6.Wpf
                     SetLblText(LblDriftB0, "β0 00AE");
                     SetLblText(LblDriftB1, "β1 00B0");
                     SetHintText(LblFaAlphaHint, "新寄存器模式不再使用 006B、0072、0073。浓度系数走 0090–00B1。");
-                    SetHintText(LblFaPolyHint, "只填通信页「拟合a/b/c」框（0096–009B），不自动写探头；需写入时到寄存器页点写入。");
+                    SetHintText(LblFaPolyHint, "用下方勾选的采点拟合三次项。只填通信页系数框（0096–009B），不自动写探头；需写入时到寄存器页点写入。");
                     SetHintText(LblFaGainHint, "10000 = 增益 1。满量程写 0054。标气 ppm 在上方模型区填写（与采点共用）。");
                     SetBtnTip(BtnFaQuadFill, "填入 2026-12-18 合成温漂：T0=25，α0 α1 α2 β0 β1。同时填到寄存器页 00A8–00B1，不写探头。");
                     SetBtnTip(BtnFaQuadWrite, "把这里的 α0 α1 α2 β0 β1 写入探头 00A8–00B1。");
@@ -8681,9 +8771,9 @@ namespace Sf6.Wpf
                     SetCmbText(CmbModel1, "1 多项式");
                     SetCmbText(CmbModel2, "2 双反演");
                     SetCmbText(CmbModel3, "3 双反演");
-                    SetHintText(LblFaAlphaHint, "拟合 α 是 0072，物理 α 是 006B。拟合增益是 0073，物理增益是 0054。默认 0.001，物理值约 0.0036。");
-                    SetHintText(LblFaPolyHint, "只填通信页「拟合a/b/c」框（006C–0071），不自动写探头；需写入时到寄存器页点写入。");
-                    SetHintText(LblFaGainHint, "10000 = 增益 1。物理写 0054，拟合写 0073。标气 ppm 在上方模型区填写（与采点共用）。");
+                    SetHintText(LblFaAlphaHint, "三次项 α 是 0072，指数 α 是 006B。三次项增益是 0073，指数增益是 0054。默认 0.001，指数值约 0.0036。");
+                    SetHintText(LblFaPolyHint, "用下方勾选的采点拟合三次项。只填通信页系数框（006C–0071），不自动写探头；需写入时到寄存器页点写入。");
+                    SetHintText(LblFaGainHint, "10000 = 增益 1。指数写 0054，三次项写 0073。标气 ppm 在上方模型区填写（与采点共用）。");
                     SetBtnTip(BtnFaQuadFill, "填入 2026-12-18 合成温漂：T0=25，α0 α1 α2 β0 β1。同时填到寄存器页 00F0–00F9，不写探头。");
                     SetBtnTip(BtnFaQuadWrite, "把这里的 α0 α1 α2 β0 β1 写入探头 00F0–00F9。");
                     SetBtnTip(BtnFaQuadRead, "读取探头 00F0–00F9，填到这里的 α0 α1 α2 β0 β1。");
@@ -15541,7 +15631,7 @@ namespace Sf6.Wpf
             sb.Append(" 拟合 a/b/c=").Append(m.FaFitA.ToString("G5", CultureInfo.InvariantCulture))
                 .Append("/").Append(m.FaFitB.ToString("G5", CultureInfo.InvariantCulture))
                 .Append("/").Append(m.FaK0.ToString("G5", CultureInfo.InvariantCulture));
-            sb.Append(" 物理 Span/b/c=").Append(((TxtFaPhysSpan != null) ? TxtFaPhysSpan.Text : ""))
+            sb.Append(" 指数 Span/b/c=").Append(((TxtFaPhysSpan != null) ? TxtFaPhysSpan.Text : ""))
                 .Append("/").Append(((TxtFaPhysB != null) ? TxtFaPhysB.Text : ""))
                 .Append("/").Append(((TxtFaPhysC != null) ? TxtFaPhysC.Text : ""));
             sb.Append(" 低段=").Append(((TxtSplitLoA != null) ? TxtSplitLoA.Text : ""))

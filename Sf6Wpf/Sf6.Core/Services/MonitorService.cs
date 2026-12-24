@@ -1860,6 +1860,13 @@ namespace ModbusASCIIClient.Services
         /* 高段反演。spanFree=0 时 span 锁定。结果 A=物理b，B=物理c，C=SPAN。 */
         public static t_FaFitAns FitSplitInv(double[] fa, double[] y, double[] w, int n, double span, int spanFree)
         {
+            return FitSplitInv(fa, y, w, n, span, spanFree, 0.2);
+        }
+
+        /* 高段反演。spanFree=0 时 span 锁定。spanPad 是自由 Span 相对最大 FA 的上限余量。结果 A=物理b，B=物理c，C=SPAN。 */
+        public static t_FaFitAns FitSplitInv(double[] fa, double[] y, double[] w, int n, double span, int spanFree,
+            double spanPad)
+        {
             t_FaFitAns ans;
             double maxFa;
             double s0;
@@ -1876,6 +1883,7 @@ namespace ModbusASCIIClient.Services
             int i;
             ans = new t_FaFitAns();
             maxFa = 0.0;
+            spanPad = (spanPad < 0.2) ? 0.2 : spanPad;
             switch (((fa == null) || (y == null) || (n < 2)) ? 1 : 0)
             {
                 case 1:
@@ -1899,7 +1907,7 @@ namespace ModbusASCIIClient.Services
             {
                 case 1:
                     s0 = maxFa * 1.02;
-                    s1 = maxFa + 0.2;
+                    s1 = maxFa + spanPad;
                     step = 0.002;
                     break;
                 default:
@@ -1973,7 +1981,8 @@ namespace ModbusASCIIClient.Services
             switch (((spanFree != 0) && (bestS >= (s1 - 0.003))) ? 1 : 0)
             {
                 case 1:
-                    ans.Msg = ans.Msg + " Span 已到最大 FA+0.2。";
+                    ans.Msg = ans.Msg + " Span 已到最大 FA+"
+                        + spanPad.ToString("G4", CultureInfo.InvariantCulture) + "。";
                     break;
                 default:
                     break;
