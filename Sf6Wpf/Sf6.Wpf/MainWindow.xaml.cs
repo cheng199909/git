@@ -134,6 +134,10 @@ namespace Sf6.Wpf
         public double SplitGas = 100;
         public double SplitFa0;
         public int SplitLoRank = 3;
+        public int SplitLoKind = 1;
+        public double SplitLoPolyA;
+        public double SplitLoPolyB;
+        public double SplitLoPolyC;
         public double SplitLoA;
         public double SplitLoB;
         public double SplitLoC;
@@ -2238,10 +2242,11 @@ namespace Sf6.Wpf
             switch (((cfg.SplitHiSpan < 0.2) || (Math.Abs(cfg.SplitHiSpan - 0.592) < 0.02)
                 || (Math.Abs(cfg.SplitHiSpan - 0.6108) < 0.02)
                 || (Math.Abs(cfg.SplitHiSpan - 0.615319) < 0.008)
-                || (cfg.SplitLoA < 0.05) || (cfg.SplitLoA > 2.0)) ? 1 : 0)
+                || ((cfg.SplitLoKind != 0) && ((cfg.SplitLoA < 0.05) || (cfg.SplitLoA > 2.0)))) ? 1 : 0)
             {
                 case 1:
                     cfg.SplitGas = 100.0;
+                    cfg.SplitLoKind = 1;
                     cfg.SplitLoA = 0.428676;
                     cfg.SplitLoB = 0.00510573;
                     cfg.SplitLoC = 1.03239;
@@ -2252,10 +2257,38 @@ namespace Sf6.Wpf
                 default:
                     break;
             }
+            switch (((cfg.SplitLoKind == 0)
+                && (Math.Abs(cfg.SplitLoPolyA) + Math.Abs(cfg.SplitLoPolyB) + Math.Abs(cfg.SplitLoPolyC) < 1.0e-12)
+                && (cfg.SplitLoA > 0.05) && (cfg.SplitLoA < 2.0)) ? 1 : 0)
+            {
+                case 1:
+                    cfg.SplitLoKind = 1;
+                    break;
+                default:
+                    break;
+            }
             TxtSplitFa.Text = ((cfg.SplitFa > 0.0) ? cfg.SplitFa : 0.255).ToString("G7", CultureInfo.InvariantCulture);
             TxtSplitGas.Text = ((cfg.SplitGas > 1.0) ? cfg.SplitGas : 100.0).ToString("G7", CultureInfo.InvariantCulture);
             TxtSplitFa0.Text = cfg.SplitFa0.ToString("G7", CultureInfo.InvariantCulture);
             CmbSplitRank.SelectedIndex = ((cfg.SplitLoRank >= 1) && (cfg.SplitLoRank <= 3)) ? (cfg.SplitLoRank - 1) : 2;
+            switch (CmbSplitLoKind != null ? 1 : 0)
+            {
+                case 1:
+                    CmbSplitLoKind.SelectedIndex = (cfg.SplitLoKind == 0) ? 0 : 1;
+                    break;
+                default:
+                    break;
+            }
+            switch (TxtSplitLoPolyA != null ? 1 : 0)
+            {
+                case 1:
+                    TxtSplitLoPolyA.Text = cfg.SplitLoPolyA.ToString("G7", CultureInfo.InvariantCulture);
+                    TxtSplitLoPolyB.Text = cfg.SplitLoPolyB.ToString("G7", CultureInfo.InvariantCulture);
+                    TxtSplitLoPolyC.Text = cfg.SplitLoPolyC.ToString("G7", CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
             TxtSplitLoA.Text = cfg.SplitLoA.ToString("G7", CultureInfo.InvariantCulture);
             TxtSplitLoB.Text = cfg.SplitLoB.ToString("G7", CultureInfo.InvariantCulture);
             TxtSplitLoC.Text = cfg.SplitLoC.ToString("G7", CultureInfo.InvariantCulture);
@@ -2263,6 +2296,7 @@ namespace Sf6.Wpf
             TxtSplitHiB.Text = ((cfg.SplitHiB > 0.0) ? cfg.SplitHiB : 0.00707348).ToString("G7", CultureInfo.InvariantCulture);
             TxtSplitHiC.Text = ((cfg.SplitHiC > 0.0) ? cfg.SplitHiC : 0.864587).ToString("G7", CultureInfo.InvariantCulture);
             ChkSplitSpan.IsChecked = cfg.SplitSpanFree;
+            CmbSplitLoKind_Changed(null, null);
             ApplyFaCmodeUi();
             FaUiFill = 0;
             mon = Hub.State.Monitor;
@@ -2305,6 +2339,10 @@ namespace Sf6.Wpf
                 mon.SplitGas = (cfg.SplitGas > 1.0) ? cfg.SplitGas : 100.0;
                 mon.SplitFa0 = cfg.SplitFa0;
                 mon.SplitLoRank = ((cfg.SplitLoRank >= 1) && (cfg.SplitLoRank <= 3)) ? cfg.SplitLoRank : 3;
+                mon.SplitLoKind = (cfg.SplitLoKind == 0) ? 0 : 1;
+                mon.SplitLoPolyA = cfg.SplitLoPolyA;
+                mon.SplitLoPolyB = cfg.SplitLoPolyB;
+                mon.SplitLoPolyC = cfg.SplitLoPolyC;
                 mon.SplitLoA = cfg.SplitLoA;
                 mon.SplitLoB = cfg.SplitLoB;
                 mon.SplitLoC = cfg.SplitLoC;
@@ -4823,6 +4861,10 @@ namespace Sf6.Wpf
             f.SplitGas = ParseDouble(TxtSplitGas.Text, 100);
             f.SplitFa0 = ParseDouble(TxtSplitFa0.Text, 0);
             f.SplitLoRank = CmbSplitRank.SelectedIndex + 1;
+            f.SplitLoKind = ((CmbSplitLoKind != null) && (CmbSplitLoKind.SelectedIndex == 0)) ? 0 : 1;
+            f.SplitLoPolyA = ParseDouble((TxtSplitLoPolyA != null) ? TxtSplitLoPolyA.Text : "0", 0);
+            f.SplitLoPolyB = ParseDouble((TxtSplitLoPolyB != null) ? TxtSplitLoPolyB.Text : "0", 0);
+            f.SplitLoPolyC = ParseDouble((TxtSplitLoPolyC != null) ? TxtSplitLoPolyC.Text : "0", 0);
             f.SplitLoA = ParseDouble(TxtSplitLoA.Text, 0);
             f.SplitLoB = ParseDouble(TxtSplitLoB.Text, 0);
             f.SplitLoC = ParseDouble(TxtSplitLoC.Text, 0);
@@ -4903,6 +4945,10 @@ namespace Sf6.Wpf
                 cfg.SplitGas = f.SplitGas;
                 cfg.SplitFa0 = f.SplitFa0;
                 cfg.SplitLoRank = f.SplitLoRank;
+                cfg.SplitLoKind = f.SplitLoKind;
+                cfg.SplitLoPolyA = f.SplitLoPolyA;
+                cfg.SplitLoPolyB = f.SplitLoPolyB;
+                cfg.SplitLoPolyC = f.SplitLoPolyC;
                 cfg.SplitLoA = f.SplitLoA;
                 cfg.SplitLoB = f.SplitLoB;
                 cfg.SplitLoC = f.SplitLoC;
@@ -5978,6 +6024,10 @@ namespace Sf6.Wpf
                     m.SplitFa0 = ParseDouble(TxtSplitFa0.Text, 0.0);
                     rank = CmbSplitRank.SelectedIndex + 1;
                     m.SplitLoRank = ((rank >= 1) && (rank <= 3)) ? rank : 3;
+                    m.SplitLoKind = ((CmbSplitLoKind != null) && (CmbSplitLoKind.SelectedIndex == 0)) ? 0 : 1;
+                    m.SplitLoPolyA = ParseDouble((TxtSplitLoPolyA != null) ? TxtSplitLoPolyA.Text : "0", 0.0);
+                    m.SplitLoPolyB = ParseDouble((TxtSplitLoPolyB != null) ? TxtSplitLoPolyB.Text : "0", 0.0);
+                    m.SplitLoPolyC = ParseDouble((TxtSplitLoPolyC != null) ? TxtSplitLoPolyC.Text : "0", 0.0);
                     m.SplitLoA = ParseDouble(TxtSplitLoA.Text, 0.0);
                     m.SplitLoB = ParseDouble(TxtSplitLoB.Text, 0.0);
                     m.SplitLoC = ParseDouble(TxtSplitLoC.Text, 0.0);
@@ -5991,9 +6041,63 @@ namespace Sf6.Wpf
 
         private void WriteSplitLo(t_MonitorBuf m)
         {
+            switch (TxtSplitLoPolyA != null ? 1 : 0)
+            {
+                case 1:
+                    TxtSplitLoPolyA.Text = m.SplitLoPolyA.ToString("G7", CultureInfo.InvariantCulture);
+                    TxtSplitLoPolyB.Text = m.SplitLoPolyB.ToString("G7", CultureInfo.InvariantCulture);
+                    TxtSplitLoPolyC.Text = m.SplitLoPolyC.ToString("G7", CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    break;
+            }
             TxtSplitLoA.Text = m.SplitLoA.ToString("G7", CultureInfo.InvariantCulture);
             TxtSplitLoB.Text = m.SplitLoB.ToString("G7", CultureInfo.InvariantCulture);
             TxtSplitLoC.Text = m.SplitLoC.ToString("G7", CultureInfo.InvariantCulture);
+        }
+
+        private void CmbSplitLoKind_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            int cubic;
+            cubic = ((CmbSplitLoKind != null) && (CmbSplitLoKind.SelectedIndex == 0)) ? 1 : 0;
+            switch (PanSplitLoPoly != null ? 1 : 0)
+            {
+                case 1:
+                    PanSplitLoPoly.Visibility = (cubic == 1) ? Visibility.Visible : Visibility.Collapsed;
+                    break;
+                default:
+                    break;
+            }
+            switch (PanSplitLoExp != null ? 1 : 0)
+            {
+                case 1:
+                    PanSplitLoExp.Visibility = (cubic == 1) ? Visibility.Collapsed : Visibility.Visible;
+                    break;
+                default:
+                    break;
+            }
+            switch ((Ready && (FaUiFill == 0) && (Hub != null) && (Hub.State.Monitor != null)) ? 1 : 0)
+            {
+                case 1:
+                    Hub.State.Monitor.SplitLoKind = (cubic == 1) ? 0 : 1;
+                    UiDirty = true;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void BtnSplitBoth_Click(object sender, RoutedEventArgs e)
+        {
+            BtnSplitLo_Click(sender, e);
+            switch ((LblFaSplit != null) && ((LblFaSplit.Text ?? "").IndexOf("至少", StringComparison.Ordinal) >= 0) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            BtnSplitHi_Click(sender, e);
         }
 
         private void WriteSplitHi(t_MonitorBuf m)
@@ -6048,7 +6152,7 @@ namespace Sf6.Wpf
             switch (n < 2 ? 1 : 0)
             {
                 case 1:
-                    LblFaSplit.Text = "低段至少两档";
+                    LblFaSplit.Text = "低端至少两档";
                     return;
                 default:
                     break;
@@ -6061,25 +6165,46 @@ namespace Sf6.Wpf
                 den = MonitorService.FaDens(m, use[i].Temp);
                 fa[i] = use[i].FaP;
                 y[i] = double.IsNaN(den) ? double.NaN : (use[i].Gas / den);
-                w[i] = 1.0 / (SplitTol(use[i].Gas) * SplitTol(use[i].Gas));
+                w[i] = 1.0;
             }
-            ans = MonitorService.FitSplitInv(fa, y, w, n, m.SplitLoA, 1);
-            switch (ans.Ok)
+            switch (m.SplitLoKind == 0 ? 1 : 0)
             {
-                case 0:
-                    LblFaSplit.Text = ans.Msg;
-                    return;
+                case 1:
+                    ans = MonitorService.FitFaPoly(fa, y, n);
+                    switch (ans.Ok)
+                    {
+                        case 0:
+                            LblFaSplit.Text = ans.Msg;
+                            return;
+                        default:
+                            break;
+                    }
+                    m.SplitLoPolyA = ans.A;
+                    m.SplitLoPolyB = ans.B;
+                    m.SplitLoPolyC = ans.C;
+                    msg = "低端三次项 " + ans.Msg;
+                    break;
                 default:
+                    ans = MonitorService.FitSplitInv(fa, y, w, n, m.SplitLoA, 1, 0.5);
+                    switch (ans.Ok)
+                    {
+                        case 0:
+                            LblFaSplit.Text = ans.Msg;
+                            return;
+                        default:
+                            break;
+                    }
+                    m.SplitLoB = ans.A;
+                    m.SplitLoC = ans.B;
+                    m.SplitLoA = ans.C;
+                    msg = ans.Msg.Replace("高段反演", "低端指数");
                     break;
             }
-            m.SplitLoB = ans.A;
-            m.SplitLoC = ans.B;
-            m.SplitLoA = ans.C;
             WriteSplitLo(m);
-            msg = ans.Msg.Replace("高段反演", "低段反演");
             LblFaSplit.Text = msg + "\n" + SplitCheckLine(m);
             Log(msg);
             UiDirty = true;
+            SaveAppCfg();
         }
 
         private void BtnSplitHi_Click(object sender, RoutedEventArgs e)
@@ -6103,7 +6228,7 @@ namespace Sf6.Wpf
             switch (n < 2 ? 1 : 0)
             {
                 case 1:
-                    LblFaSplit.Text = "高段至少两档";
+                    LblFaSplit.Text = "全程至少两档";
                     return;
                 default:
                     break;
@@ -6116,9 +6241,9 @@ namespace Sf6.Wpf
                 den = MonitorService.FaDens(m, use[i].Temp);
                 fa[i] = use[i].FaP;
                 y[i] = double.IsNaN(den) ? double.NaN : (use[i].Gas / den);
-                w[i] = 1.0 / (SplitTol(use[i].Gas) * SplitTol(use[i].Gas));
+                w[i] = (use[i].Gas + 0.05 >= m.SplitGas) ? 9.0 : 1.0;
             }
-            ans = MonitorService.FitSplitInv(fa, y, w, n, m.SplitHiSpan, 1);
+            ans = MonitorService.FitSplitInv(fa, y, w, n, m.SplitHiSpan, 1, 0.4);
             switch (ans.Ok)
             {
                 case 0:
@@ -6141,7 +6266,7 @@ namespace Sf6.Wpf
                     msg = ans.Msg;
                     break;
                 default:
-                    msg = ans.Msg;
+                    msg = ans.Msg.Replace("高段反演", "全程指数");
                     break;
             }
             jump = SplitJump(m);
@@ -6156,6 +6281,7 @@ namespace Sf6.Wpf
             LblFaSplit.Text = msg + "\n" + SplitCheckLine(m);
             Log(msg);
             UiDirty = true;
+            SaveAppCfg();
         }
 
         private List<t_FaFitPt> SplitPick(t_MonitorBuf m, int low)
@@ -6184,10 +6310,12 @@ namespace Sf6.Wpf
                 switch (low)
                 {
                     case 1:
-                        take = ((role == MonitorService.SplitLow) || (role == MonitorService.SplitBoth)) ? 1 : 0;
+                        take = ((role != MonitorService.SplitOff)
+                            && ((role == MonitorService.SplitLow) || (role == MonitorService.SplitBoth)
+                            || (pt.Gas <= (m.SplitGas + 0.5)))) ? 1 : 0;
                         break;
                     default:
-                        take = ((role == MonitorService.SplitHigh) || (role == MonitorService.SplitBoth)) ? 1 : 0;
+                        take = (role != MonitorService.SplitOff) ? 1 : 0;
                         break;
                 }
                 switch ((take == 1) && (i > 0) && (pt.FaP <= raw[i - 1].FaP) ? 1 : 0)
@@ -6241,8 +6369,7 @@ namespace Sf6.Wpf
             double hi;
             double den;
             double g;
-            switch (((Math.Abs(m.SplitLoA) + Math.Abs(m.SplitLoB) + Math.Abs(m.SplitLoC)) < 1.0e-8)
-                || (m.SplitHiSpan <= 0.0) || (m.SplitHiB <= 1.0e-8) ? 1 : 0)
+            switch ((m.SplitHiSpan <= 0.0) || (m.SplitHiB <= 1.0e-8) ? 1 : 0)
             {
                 case 1:
                     return double.NaN;
@@ -6251,14 +6378,47 @@ namespace Sf6.Wpf
             }
             den = MonitorService.FaDens(m, ModbusRegisterMap.PtcT0);
             g = (m.FaGainFit > 1.0e-12) ? m.FaGainFit : ModbusRegisterMap.FaSpanScale;
-            lo = MonitorService.PolyPrime(m.SplitFa - m.SplitFa0, m.SplitLoA, m.SplitLoB, m.SplitLoC);
-            hi = MonitorService.InvPrime(m.SplitFa, m.SplitHiSpan, m.SplitHiB, m.SplitHiC);
+            lo = MonitorService.SplitLoPrime(m, SplitCritFa(m));
+            hi = MonitorService.InvPrime(SplitCritFa(m), m.SplitHiSpan, m.SplitHiB, m.SplitHiC);
             switch ((double.IsNaN(lo) || double.IsNaN(hi) || double.IsNaN(den)) ? 1 : 0)
             {
                 case 1:
                     return double.NaN;
                 default:
                     return (lo - hi) * den * (g / ModbusRegisterMap.FaSpanScale);
+            }
+        }
+
+        private double SplitCritFa(t_MonitorBuf m)
+        {
+            t_FaFitPt pt;
+            double fa;
+            double best;
+            int i;
+            fa = m.SplitFa;
+            best = 1.0e9;
+            lock (Hub.State.DataLock)
+            {
+                for (i = 0; i < m.FaFitPts.Count; i++)
+                {
+                    pt = m.FaFitPts[i];
+                    switch (Math.Abs(pt.Gas - m.SplitGas) < best ? 1 : 0)
+                    {
+                        case 1:
+                            best = Math.Abs(pt.Gas - m.SplitGas);
+                            fa = pt.FaP;
+                            break;
+                        default:
+                            break;
+                    }
+                }
+            }
+            switch (best < 1.0 ? 1 : 0)
+            {
+                case 1:
+                    return fa;
+                default:
+                    return m.SplitFa;
             }
         }
 
@@ -6282,11 +6442,9 @@ namespace Sf6.Wpf
                     role = MonitorService.SplitRoleOf(pt, m.SplitGas);
                     switch (role == MonitorService.SplitOff ? 1 : 0)
                     {
-                        case 1:
+                        case 0:
                             den = MonitorService.FaDens(m, pt.Temp);
-                            pred = (pt.FaP < m.SplitFa)
-                                ? MonitorService.PolyPrime(pt.FaP - m.SplitFa0, m.SplitLoA, m.SplitLoB, m.SplitLoC)
-                                : MonitorService.InvPrime(pt.FaP, m.SplitHiSpan, m.SplitHiB, m.SplitHiC);
+                            pred = MonitorService.InvSegConc(m, pt.FaP, out role);
                             switch ((double.IsNaN(pred) || double.IsNaN(den)) ? 1 : 0)
                             {
                                 case 1:
@@ -10397,6 +10555,14 @@ namespace Sf6.Wpf
                     SetBoxF32(TxtSplitLoA, coef.LoSpan);
                     SetBoxF32(TxtSplitLoB, coef.LoB);
                     SetBoxF32(TxtSplitLoC, coef.LoC);
+                    switch (CmbSplitLoKind != null ? 1 : 0)
+                    {
+                        case 1:
+                            CmbSplitLoKind.SelectedIndex = 1;
+                            break;
+                        default:
+                            break;
+                    }
                     break;
                 default:
                     break;
@@ -12816,6 +12982,10 @@ namespace Sf6.Wpf
             cfg.SplitGas = ParseDouble(TxtSplitGas.Text, 100);
             cfg.SplitFa0 = ParseDouble(TxtSplitFa0.Text, 0);
             cfg.SplitLoRank = CmbSplitRank.SelectedIndex + 1;
+            cfg.SplitLoKind = ((CmbSplitLoKind != null) && (CmbSplitLoKind.SelectedIndex == 0)) ? 0 : 1;
+            cfg.SplitLoPolyA = ParseDouble((TxtSplitLoPolyA != null) ? TxtSplitLoPolyA.Text : "0", 0);
+            cfg.SplitLoPolyB = ParseDouble((TxtSplitLoPolyB != null) ? TxtSplitLoPolyB.Text : "0", 0);
+            cfg.SplitLoPolyC = ParseDouble((TxtSplitLoPolyC != null) ? TxtSplitLoPolyC.Text : "0", 0);
             cfg.SplitLoA = ParseDouble(TxtSplitLoA.Text, 0);
             cfg.SplitLoB = ParseDouble(TxtSplitLoB.Text, 0);
             cfg.SplitLoC = ParseDouble(TxtSplitLoC.Text, 0);

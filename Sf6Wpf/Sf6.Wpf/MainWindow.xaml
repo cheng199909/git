@@ -317,7 +317,7 @@
                                 <StackPanel x:Name="BoxReadC" Orientation="Horizontal">
                                     <Label Content="C" Margin="2,0"/>
                                     <TextBox x:Name="TxtFaC" Width="58" IsReadOnly="True" Text="—" Margin="0" Padding="3,1"
-                                             ToolTip="按浓度模型从 FA₀ 算出的 C。三次项是 a·FA³+b·FA²+c·FA，再乘 (1+αΔT)×(尺子/10000)。两段函数先算低段，低段结果小于分界用低段，否则用高段。"/>
+                                             ToolTip="按浓度模型从 FA₀ 算出的 C。三次项是 a·FA³+b·FA²+c·FA，再乘 (1+αΔT)×(尺子/10000)。双函数先算 0～临界点，结果小于分界用低端，否则用 0～满量程指数。"/>
                                     <TextBlock x:Name="LblHostSeg" Width="32" VerticalAlignment="Center" Margin="4,0,0,0"
                                                ToolTip="先用低段反演。结果小于分界 ppm 用低段，否则用高段。"/>
                                 </StackPanel>
@@ -1080,7 +1080,7 @@
                                                 <ComboBox x:Name="CmbFaCmode" SelectionChanged="CmbFaCmode_Changed">
                                                     <ComboBoxItem Content="三次项" IsSelected="True"/>
                                                     <ComboBoxItem Content="指数"/>
-                                                    <ComboBoxItem Content="两段函数"/>
+                                                    <ComboBoxItem Content="双函数"/>
                                                 </ComboBox>
                                             </DockPanel>
                                             <DockPanel>
@@ -1158,12 +1158,19 @@
                                                     <Button Content="清除采点" Style="{StaticResource NeutralBtn}" Click="BtnFaFitClr_Click"/>
                                                 </WrapPanel>
                                                 <TextBlock x:Name="LblFaFitPts" TextWrapping="Wrap" Foreground="{StaticResource Muted}"
-                                                           Text="勾选要参加拟合的档。例如只留 0 到 50 ppm，再点拟合。三次项、指数、两段函数都用这些采点。"/>
+                                                           Text="勾选要参加拟合的档。例如只留 0 到 50 ppm，再点拟合。三次项、指数、双函数都用这些采点。"/>
                                                 <StackPanel x:Name="SpFaFitPts" Margin="0,4,0,0"/>
                                             </StackPanel>
                                             <StackPanel x:Name="PnlFaSplit" Visibility="Collapsed">
-                                                <TextBlock Text="两段函数都是 Span·(1−e^(−b·C^c)) 的反函数。输入是 FA₀。先算低段，低段结果小于分界 ppm 用低段，否则用高段。顶栏 C 旁边标出当前段。"
+                                                <TextBlock Text="双函数：低端管 0～临界点，可用三次项或指数；全程用指数，拟合时临界点到满量程权重大。先算低端，结果小于分界用低端，否则用全程。顶栏 C 旁边标出当前段。"
                                                            TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,6,0,4"/>
+                                                <DockPanel>
+                                                    <Label Content="低端类型" Width="96"/>
+                                                    <ComboBox x:Name="CmbSplitLoKind" SelectionChanged="CmbSplitLoKind_Changed">
+                                                        <ComboBoxItem Content="三次项"/>
+                                                        <ComboBoxItem Content="指数" IsSelected="True"/>
+                                                    </ComboBox>
+                                                </DockPanel>
                                                 <DockPanel Visibility="Collapsed">
                                                     <TextBox x:Name="TxtSplitFa" Text="0.255"/>
                                                     <TextBox x:Name="TxtSplitFa0" Text="0"/>
@@ -1178,33 +1185,50 @@
                                                     <Label Content="分界 ppm" Width="96"/>
                                                     <TextBox x:Name="TxtSplitGas" Text="100"/>
                                                 </DockPanel>
+                                                <StackPanel x:Name="PanSplitLoPoly" Visibility="Collapsed">
+                                                    <DockPanel>
+                                                        <Label Content="低端 a" Width="96"/>
+                                                        <TextBox x:Name="TxtSplitLoPolyA" Text="0"/>
+                                                    </DockPanel>
+                                                    <DockPanel>
+                                                        <Label Content="低端 b" Width="96"/>
+                                                        <TextBox x:Name="TxtSplitLoPolyB" Text="0"/>
+                                                    </DockPanel>
+                                                    <DockPanel>
+                                                        <Label Content="低端 c" Width="96"/>
+                                                        <TextBox x:Name="TxtSplitLoPolyC" Text="0"/>
+                                                    </DockPanel>
+                                                </StackPanel>
+                                                <StackPanel x:Name="PanSplitLoExp">
+                                                    <DockPanel>
+                                                        <Label Content="低端 Span" Width="96"/>
+                                                        <TextBox x:Name="TxtSplitLoA" Text="0.428676"/>
+                                                    </DockPanel>
+                                                    <DockPanel>
+                                                        <Label Content="低端 b" Width="96"/>
+                                                        <TextBox x:Name="TxtSplitLoB" Text="0.00510573"/>
+                                                    </DockPanel>
+                                                    <DockPanel>
+                                                        <Label Content="低端 c" Width="96"/>
+                                                        <TextBox x:Name="TxtSplitLoC" Text="1.03239"/>
+                                                    </DockPanel>
+                                                </StackPanel>
                                                 <DockPanel>
-                                                    <Label Content="低段 Span" Width="96"/>
-                                                    <TextBox x:Name="TxtSplitLoA" Text="0.428676"/>
-                                                </DockPanel>
-                                                <DockPanel>
-                                                    <Label Content="低段 b" Width="96"/>
-                                                    <TextBox x:Name="TxtSplitLoB" Text="0.00510573"/>
-                                                </DockPanel>
-                                                <DockPanel>
-                                                    <Label Content="低段 c" Width="96"/>
-                                                    <TextBox x:Name="TxtSplitLoC" Text="1.03239"/>
-                                                </DockPanel>
-                                                <DockPanel>
-                                                    <Label Content="高段 Span" Width="96"/>
+                                                    <Label Content="全程 Span" Width="96"/>
                                                     <TextBox x:Name="TxtSplitHiSpan" Text="0.594914"/>
                                                 </DockPanel>
                                                 <DockPanel>
-                                                    <Label Content="高段 b" Width="96"/>
+                                                    <Label Content="全程 b" Width="96"/>
                                                     <TextBox x:Name="TxtSplitHiB" Text="0.00707348"/>
                                                 </DockPanel>
                                                 <DockPanel>
-                                                    <Label Content="高段 c" Width="96"/>
+                                                    <Label Content="全程 c" Width="96"/>
                                                     <TextBox x:Name="TxtSplitHiC" Text="0.864587"/>
                                                 </DockPanel>
                                                 <WrapPanel Margin="0,4,0,4">
-                                                    <Button Content="拟合低段" Style="{StaticResource OkBtn}" Click="BtnSplitLo_Click"/>
-                                                    <Button Content="拟合高段" Style="{StaticResource OkBtn}" Click="BtnSplitHi_Click"/>
+                                                    <Button Content="拟合低端" Style="{StaticResource OkBtn}" Click="BtnSplitLo_Click"/>
+                                                    <Button Content="拟合全程" Style="{StaticResource OkBtn}" Click="BtnSplitHi_Click"/>
+                                                    <Button Content="拟合双函数" Style="{StaticResource PrimaryBtn}" Click="BtnSplitBoth_Click"/>
                                                 </WrapPanel>
                                                 <TextBlock x:Name="LblFaSplit" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
                                                 <StackPanel x:Name="SpFaSplitPts" Margin="0,4,0,0"/>
@@ -1284,7 +1308,7 @@
                                                 <TextBlock x:Name="LblFaExpA" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
                                             </StackPanel>
                                             <TextBlock Text="7  浓度温漂" FontWeight="Bold" Margin="0,12,0,4"/>
-                                            <TextBlock Text="只吃通道归一后的 FA，反解 FA₀。ΔT = T − T0。α2·ΔT·FA₀² + (1+α1·ΔT+β1·ΔT²)·FA₀ + (α0·ΔT+β0·ΔT²−FA) = 0。取离测到的 FA 最近、且在 −0.05～1.2 的根。α2·ΔT 很小时改为 FA₀ = (FA−α0·ΔT−β0·ΔT²) / (1+α1·ΔT+β1·ΔT²)。α、β 来自五瓶气各温度台阶的正向拟合，斜率随温度位置变化。解出 FA₀ 后按当前浓度模型算 C。模型选两段函数时才用低段 Span 0.428676、b 0.00510573、c 1.03239，高段 Span 0.594914、b 0.00707348、c 0.864587，小于 100 ppm 用低段。启用后不再走膨胀 z。温漂试验采集时关掉。"
+                                            <TextBlock Text="只吃通道归一后的 FA，反解 FA₀。ΔT = T − T0。α2·ΔT·FA₀² + (1+α1·ΔT+β1·ΔT²)·FA₀ + (α0·ΔT+β0·ΔT²−FA) = 0。取离测到的 FA 最近、且在 −0.05～1.2 的根。α2·ΔT 很小时改为 FA₀ = (FA−α0·ΔT−β0·ΔT²) / (1+α1·ΔT+β1·ΔT²)。α、β 来自五瓶气各温度台阶的正向拟合，斜率随温度位置变化。解出 FA₀ 后按当前浓度模型算 C。模型选双函数时，低端管 0～临界点，全程指数管 0～满量程，小于 100 ppm 用低端。启用后不再走膨胀 z。温漂试验采集时关掉。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
                                             <CheckBox x:Name="ChkFaQuad" Content="启用浓度温漂" IsChecked="True" Margin="4,0,4,4"
                                                       Checked="ChkFaQuad_Changed" Unchecked="ChkFaQuad_Changed"/>

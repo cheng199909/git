@@ -442,6 +442,11 @@ namespace ModbusASCIIClient.Services
         public double SplitFa0;
         public double SplitGas = 100.0;
         public int SplitLoRank = 3;
+        /* 0=低端三次项 1=低端指数。旧配置缺这项时按指数读。 */
+        public int SplitLoKind = 1;
+        public double SplitLoPolyA;
+        public double SplitLoPolyB;
+        public double SplitLoPolyC;
         public double SplitLoA = 0.428676;
         public double SplitLoB = 0.00510573;
         public double SplitLoC = 1.03239;

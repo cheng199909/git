@@ -606,14 +606,11 @@ namespace ModbusASCIIClient.Services
         public const double InvHiC = 0.864587;
         public const double InvSplitPpm = 100.0;
 
-        /* 低段先算。小于分界 ppm 用低段，否则用高段。输入是 FA0。28℃ 标气笔记，分界 100 ppm。 */
+        /* 双函数：先算 0～临界点，结果小于分界用低端，否则用 0～满量程指数。输入是 FA0。 */
         public static double InvSegConc(t_MonitorBuf mon, double fa, out int high)
         {
             double low;
             double ppm;
-            double spanL;
-            double bL;
-            double cL;
             double spanH;
             double bH;
             double cH;
@@ -626,9 +623,6 @@ namespace ModbusASCIIClient.Services
                 default:
                     break;
             }
-            spanL = InvLoSpan;
-            bL = InvLoB;
-            cL = InvLoC;
             spanH = InvHiSpan;
             bH = InvHiB;
             cH = InvHiC;
@@ -636,9 +630,6 @@ namespace ModbusASCIIClient.Services
             switch (mon == null ? 1 : 0)
             {
                 case 0:
-                    spanL = ((mon.SplitLoA > 0.05) && (mon.SplitLoA < 2.0)) ? mon.SplitLoA : spanL;
-                    bL = ((mon.SplitLoB > 1.0e-4) && (mon.SplitLoB < 1.0)) ? mon.SplitLoB : bL;
-                    cL = ((mon.SplitLoC > 0.2) && (mon.SplitLoC < 3.0)) ? mon.SplitLoC : cL;
                     spanH = ((mon.SplitHiSpan > 0.05) && (mon.SplitHiSpan < 2.0)) ? mon.SplitHiSpan : spanH;
                     bH = ((mon.SplitHiB > 1.0e-4) && (mon.SplitHiB < 1.0)) ? mon.SplitHiB : bH;
                     cH = ((mon.SplitHiC > 0.2) && (mon.SplitHiC < 3.0)) ? mon.SplitHiC : cH;
@@ -647,7 +638,7 @@ namespace ModbusASCIIClient.Services
                 default:
                     break;
             }
-            low = InvPrime(fa, spanL, bL, cL);
+            low = SplitLoPrime(mon, fa);
             switch ((!double.IsNaN(low) && (low < edge)) ? 1 : 0)
             {
                 case 1:
@@ -667,7 +658,44 @@ namespace ModbusASCIIClient.Services
             }
         }
 
-        /* 归一后的 FA 才解 FA0，再按当前浓度模型算 C。拟合走多项式，两段反演才走 InvSegConc。 */
+        /* 低端函数：0～临界点。SplitLoKind=0 三次项，否则指数。 */
+        public static double SplitLoPrime(t_MonitorBuf mon, double fa)
+        {
+            double spanL;
+            double bL;
+            double cL;
+            double a;
+            double b;
+            double c;
+            spanL = InvLoSpan;
+            bL = InvLoB;
+            cL = InvLoC;
+            a = 0.0;
+            b = 0.0;
+            c = 0.0;
+            switch (mon == null ? 1 : 0)
+            {
+                case 0:
+                    spanL = ((mon.SplitLoA > 0.05) && (mon.SplitLoA < 2.0)) ? mon.SplitLoA : spanL;
+                    bL = ((mon.SplitLoB > 1.0e-4) && (mon.SplitLoB < 1.0)) ? mon.SplitLoB : bL;
+                    cL = ((mon.SplitLoC > 0.2) && (mon.SplitLoC < 3.0)) ? mon.SplitLoC : cL;
+                    a = mon.SplitLoPolyA;
+                    b = mon.SplitLoPolyB;
+                    c = mon.SplitLoPolyC;
+                    break;
+                default:
+                    break;
+            }
+            switch ((mon != null) && (mon.SplitLoKind == 0) ? 1 : 0)
+            {
+                case 1:
+                    return PolyPrime(fa, a, b, c);
+                default:
+                    return InvPrime(fa, spanL, bL, cL);
+            }
+        }
+
+        /* 归一后的 FA 才解 FA0，再按当前浓度模型算 C。三次项走多项式，双函数才走 InvSegConc。 */
         public static void NormToConc(t_MonitorBuf mon, double faNorm, double t, out double fa0, out double c, out int high)
         {
             fa0 = faNorm;
