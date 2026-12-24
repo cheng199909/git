@@ -145,6 +145,12 @@ namespace Sf6.Wpf
         public double SplitHiB;
         public double SplitHiC;
         public int SplitSpanFree;
+        /* 1=文件里带了 PTC 00E0–00E3。旧文件缺这项时导入不改当前 PTC。 */
+        public int PtcOk;
+        public int PtcR25;
+        public int PtcA;
+        public int PtcBh;
+        public int PtcBl;
         public t_FaFitPt[] Pts;
         public t_FaExpPt[] ExpPts;
     }
@@ -4872,6 +4878,7 @@ namespace Sf6.Wpf
             f.SplitHiB = ParseDouble(TxtSplitHiB.Text, 0);
             f.SplitHiC = ParseDouble(TxtSplitHiC.Text, 0);
             f.SplitSpanFree = (ChkSplitSpan.IsChecked == true) ? 1 : 0;
+            TakeAlgoPtc(f);
             lock (Hub.State.DataLock)
             {
                 n = m.FaFitPts.Count;
@@ -5034,6 +5041,395 @@ namespace Sf6.Wpf
             return cfg;
         }
 
+        private void TakeAlgoPtc(t_FaAlgoFile f)
+        {
+            string r25;
+            string alpha;
+            string bh;
+            string bl;
+            int ok;
+            r25 = "";
+            alpha = "";
+            bh = "";
+            bl = "";
+            ok = 0;
+            switch ((TecPage != null) && (TecPage.Tec_PeekPtc(out r25, out alpha, out bh, out bl) == 1) ? 1 : 0)
+            {
+                case 1:
+                    ok = 1;
+                    break;
+                default:
+                    r25 = (TxtKtyR != null) ? (TxtKtyR.Text ?? "").Trim() : "";
+                    alpha = (TxtKtyA != null) ? (TxtKtyA.Text ?? "").Trim() : "";
+                    bh = (TxtKtyBh != null) ? (TxtKtyBh.Text ?? "").Trim() : "";
+                    bl = (TxtKtyBl != null) ? (TxtKtyBl.Text ?? "").Trim() : "";
+                    ok = ((r25.Length > 0) && (alpha.Length > 0)) ? 1 : 0;
+                    break;
+            }
+            switch (ok)
+            {
+                case 1:
+                    f.PtcR25 = ParseInt(r25, 0);
+                    f.PtcA = ParseInt(alpha, 0);
+                    f.PtcBh = ParseWord16(bh, 0);
+                    f.PtcBl = ParseWord16(bl, 0);
+                    f.PtcOk = (f.PtcR25 > 0) ? 1 : 0;
+                    break;
+                default:
+                    f.PtcOk = 0;
+                    break;
+            }
+        }
+
+        private void ApplyAlgoPtc(t_FaAlgoFile f)
+        {
+            string r25;
+            string alpha;
+            string bh;
+            string bl;
+            switch ((f == null) || (f.PtcOk != 1) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            r25 = f.PtcR25.ToString(CultureInfo.InvariantCulture);
+            alpha = f.PtcA.ToString(CultureInfo.InvariantCulture);
+            bh = TempCorr.PtcFmtHex16(f.PtcBh);
+            bl = TempCorr.PtcFmtHex16(f.PtcBl);
+            switch (TxtKtyR != null ? 1 : 0)
+            {
+                case 1:
+                    TxtKtyR.Text = r25;
+                    TxtKtyA.Text = alpha;
+                    TxtKtyBh.Text = bh;
+                    TxtKtyBl.Text = bl;
+                    break;
+                default:
+                    break;
+            }
+            switch (TecPage != null ? 1 : 0)
+            {
+                case 1:
+                    TecPage.Tec_SetPtc(r25, alpha, bh, bl);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private int ReadLiveYxt(out double t, out double y, out double x)
+        {
+            t_MonitorBuf m;
+            short tr;
+            short yr;
+            short xr;
+            int ok;
+            t = double.NaN;
+            y = double.NaN;
+            x = double.NaN;
+            ok = 0;
+            tr = 0;
+            yr = 0;
+            xr = 0;
+            m = Hub.State.Monitor;
+            lock (Hub.State.DataLock)
+            {
+                switch ((!double.IsNaN(m.PendingPa0) && !double.IsNaN(m.PendingPa1)
+                    && !double.IsNaN(m.PendingTemp)) ? 1 : 0)
+                {
+                    case 1:
+                        t = m.PendingTemp;
+                        y = m.PendingPa0;
+                        x = m.PendingPa1;
+                        ok = 1;
+                        break;
+                    default:
+                        break;
+                }
+            }
+            switch ((ok == 0) && Hub.Proto.IsConnected ? 1 : 0)
+            {
+                case 1:
+                    switch ((Hub.Proto.TryReadOnce(ModbusRegisterMap.TempAddr, out tr) == 1)
+                        && (Hub.Proto.TryReadOnce(ModbusRegisterMap.RefAmpAddr, out yr) == 1)
+                        && (Hub.Proto.TryReadOnce(ModbusRegisterMap.ActAmpAddr, out xr) == 1) ? 1 : 0)
+                    {
+                        case 1:
+                            t = tr / ModbusRegisterMap.TempScale;
+                            y = yr;
+                            x = xr;
+                            ok = 1;
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                default:
+                    break;
+            }
+            return ok;
+        }
+
+        private static int PredAmp(int mode, double t, double t0, double y0, double k1, double k2, out double hat)
+        {
+            double star;
+            int ok;
+            hat = double.NaN;
+            ok = 0;
+            switch (Math.Abs(y0) > 1.0e-6 ? 1 : 0)
+            {
+                case 1:
+                    TempCorr.AmpEval(mode, 0.0, t, t0, y0, k1, k2, out hat, out star);
+                    ok = double.IsNaN(hat) ? 0 : 1;
+                    break;
+                default:
+                    break;
+            }
+            return ok;
+        }
+
+        private static int AmpClose(double live, double pred)
+        {
+            double tol;
+            double d;
+            int ok;
+            ok = 0;
+            switch ((double.IsNaN(live) || double.IsNaN(pred)) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    d = Math.Abs(live - pred);
+                    tol = 0.015 * Math.Abs(pred);
+                    tol = (tol < 80.0) ? 80.0 : tol;
+                    ok = (d <= tol) ? 1 : 0;
+                    break;
+            }
+            return ok;
+        }
+
+        private int AskAmpMatch(string title, int liveOk, int predOk, double t,
+            double yLive, double xLive, double yHat, double xHat)
+        {
+            string msg;
+            int go;
+            go = 0;
+            switch ((liveOk == 0) || (predOk == 0) ? 1 : 0)
+            {
+                case 1:
+                    msg = (liveOk == 0)
+                        ? "读不到当前温度或参考/测量，无法判断是否同一支传感器。仍要导入？"
+                        : "文件里没有通道系数，无法按当前温度推算参考/测量。仍要导入？";
+                    go = (MessageBox.Show(msg, title, MessageBoxButton.YesNo) == MessageBoxResult.Yes) ? 1 : 0;
+                    return go;
+                default:
+                    break;
+            }
+            switch ((AmpClose(yLive, yHat) == 1) && (AmpClose(xLive, xHat) == 1) ? 1 : 0)
+            {
+                case 1:
+                    Log(title + " 参考/测量相近，直接导入  T="
+                        + t.ToString("F1", CultureInfo.InvariantCulture)
+                        + " 参考 " + yLive.ToString("F0", CultureInfo.InvariantCulture)
+                        + "/" + yHat.ToString("F0", CultureInfo.InvariantCulture)
+                        + " 测量 " + xLive.ToString("F0", CultureInfo.InvariantCulture)
+                        + "/" + xHat.ToString("F0", CultureInfo.InvariantCulture));
+                    return 1;
+                default:
+                    break;
+            }
+            msg = "当前温度 " + t.ToString("F2", CultureInfo.InvariantCulture) + "℃\n"
+                + "按文件通道公式推算后，参考/测量与当前探头不一致。\n\n"
+                + "参考  当前 " + yLive.ToString("F0", CultureInfo.InvariantCulture)
+                + "    推算 " + yHat.ToString("F1", CultureInfo.InvariantCulture)
+                + "    差 " + (yLive - yHat).ToString("F1", CultureInfo.InvariantCulture) + "\n"
+                + "测量  当前 " + xLive.ToString("F0", CultureInfo.InvariantCulture)
+                + "    推算 " + xHat.ToString("F1", CultureInfo.InvariantCulture)
+                + "    差 " + (xLive - xHat).ToString("F1", CultureInfo.InvariantCulture) + "\n\n"
+                + "仍要导入？";
+            go = (MessageBox.Show(msg, title, MessageBoxButton.YesNo) == MessageBoxResult.Yes) ? 1 : 0;
+            return go;
+        }
+
+        private int ConfirmAlgoSensor(t_FaAlgoFile f)
+        {
+            double t;
+            double y;
+            double x;
+            double yHat;
+            double xHat;
+            int liveOk;
+            int predOk;
+            int mode;
+            double t0;
+            t = double.NaN;
+            y = double.NaN;
+            x = double.NaN;
+            yHat = double.NaN;
+            xHat = double.NaN;
+            liveOk = ReadLiveYxt(out t, out y, out x);
+            mode = ChModeIdx(f.ChMode);
+            t0 = (f.ChT0 > 0.0) ? f.ChT0 : 25.0;
+            predOk = ((PredAmp(mode, t, t0, f.ChY0, f.ChYk1, f.ChYk2, out yHat) == 1)
+                && (PredAmp(mode, t, t0, f.ChX0, f.ChXk1, f.ChXk2, out xHat) == 1)) ? 1 : 0;
+            return AskAmpMatch("导入算法", liveOk, predOk, t, y, x, yHat, xHat);
+        }
+
+        private static int FindRegVal(t_RegFile file, ushort addr, out ushort val)
+        {
+            int i;
+            int ok;
+            val = 0;
+            ok = 0;
+            switch ((file == null) || (file.Items == null) ? 1 : 0)
+            {
+                case 1:
+                    return 0;
+                default:
+                    break;
+            }
+            for (i = 0; i < file.Items.Length; i++)
+            {
+                switch ((file.Items[i] != null) && (file.Items[i].Addr == addr) ? 1 : 0)
+                {
+                    case 1:
+                        val = (ushort)file.Items[i].Val;
+                        ok = 1;
+                        i = file.Items.Length;
+                        break;
+                    default:
+                        break;
+                }
+            }
+            return ok;
+        }
+
+        private static int JoinOpt(t_RegFile file, ushort hiAddr, double scale, out double v)
+        {
+            ushort hi;
+            ushort lo;
+            int n;
+            int ok;
+            v = 0.0;
+            ok = 0;
+            hi = 0;
+            lo = 0;
+            switch ((FindRegVal(file, hiAddr, out hi) == 1)
+                && (FindRegVal(file, (ushort)(hiAddr + 1), out lo) == 1) ? 1 : 0)
+            {
+                case 1:
+                    n = TempCorr.PtcJoinI32(hi, lo);
+                    v = TempCorr.OptUnpack(n, scale);
+                    ok = 1;
+                    break;
+                default:
+                    break;
+            }
+            return ok;
+        }
+
+        private int ConfirmRegSensor(t_RegFile file)
+        {
+            double t;
+            double y;
+            double x;
+            double yHat;
+            double xHat;
+            double t0;
+            double y25;
+            double m;
+            double n;
+            double x25;
+            double a;
+            double b;
+            ushort rawT0;
+            int liveOk;
+            int predOk;
+            t = double.NaN;
+            y = double.NaN;
+            x = double.NaN;
+            yHat = double.NaN;
+            xHat = double.NaN;
+            t0 = 25.0;
+            y25 = 0.0;
+            m = 0.0;
+            n = 0.0;
+            x25 = 0.0;
+            a = 0.0;
+            b = 0.0;
+            rawT0 = 0;
+            liveOk = ReadLiveYxt(out t, out y, out x);
+            switch (FindRegVal(file, ModbusRegisterMap.FitT0Addr, out rawT0) == 1 ? 1 : 0)
+            {
+                case 1:
+                    t0 = rawT0 / ModbusRegisterMap.FitT0Scale;
+                    t0 = (t0 > 0.0) ? t0 : 25.0;
+                    break;
+                default:
+                    break;
+            }
+            predOk = ((JoinOpt(file, ModbusRegisterMap.RefTcAmpHAddr, ModbusRegisterMap.OptAmpScale, out y25) == 1)
+                && (JoinOpt(file, ModbusRegisterMap.RefTcAHAddr, ModbusRegisterMap.OptAScale, out m) == 1)
+                && (JoinOpt(file, ModbusRegisterMap.RefTcBHAddr, ModbusRegisterMap.OptBScale, out n) == 1)
+                && (JoinOpt(file, ModbusRegisterMap.ActTcAmpHAddr, ModbusRegisterMap.OptAmpScale, out x25) == 1)
+                && (JoinOpt(file, ModbusRegisterMap.ActTcAHAddr, ModbusRegisterMap.OptAScale, out a) == 1)
+                && (JoinOpt(file, ModbusRegisterMap.ActTcBHAddr, ModbusRegisterMap.OptBScale, out b) == 1)
+                && (PredAmp(TempCorr.ModeRat, t, t0, y25, m, n, out yHat) == 1)
+                && (PredAmp(TempCorr.ModeRat, t, t0, x25, a, b, out xHat) == 1)) ? 1 : 0;
+            return AskAmpMatch("导入寄存器", liveOk, predOk, t, y, x, yHat, xHat);
+        }
+
+        private void ApplyRegPtcFromFile(t_RegFile file)
+        {
+            ushort r25;
+            ushort alpha;
+            ushort bh;
+            ushort bl;
+            string rs;
+            string als;
+            string bhs;
+            string bls;
+            r25 = 0;
+            alpha = 0;
+            bh = 0;
+            bl = 0;
+            switch ((FindRegVal(file, ModbusRegisterMap.KtyR25Addr, out r25) == 1)
+                && (FindRegVal(file, ModbusRegisterMap.KtyAAddr, out alpha) == 1)
+                && (FindRegVal(file, ModbusRegisterMap.KtyBhAddr, out bh) == 1)
+                && (FindRegVal(file, ModbusRegisterMap.KtyBlAddr, out bl) == 1) ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            rs = r25.ToString(CultureInfo.InvariantCulture);
+            als = ((short)alpha).ToString(CultureInfo.InvariantCulture);
+            bhs = TempCorr.PtcFmtHex16(bh);
+            bls = TempCorr.PtcFmtHex16(bl);
+            switch (TxtKtyR != null ? 1 : 0)
+            {
+                case 1:
+                    TxtKtyR.Text = rs;
+                    TxtKtyA.Text = als;
+                    TxtKtyBh.Text = bhs;
+                    TxtKtyBl.Text = bls;
+                    break;
+                default:
+                    break;
+            }
+            switch (TecPage != null ? 1 : 0)
+            {
+                case 1:
+                    TecPage.Tec_SetPtc(rs, als, bhs, bls);
+                    break;
+                default:
+                    break;
+            }
+        }
+
         private void BtnFaAlgoSave_Click(object sender, RoutedEventArgs e)
         {
             SaveFileDialog dlg;
@@ -5108,10 +5504,19 @@ namespace Sf6.Wpf
                 default:
                     break;
             }
+            switch (ConfirmAlgoSensor(f))
+            {
+                case 0:
+                    Tip("已放弃导入算法");
+                    return;
+                default:
+                    break;
+            }
             cfg = AlgoToCfg(f, out skip);
             try
             {
                 FillFaTxt(cfg);
+                ApplyAlgoPtc(f);
             }
             catch (Exception ex)
             {
@@ -5268,6 +5673,14 @@ namespace Sf6.Wpf
                 default:
                     break;
             }
+            switch (ConfirmRegSensor(file))
+            {
+                case 0:
+                    Tip("已放弃导入寄存器");
+                    return;
+                default:
+                    break;
+            }
             bad = new List<ushort>();
             badName = new List<string>();
             wrote = 0;
@@ -5330,6 +5743,7 @@ namespace Sf6.Wpf
             }
             Log("寄存器导入 写入 " + wrote.ToString(CultureInfo.InvariantCulture)
                 + "  跳过 " + bad.Count.ToString(CultureInfo.InvariantCulture));
+            ApplyRegPtcFromFile(file);
             Hub.Hub_RecOp("写寄存器", "导入可写项", CurTab());
             Tip("写入 " + wrote.ToString(CultureInfo.InvariantCulture)
                 + " 项，跳过 " + bad.Count.ToString(CultureInfo.InvariantCulture) + " 项");

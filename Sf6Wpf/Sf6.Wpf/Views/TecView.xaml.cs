@@ -130,6 +130,32 @@ namespace Sf6.Wpf.Views
             PaintConn(false);
         }
 
+        public int Tec_PeekPtc(out string r25, out string alpha, out string bh, out string bl)
+        {
+            int ok;
+            r25 = (TxtKtyR != null) ? (TxtKtyR.Text ?? "").Trim() : "";
+            alpha = (TxtKtyA != null) ? (TxtKtyA.Text ?? "").Trim() : "";
+            bh = (TxtKtyBh != null) ? (TxtKtyBh.Text ?? "").Trim() : "";
+            bl = (TxtKtyBl != null) ? (TxtKtyBl.Text ?? "").Trim() : "";
+            ok = ((r25.Length > 0) && (r25 != "—") && (alpha.Length > 0) && (alpha != "—")) ? 1 : 0;
+            return ok;
+        }
+
+        public void Tec_SetPtc(string r25, string alpha, string bh, string bl)
+        {
+            switch (TxtKtyR != null ? 1 : 0)
+            {
+                case 1:
+                    TxtKtyR.Text = r25 ?? "";
+                    TxtKtyA.Text = alpha ?? "";
+                    TxtKtyBh.Text = bh ?? "";
+                    TxtKtyBl.Text = bl ?? "";
+                    break;
+                default:
+                    break;
+            }
+        }
+
         public void Tec_ClrChart()
         {
             MarkR.Clear();
