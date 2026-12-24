@@ -245,6 +245,8 @@ namespace Sf6.Wpf
         private double FaSampGas;
         private double FaSampSum;
         private double FaSampTemp = double.NaN;
+        private double FaSampTsum;
+        private int FaSampTn;
         private double FaSampYsum;
         private double FaSampXsum;
         private int FaSampChN;
@@ -3647,6 +3649,7 @@ namespace Sf6.Wpf
                                 + " Y=" + yMed.ToString("G6", CultureInfo.InvariantCulture) + ")");
                             Hub.Hub_RecOp("FA", "抓零点比值 " + TxtRZero.Text, CurTab());
                             UiDirty = true;
+                            SaveAppCfg();
                             break;
                     }
                     break;
@@ -4270,6 +4273,8 @@ namespace Sf6.Wpf
                             FaSampGas = gas;
                             FaSampSum = 0.0;
                             FaSampTemp = double.NaN;
+                            FaSampTsum = 0.0;
+                            FaSampTn = 0;
                             FaSampYsum = 0.0;
                             FaSampXsum = 0.0;
                             FaSampChN = 0;
@@ -4294,6 +4299,8 @@ namespace Sf6.Wpf
             FaSampN = 0;
             FaSampSum = 0.0;
             FaSampTemp = double.NaN;
+            FaSampTsum = 0.0;
+            FaSampTn = 0;
             FaSampYsum = 0.0;
             FaSampXsum = 0.0;
             FaSampChN = 0;
@@ -4327,6 +4334,8 @@ namespace Sf6.Wpf
                             {
                                 case 0:
                                     FaSampTemp = m.PendingTemp;
+                                    FaSampTsum += m.PendingTemp;
+                                    FaSampTn += 1;
                                     break;
                                 default:
                                     break;
@@ -4367,7 +4376,7 @@ namespace Sf6.Wpf
                                     break;
                                 default:
                                     mean = FaSampSum / FaSampN;
-                                    tOne = m.PendingTemp;
+                                    tOne = (FaSampTn > 0) ? (FaSampTsum / FaSampTn) : m.PendingTemp;
                                     switch (double.IsNaN(tOne) ? 1 : 0)
                                     {
                                         case 1:
@@ -4442,6 +4451,7 @@ namespace Sf6.Wpf
                                     StopFaSamp();
                                     ShowFaFitPts();
                                     UiDirty = true;
+                                    SaveAppCfg();
                                     break;
                             }
                             break;
@@ -4593,11 +4603,14 @@ namespace Sf6.Wpf
             }
             ShowFaFitPts();
             UiDirty = true;
+            SaveAppCfg();
             Log("从文件取点 " + n.ToString(CultureInfo.InvariantCulture)
-                + " 个，跳过 " + skip.ToString(CultureInfo.InvariantCulture));
+                + " 个，跳过 " + skip.ToString(CultureInfo.InvariantCulture)
+                + "  " + FaFitTempLine());
             Hub.Hub_RecOp("FA", "从文件取点", CurTab());
             Tip("已取 " + n.ToString(CultureInfo.InvariantCulture)
-                + " 个点，跳过 " + skip.ToString(CultureInfo.InvariantCulture) + " 行");
+                + " 个点，跳过 " + skip.ToString(CultureInfo.InvariantCulture) + " 行。"
+                + FaFitTempLine() + FaFitTempWarn());
         }
 
         private static List<t_FaFitPt> ReadFaPtsFile(string body, out int skip)
@@ -5413,7 +5426,7 @@ namespace Sf6.Wpf
                         m.FaK0 = ans.C;
                     }
                     PutFaGain(ModbusRegisterMap.FaSpanScale);
-                    LblFaFitPts.Text = FaFitPtsLine() + "\n" + ans.Msg;
+                    LblFaFitPts.Text = FaFitPtsLine() + "\n" + ans.Msg + "  " + FaFitTempLine() + FaFitTempWarn();
                     PushFaFitHist("自动拟合");
                     Log("三次项拟合 " + ans.Msg
                         + " a=" + ans.A.ToString("G7", CultureInfo.InvariantCulture)
@@ -5423,6 +5436,8 @@ namespace Sf6.Wpf
                     RebuildFa();
                     PaintFaBox(m);
                     UiDirty = true;
+                    SaveAppCfg();
+                    Tip(ans.Msg + "  " + FaFitTempLine() + FaFitTempWarn());
                     break;
                 default:
                     LblFaFitPts.Text = FaFitPtsLine() + "\n" + ans.Msg;
@@ -5504,7 +5519,7 @@ namespace Sf6.Wpf
                     TxtFaPhysSpan.Text = ans.C.ToString("G7", CultureInfo.InvariantCulture);
                     SyncFaParm();
                     LblFaInv.Text = ans.Msg.Replace("高段反演", "指数");
-                    LblFaFitPts.Text = FaFitPtsLine() + "\n" + LblFaInv.Text;
+                    LblFaFitPts.Text = FaFitPtsLine() + "\n" + LblFaInv.Text + "  " + FaFitTempLine() + FaFitTempWarn();
                     Log("指数拟合 " + LblFaInv.Text
                         + " Span=" + ans.C.ToString("G7", CultureInfo.InvariantCulture)
                         + " b=" + ans.A.ToString("G7", CultureInfo.InvariantCulture)
@@ -5513,6 +5528,8 @@ namespace Sf6.Wpf
                     RebuildFa();
                     PaintFaBox(m);
                     UiDirty = true;
+                    SaveAppCfg();
+                    Tip(LblFaInv.Text + "  " + FaFitTempLine() + FaFitTempWarn());
                     break;
                 default:
                     LblFaInv.Text = ans.Msg;
@@ -5520,6 +5537,102 @@ namespace Sf6.Wpf
                     Tip(ans.Msg);
                     break;
             }
+        }
+
+        private string FaFitTempLine()
+        {
+            t_MonitorBuf m;
+            double tSum;
+            double tMin;
+            double tMax;
+            int n;
+            int i;
+            string s;
+            m = Hub.State.Monitor;
+            tSum = 0.0;
+            tMin = 1.0e99;
+            tMax = -1.0e99;
+            n = 0;
+            lock (Hub.State.DataLock)
+            {
+                for (i = 0; i < m.FaFitPts.Count; i++)
+                {
+                    switch ((m.FaFitPts[i].Role == MonitorService.SplitOff)
+                        || double.IsNaN(m.FaFitPts[i].Temp) ? 1 : 0)
+                    {
+                        case 1:
+                            break;
+                        default:
+                            tSum += m.FaFitPts[i].Temp;
+                            tMin = (m.FaFitPts[i].Temp < tMin) ? m.FaFitPts[i].Temp : tMin;
+                            tMax = (m.FaFitPts[i].Temp > tMax) ? m.FaFitPts[i].Temp : tMax;
+                            n += 1;
+                            break;
+                    }
+                }
+            }
+            s = "";
+            switch (n > 0 ? 1 : 0)
+            {
+                case 1:
+                    s = "采点温度 " + (tSum / n).ToString("F2", CultureInfo.InvariantCulture) + "℃";
+                    switch ((tMax - tMin) > 0.3 ? 1 : 0)
+                    {
+                        case 1:
+                            s = s + "（" + tMin.ToString("F2", CultureInfo.InvariantCulture)
+                                + "～" + tMax.ToString("F2", CultureInfo.InvariantCulture) + "）";
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                default:
+                    break;
+            }
+            return s;
+        }
+
+        private string FaFitTempWarn()
+        {
+            t_MonitorBuf m;
+            double tFit;
+            double tNow;
+            double tSum;
+            int n;
+            int i;
+            string s;
+            m = Hub.State.Monitor;
+            tSum = 0.0;
+            n = 0;
+            s = "";
+            lock (Hub.State.DataLock)
+            {
+                for (i = 0; i < m.FaFitPts.Count; i++)
+                {
+                    switch ((m.FaFitPts[i].Role == MonitorService.SplitOff)
+                        || double.IsNaN(m.FaFitPts[i].Temp) ? 1 : 0)
+                    {
+                        case 1:
+                            break;
+                        default:
+                            tSum += m.FaFitPts[i].Temp;
+                            n += 1;
+                            break;
+                    }
+                }
+            }
+            tFit = (n > 0) ? (tSum / n) : double.NaN;
+            tNow = double.IsNaN(m.PendingTemp) ? m.LastTemperature : m.PendingTemp;
+            switch ((!double.IsNaN(tFit) && !double.IsNaN(tNow) && (Math.Abs(tFit - tNow) > 2.0)) ? 1 : 0)
+            {
+                case 1:
+                    s = "  当前温度 " + tNow.ToString("F2", CultureInfo.InvariantCulture)
+                        + "℃，和采点温度差超过 2℃，这条曲线不能直接拿到当前温度用。";
+                    break;
+                default:
+                    break;
+            }
+            return s;
         }
 
         private string FaFitPtsLine()
