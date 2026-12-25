@@ -259,7 +259,7 @@
                     <TextBlock x:Name="LblFit" Text="点不够时不画拟合线" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
                 </StackPanel>
             </DockPanel>
-            <WrapPanel Grid.Row="1" Margin="0,0,0,6">
+            <WrapPanel x:Name="PnlHandCh" Grid.Row="1" Margin="0,0,0,6" Visibility="Collapsed">
                 <TextBlock Text="手填" VerticalAlignment="Center" Margin="0,0,8,4" FontWeight="Bold"/>
                 <TextBlock Text="T0" VerticalAlignment="Center" Margin="0,0,4,4"/>
                 <TextBox x:Name="TxtManT0" Width="52" Margin="0,0,8,4" ToolTip="归一温度 ℃"/>

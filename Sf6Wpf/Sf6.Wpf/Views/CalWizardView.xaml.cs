@@ -3159,7 +3159,7 @@ namespace Sf6.Wpf.Views
                 && (Math.Abs(m.Pa0Y0) < 1.0e-6) && (Math.Abs(m.Pa1X0) < 1.0e-6)) ? 1 : 0)
             {
                 case 1:
-                    Tip("没有可写的拟合。请先完成标定，或在手填、浓度区输入参数");
+                    Tip("没有可写的拟合。请先完成标定，或在浓度区输入参数");
                     return;
                 default:
                     break;
@@ -3320,6 +3320,13 @@ namespace Sf6.Wpf.Views
         private void ApplyHandCh(t_MonitorBuf m)
         {
             double v;
+            switch ((PnlHandCh == null) || (PnlHandCh.Visibility != Visibility.Visible) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
             v = HandOr(TxtManT0, double.NaN);
             switch ((!double.IsNaN(v) && (v > 1.0)) ? 1 : 0)
             {
@@ -3406,9 +3413,13 @@ namespace Sf6.Wpf.Views
         {
             t_MonitorBuf m;
             m = Hub.State.Monitor;
-            if (TxtManT0 == null)
+            switch ((TxtManT0 == null) || (PnlHandCh == null)
+                || (PnlHandCh.Visibility != Visibility.Visible) ? 1 : 0)
             {
-                return;
+                case 1:
+                    return;
+                default:
+                    break;
             }
             TxtManT0.Text = ((m.ChT0 > 1.0) ? m.ChT0 : T0C).ToString("0.00", CultureInfo.InvariantCulture);
             if ((Math.Abs(m.Pa0Y0) < 1.0e-6) && (Math.Abs(m.Pa1X0) < 1.0e-6))
