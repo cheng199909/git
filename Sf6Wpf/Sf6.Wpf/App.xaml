@@ -13,6 +13,8 @@
         <SolidColorBrush x:Key="Muted" Color="#6E7C8C"/>
         <SolidColorBrush x:Key="Border" Color="#DAE2E9"/>
         <SolidColorBrush x:Key="Text" Color="#202B36"/>
+        <SolidColorBrush x:Key="BgRead" Color="#F4F7FA"/>
+        <SolidColorBrush x:Key="BgTabOn" Color="#FFFFFF"/>
         <Style TargetType="Window">
             <Setter Property="FontFamily" Value="Microsoft YaHei UI"/>
             <Setter Property="FontSize" Value="13"/>
@@ -21,6 +23,21 @@
         <Style TargetType="TabControl">
             <Setter Property="Background" Value="{StaticResource BgApp}"/>
             <Setter Property="Padding" Value="8"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Border}"/>
+        </Style>
+        <Style TargetType="TabItem">
+            <Setter Property="Padding" Value="12,6"/>
+            <Setter Property="Margin" Value="1,0"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="Background" Value="#E7EEF3"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Border}"/>
+            <Style.Triggers>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Foreground" Value="{StaticResource Accent}"/>
+                    <Setter Property="Background" Value="{StaticResource BgTabOn}"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
         <Style TargetType="GroupBox">
             <Setter Property="Background" Value="{StaticResource BgCard}"/>
@@ -57,6 +74,24 @@
             <Setter Property="Padding" Value="4,3"/>
             <Setter Property="Margin" Value="3"/>
             <Setter Property="BorderBrush" Value="{StaticResource Border}"/>
+            <Setter Property="Background" Value="White"/>
+            <Style.Triggers>
+                <Trigger Property="IsReadOnly" Value="True">
+                    <Setter Property="Background" Value="{StaticResource BgRead}"/>
+                    <Setter Property="Foreground" Value="{StaticResource Text}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="LiveBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="FontSize" Value="18"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="MinWidth" Value="64"/>
+            <Setter Property="Padding" Value="6,3"/>
+            <Setter Property="IsReadOnly" Value="True"/>
+        </Style>
+        <Style TargetType="Expander">
+            <Setter Property="Margin" Value="0,4,0,4"/>
+            <Setter Property="Foreground" Value="{StaticResource Text}"/>
         </Style>
         <Style TargetType="ComboBox">
             <Setter Property="Margin" Value="3"/>
@@ -83,6 +118,8 @@
             <Setter Property="GridLinesVisibility" Value="Horizontal"/>
             <Setter Property="BorderBrush" Value="{StaticResource Border}"/>
             <Setter Property="RowHeight" Value="26"/>
+            <Setter Property="AlternatingRowBackground" Value="#F7FAFC"/>
+            <Setter Property="HorizontalGridLinesBrush" Value="{StaticResource Border}"/>
         </Style>
     </Application.Resources>
 </Application>

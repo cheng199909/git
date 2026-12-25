@@ -9128,6 +9128,14 @@ namespace Sf6.Wpf
             extra += "  |  记录S" + Hub.Sess.Log_SampCount + "/O" + Hub.Sess.Log_OpCount;
             extra += "  |  模式" + ModeName(WorkMode);
             LblStatus.Text = mode + "  |  " + Hub.Ports.Describe() + extra;
+            switch (LblModeTop != null ? 1 : 0)
+            {
+                case 1:
+                    LblModeTop.Text = ModeName(WorkMode);
+                    break;
+                default:
+                    break;
+            }
             PaintFlag();
             PaintDual();
         }
@@ -9205,6 +9213,14 @@ namespace Sf6.Wpf
 
             WorkMode = mode;
             Hub.Cfg.WorkMode = mode;
+            switch (LblModeTop != null ? 1 : 0)
+            {
+                case 1:
+                    LblModeTop.Text = ModeName(mode);
+                    break;
+                default:
+                    break;
+            }
             Hub.State.IsMultiMode = (mode == 2);
             switch (mode)
             {
@@ -13435,6 +13451,14 @@ namespace Sf6.Wpf
         {
             BoxSet.Visibility = Visibility.Collapsed;
             SetPage = -1;
+            switch (BarRegWrite != null ? 1 : 0)
+            {
+                case 1:
+                    BarRegWrite.Visibility = Visibility.Collapsed;
+                    break;
+                default:
+                    break;
+            }
         }
 
         private void OpenSet(int p)
@@ -13444,6 +13468,14 @@ namespace Sf6.Wpf
                 case 1:
                     BoxSet.Visibility = Visibility.Collapsed;
                     SetPage = -1;
+                    switch (BarRegWrite != null ? 1 : 0)
+                    {
+                        case 1:
+                            BarRegWrite.Visibility = Visibility.Collapsed;
+                            break;
+                        default:
+                            break;
+                    }
                     break;
                 default:
                     SetPage = p;
@@ -13454,7 +13486,15 @@ namespace Sf6.Wpf
                     PanFlt.Visibility = (p == 3) ? Visibility.Visible : Visibility.Collapsed;
                     PanConc.Visibility = (p == 4) ? Visibility.Visible : Visibility.Collapsed;
                     PanBand.Visibility = (p == 5) ? Visibility.Visible : Visibility.Collapsed;
-                    BoxSet.Width = (p == 4) ? 420 : ((p == 5) ? 300 : 360);
+                    switch (BarRegWrite != null ? 1 : 0)
+                    {
+                        case 1:
+                            BarRegWrite.Visibility = (p == 2) ? Visibility.Visible : Visibility.Collapsed;
+                            break;
+                        default:
+                            break;
+                    }
+                    BoxSet.Width = (p == 4) ? 500 : ((p == 2) ? 460 : ((p == 5) ? 300 : 360));
                     LblSetTitle.Text = SetTitle(p);
                     switch (p)
                     {
@@ -13656,13 +13696,25 @@ namespace Sf6.Wpf
 
         private static void ShowRead(FrameworkElement box, CheckBox chk)
         {
+            Visibility vis;
+            Border card;
             switch (box == null ? 1 : 0)
             {
                 case 1:
                     return;
                 default:
-                    box.Visibility = ((chk != null) && (chk.IsChecked == true))
+                    vis = ((chk != null) && (chk.IsChecked == true))
                         ? Visibility.Visible : Visibility.Collapsed;
+                    box.Visibility = vis;
+                    card = box.Parent as Border;
+                    switch (card != null ? 1 : 0)
+                    {
+                        case 1:
+                            card.Visibility = vis;
+                            break;
+                        default:
+                            break;
+                    }
                     break;
             }
         }

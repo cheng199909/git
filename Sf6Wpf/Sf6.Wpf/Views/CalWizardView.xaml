@@ -231,39 +231,36 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="2*"/>
-                <RowDefinition Height="300"/>
+                <RowDefinition Height="6"/>
+                <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
-            <DockPanel Grid.Row="0" Margin="0,0,0,6">
+            <DockPanel Grid.Row="0" Margin="0,0,0,4">
                 <ComboBox x:Name="CmbView" Width="180" DockPanel.Dock="Right" SelectionChanged="CmbView_Changed">
                     <ComboBoxItem Content="PTC 电阻–温度"/>
                     <ComboBoxItem Content="通道扫温"/>
                     <ComboBoxItem Content="温漂 FA"/>
                 </ComboBox>
-                <Button DockPanel.Dock="Right" Content="保存图表" Margin="0,0,8,0"
-                        Style="{StaticResource NeutralBtn}" Click="BtnSaveCalChart_Click"
-                        ToolTip="保存当前标定图。通道扫温写下各档温度、参考、测量、浓度和拟合参数。"/>
-                <Button DockPanel.Dock="Right" Content="读取寄存器" Margin="0,0,8,0"
-                        Style="{StaticResource NeutralBtn}" Click="BtnReadRegs_Click"/>
-                <Button DockPanel.Dock="Right" Content="写入探头" Margin="0,0,8,0"
-                        Style="{StaticResource OkBtn}" Click="BtnWriteFit_Click"/>
-                <CheckBox x:Name="ChkCalWrConc" Content="浓度" IsChecked="True" DockPanel.Dock="Right"
-                          VerticalAlignment="Center" Margin="0,0,8,0"/>
-                <CheckBox x:Name="ChkCalWrPtc" Content="PTC" IsChecked="True" DockPanel.Dock="Right"
-                          VerticalAlignment="Center" Margin="0,0,8,0"/>
-                <CheckBox x:Name="ChkCalWrCh" Content="通道" IsChecked="True" DockPanel.Dock="Right"
-                          VerticalAlignment="Center" Margin="0,0,8,0"/>
-                <Button DockPanel.Dock="Right" Content="保存拟合" Margin="0,0,8,0"
-                        Style="{StaticResource NeutralBtn}" Click="BtnSaveFit_Click"
-                        ToolTip="把本次拟合的通道系数和 T0 存成标定包。之后用单探头串口「导入并写回」，不经无线。"/>
                 <StackPanel>
-                    <TextBlock x:Name="LblLive" Text="尚未采样" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="LblLive" Text="尚未采样" TextWrapping="Wrap" FontWeight="SemiBold"/>
                     <TextBlock x:Name="LblFit" Text="点不够时不画拟合线" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
                 </StackPanel>
             </DockPanel>
-            <WrapPanel x:Name="PnlHandCh" Grid.Row="1" Margin="0,0,0,6" Visibility="Collapsed">
+            <WrapPanel Grid.Row="1" Margin="0,0,0,6">
+                <Button Content="保存拟合" Style="{StaticResource NeutralBtn}" Click="BtnSaveFit_Click"
+                        ToolTip="把本次拟合的通道系数和 T0 存成标定包。之后用单探头串口「导入并写回」，不经无线。"/>
+                <CheckBox x:Name="ChkCalWrCh" Content="通道" IsChecked="True" VerticalAlignment="Center" Margin="8,0,8,0"/>
+                <CheckBox x:Name="ChkCalWrPtc" Content="PTC" IsChecked="True" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <CheckBox x:Name="ChkCalWrConc" Content="浓度" IsChecked="True" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <Button Content="写入探头" Style="{StaticResource OkBtn}" Click="BtnWriteFit_Click"/>
+                <Button Content="读取寄存器" Style="{StaticResource NeutralBtn}" Click="BtnReadRegs_Click"/>
+                <Button Content="保存图表" Style="{StaticResource NeutralBtn}" Click="BtnSaveCalChart_Click"
+                        ToolTip="保存当前标定图。通道扫温写下各档温度、参考、测量、浓度和拟合参数。"/>
+            </WrapPanel>
+            <WrapPanel x:Name="PnlHandCh" Grid.Row="2" Margin="0,0,0,6" Visibility="Collapsed">
                 <TextBlock Text="手填" VerticalAlignment="Center" Margin="0,0,8,4" FontWeight="Bold"/>
                 <TextBlock Text="T0" VerticalAlignment="Center" Margin="0,0,4,4"/>
                 <TextBox x:Name="TxtManT0" Width="52" Margin="0,0,8,4" ToolTip="归一温度 ℃"/>
@@ -280,8 +277,10 @@
                 <TextBlock Text="b" VerticalAlignment="Center" Margin="0,0,4,4"/>
                 <TextBox x:Name="TxtManB" Width="96" Margin="0,0,8,4"/>
             </WrapPanel>
-            <scott:WpfPlot x:Name="PlotCal" Grid.Row="2"/>
-            <Grid Grid.Row="3" Margin="0,6,0,0">
+            <scott:WpfPlot x:Name="PlotCal" Grid.Row="3"/>
+            <GridSplitter Grid.Row="4" Height="6" HorizontalAlignment="Stretch" Background="{StaticResource Border}"
+                          ResizeBehavior="PreviousAndNext" Cursor="SizeNS"/>
+            <Grid Grid.Row="5" Margin="0,6,0,0">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
@@ -340,7 +339,7 @@
                     </DataGrid.Columns>
                 </DataGrid>
             </Grid>
-            <Expander Grid.Row="4" Header="寄存器对照" IsExpanded="True" Margin="0,8,0,0">
+            <Expander Grid.Row="6" Header="寄存器对照" IsExpanded="False" Margin="0,8,0,0">
             <DataGrid x:Name="GridReg" MaxHeight="180" AutoGenerateColumns="False"
                       IsReadOnly="True" CanUserAddRows="False" HeadersVisibility="Column">
                 <DataGrid.Columns>
@@ -363,7 +362,7 @@
                 </DataGrid.RowStyle>
             </DataGrid>
             </Expander>
-            <Expander Grid.Row="5" Header="日志" IsExpanded="True" Margin="0,8,0,0">
+            <Expander Grid.Row="7" Header="日志" IsExpanded="False" Margin="0,8,0,0">
             <TextBox x:Name="TxtLog" Height="110" IsReadOnly="True" TextWrapping="Wrap"
                      AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
                      FontFamily="Consolas" FontSize="12"/>

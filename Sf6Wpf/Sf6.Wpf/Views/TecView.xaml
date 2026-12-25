@@ -30,7 +30,7 @@
                                    Foreground="{StaticResource Danger}"/>
                         <DockPanel LastChildFill="False">
                             <Label Content="实际温" Width="72"/>
-                            <TextBox x:Name="TxtAct" Width="100" IsReadOnly="True" Text="—"/>
+                            <TextBox x:Name="TxtAct" Style="{StaticResource LiveBox}" Width="120" Text="—"/>
                             <Label Content="℃"/>
                         </DockPanel>
                         <DockPanel LastChildFill="False">
@@ -53,7 +53,7 @@
                         </DockPanel>
                         <DockPanel LastChildFill="False">
                             <Label Content="探头温度" Width="88"/>
-                            <TextBox x:Name="TxtProbeT" Width="120" IsReadOnly="True" Text="—"/>
+                            <TextBox x:Name="TxtProbeT" Style="{StaticResource LiveBox}" Width="120" Text="—"/>
                         </DockPanel>
                         <DockPanel LastChildFill="False">
                             <Label Content="温度原始" Width="88"/>
