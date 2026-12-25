@@ -231,36 +231,9 @@
                                 <Button Content="温度补偿" Style="{StaticResource NeutralBtn}" Click="BtnSetCorr_Click" Margin="2,1" Padding="8,2" MinHeight="26"/>
                                 <Button Content="图表设置" Style="{StaticResource NeutralBtn}" Click="BtnSetChart_Click" Margin="2,1" Padding="8,2" MinHeight="26"/>
                                 <Button Content="滤波设置" Style="{StaticResource NeutralBtn}" Click="BtnSetFlt_Click" Margin="2,1" Padding="8,2" MinHeight="26"/>
-                                <CheckBox x:Name="ChkNoise" Visibility="Collapsed"
-                                          Checked="ChkNoise_Changed" Unchecked="ChkNoise_Changed"/>
-                                <Button x:Name="BtnNoise" Content="噪声" Style="{StaticResource NeutralBtn}" Click="BtnNoise_Click"
+                                <Button x:Name="BtnNoise" Content="噪声" Style="{StaticResource NeutralBtn}" Click="BtnSetNoise_Click"
                                         Margin="2,1" Padding="8,2" MinHeight="26"
-                                        ToolTip="显示已勾选读数的覆盖范围。打开后旁边下拉框可勾多项，同时看这些项的噪声。"/>
-                                <ComboBox x:Name="CmbNoise" Width="72" Visibility="Collapsed" IsEditable="True" SelectedIndex="5"
-                                          SelectionChanged="CmbNoise_Changed" LostFocus="CmbNoise_LostFocus"
-                                          PreviewKeyDown="CmbNoise_Key" Margin="2,1"
-                                          ToolTip="可选 100、99、98、97、95、90，也可直接输入百分比。">
-                                    <ComboBoxItem Content="100%"/>
-                                    <ComboBoxItem Content="99%"/>
-                                    <ComboBoxItem Content="98%"/>
-                                    <ComboBoxItem Content="97%"/>
-                                    <ComboBoxItem Content="95%"/>
-                                    <ComboBoxItem Content="90%"/>
-                                </ComboBox>
-                                <ComboBox x:Name="CmbNoiseSrc" Width="108" Visibility="Collapsed"
-                                          IsEditable="True" IsReadOnly="True" StaysOpenOnEdit="True"
-                                          IsTextSearchEnabled="False" MaxDropDownHeight="280"
-                                          SelectionChanged="CmbNoiseSrc_Sel"
-                                          DropDownClosed="CmbNoiseSrc_DropDownClosed" Margin="2,1"
-                                          ToolTip="只列出趋势栏上已勾选的读数。可勾多项，同时看这些项的噪声。"/>
-                                <TextBox x:Name="TxtNoiseFsGas" Width="44" Visibility="Collapsed" Text="50" Margin="2,1"
-                                         ToolTip="满度标气 ppm。记满度幅值时写入，浓度 %FS 用这个数。"/>
-                                <Button x:Name="BtnNoiseZero" Content="记零气幅值" Style="{StaticResource NeutralBtn}"
-                                        Visibility="Collapsed" Click="BtnNoiseZero_Click" Margin="2,1" Padding="8,2" MinHeight="26"
-                                        ToolTip="通氮气稳定后点此。记下参考、测量幅值，供噪声 %FS 使用。不改零点，不写探头。"/>
-                                <Button x:Name="BtnNoiseSpan" Content="记满度幅值" Style="{StaticResource NeutralBtn}"
-                                        Visibility="Collapsed" Click="BtnNoiseSpan_Click" Margin="2,1" Padding="8,2" MinHeight="26"
-                                        ToolTip="通满量程气稳定后点此。记下测量幅值和标气 ppm。测量 %FS 用零气测量幅值减满度测量幅值。"/>
+                                        ToolTip="打开噪声设置。可勾选要看的读数，并选择覆盖百分比。"/>
                                 <Button Content="保存图表" Style="{StaticResource NeutralBtn}" Click="BtnSaveChart_Click" Margin="2,1" Padding="8,2" MinHeight="26"
                                         ToolTip="保存当前趋势图。温度走平才写噪声；温度变化按幅度和用时写滞后。"/>
                                 <Button Content="标线" Style="{StaticResource NeutralBtn}" Click="BtnSetBand_Click" Margin="2,1" Padding="8,2" MinHeight="26"/>
@@ -1480,6 +1453,41 @@
                                             </WrapPanel>
                                             <TextBlock x:Name="LblCrop" Text="" TextWrapping="Wrap" Margin="0,6,0,10" Foreground="{StaticResource Muted}"/>
                                             <Button Content="重置缩放" Style="{StaticResource NeutralBtn}" Click="BtnZoomReset_Click" HorizontalAlignment="Left" Margin="2,1" Padding="8,2" MinHeight="26"/>
+                                        </StackPanel>
+                                        <StackPanel x:Name="PanNoise" Visibility="Collapsed">
+                                            <CheckBox x:Name="ChkNoise" Content="显示噪声" Margin="4,0,4,8"
+                                                      Checked="ChkNoise_Changed" Unchecked="ChkNoise_Changed"
+                                                      ToolTip="勾选后，趋势页显示已选读数的覆盖范围。"/>
+                                            <DockPanel Margin="0,0,0,8">
+                                                <Label Content="覆盖" Width="72"/>
+                                                <ComboBox x:Name="CmbNoise" IsEditable="True" SelectedIndex="5"
+                                                          SelectionChanged="CmbNoise_Changed" LostFocus="CmbNoise_LostFocus"
+                                                          PreviewKeyDown="CmbNoise_Key"
+                                                          ToolTip="可选 100、99、98、97、95、90，也可直接输入百分比。">
+                                                    <ComboBoxItem Content="100%"/>
+                                                    <ComboBoxItem Content="99%"/>
+                                                    <ComboBoxItem Content="98%"/>
+                                                    <ComboBoxItem Content="97%"/>
+                                                    <ComboBoxItem Content="95%"/>
+                                                    <ComboBoxItem Content="90%"/>
+                                                </ComboBox>
+                                            </DockPanel>
+                                            <TextBlock Text="勾选要看噪声的读数。只列出趋势栏上已勾选的项，可同时看多项。"
+                                                       Margin="4,0,4,6" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+                                            <StackPanel x:Name="SpNoiseSrc" Margin="4,0,4,8"/>
+                                            <DockPanel Margin="0,0,0,8">
+                                                <Label Content="满度ppm" Width="72"/>
+                                                <TextBox x:Name="TxtNoiseFsGas" Text="50"
+                                                         ToolTip="满度标气 ppm。记满度幅值时写入，浓度 %FS 用这个数。"/>
+                                            </DockPanel>
+                                            <WrapPanel>
+                                                <Button x:Name="BtnNoiseZero" Content="记零气幅值" Style="{StaticResource NeutralBtn}"
+                                                        Click="BtnNoiseZero_Click"
+                                                        ToolTip="通氮气稳定后点此。记下参考、测量幅值，供噪声 %FS 使用。不改零点，不写探头。"/>
+                                                <Button x:Name="BtnNoiseSpan" Content="记满度幅值" Style="{StaticResource NeutralBtn}"
+                                                        Click="BtnNoiseSpan_Click"
+                                                        ToolTip="通满量程气稳定后点此。记下测量幅值和标气 ppm。测量 %FS 用零气测量幅值减满度测量幅值。"/>
+                                            </WrapPanel>
                                         </StackPanel>
                                     </Grid>
                                 </ScrollViewer>

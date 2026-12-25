@@ -13446,6 +13446,7 @@ namespace Sf6.Wpf
         private void BtnSetFlt_Click(object sender, RoutedEventArgs e) { OpenSet(3); }
         private void BtnSetConc_Click(object sender, RoutedEventArgs e) { OpenSet(4); }
         private void BtnSetBand_Click(object sender, RoutedEventArgs e) { OpenSet(5); }
+        private void BtnSetNoise_Click(object sender, RoutedEventArgs e) { OpenSet(6); }
 
         private void BtnSetClose_Click(object sender, RoutedEventArgs e)
         {
@@ -13486,6 +13487,7 @@ namespace Sf6.Wpf
                     PanFlt.Visibility = (p == 3) ? Visibility.Visible : Visibility.Collapsed;
                     PanConc.Visibility = (p == 4) ? Visibility.Visible : Visibility.Collapsed;
                     PanBand.Visibility = (p == 5) ? Visibility.Visible : Visibility.Collapsed;
+                    PanNoise.Visibility = (p == 6) ? Visibility.Visible : Visibility.Collapsed;
                     switch (BarRegWrite != null ? 1 : 0)
                     {
                         case 1:
@@ -13500,6 +13502,9 @@ namespace Sf6.Wpf
                     {
                         case 3:
                             CopyFltTxt(0);
+                            break;
+                        case 6:
+                            FillNoiseSrc();
                             break;
                         default:
                             break;
@@ -13531,6 +13536,9 @@ namespace Sf6.Wpf
                     break;
                 case 5:
                     s = "标线";
+                    break;
+                case 6:
+                    s = "噪声设置";
                     break;
                 default:
                     break;
@@ -14415,46 +14423,6 @@ namespace Sf6.Wpf
         {
             Visibility v;
             v = (ChkNoise.IsChecked == true) ? Visibility.Visible : Visibility.Collapsed;
-            switch (CmbNoise == null ? 1 : 0)
-            {
-                case 0:
-                    CmbNoise.Visibility = v;
-                    break;
-                default:
-                    break;
-            }
-            switch (CmbNoiseSrc == null ? 1 : 0)
-            {
-                case 0:
-                    CmbNoiseSrc.Visibility = v;
-                    break;
-                default:
-                    break;
-            }
-            switch (TxtNoiseFsGas == null ? 1 : 0)
-            {
-                case 0:
-                    TxtNoiseFsGas.Visibility = v;
-                    break;
-                default:
-                    break;
-            }
-            switch (BtnNoiseZero == null ? 1 : 0)
-            {
-                case 0:
-                    BtnNoiseZero.Visibility = v;
-                    break;
-                default:
-                    break;
-            }
-            switch (BtnNoiseSpan == null ? 1 : 0)
-            {
-                case 0:
-                    BtnNoiseSpan.Visibility = v;
-                    break;
-                default:
-                    break;
-            }
             ShowNoiseFs();
             switch (v == Visibility.Visible ? 1 : 0)
             {
@@ -14483,18 +14451,6 @@ namespace Sf6.Wpf
             NextNoise = DateTime.MinValue;
             PaintNoise();
             PaintNoiseBtn();
-        }
-
-        private void BtnNoise_Click(object sender, RoutedEventArgs e)
-        {
-            switch (ChkNoise == null ? 1 : 0)
-            {
-                case 1:
-                    return;
-                default:
-                    ChkNoise.IsChecked = (ChkNoise.IsChecked != true);
-                    break;
-            }
         }
 
         private void PaintNoiseBtn()
@@ -14844,7 +14800,7 @@ namespace Sf6.Wpf
             switch (names.Length < 1 ? 1 : 0)
             {
                 case 1:
-                    return (CmbNoiseSrc != null) && (CmbNoiseSrc.Items.Count > 0) ? "未选读数" : "";
+                    return (SpNoiseSrc != null) && (SpNoiseSrc.Children.Count > 0) ? "未选读数" : "";
                 default:
                     break;
             }
@@ -15091,8 +15047,7 @@ namespace Sf6.Wpf
             box = new CheckBox();
             box.Content = name;
             box.IsChecked = on == 1;
-            box.Focusable = false;
-            box.PreviewMouseLeftButtonDown += NoiseSrcBox_PreviewMouseLeftButtonDown;
+            box.Margin = new Thickness(0, 0, 0, 4);
             box.Checked += NoiseSrcBox_Changed;
             box.Unchecked += NoiseSrcBox_Changed;
             return box;
@@ -15120,16 +15075,16 @@ namespace Sf6.Wpf
             string name;
             int i;
             NoiseSrcPick.Clear();
-            switch (CmbNoiseSrc == null ? 1 : 0)
+            switch (SpNoiseSrc == null ? 1 : 0)
             {
                 case 1:
                     return;
                 default:
                     break;
             }
-            for (i = 0; i < CmbNoiseSrc.Items.Count; i++)
+            for (i = 0; i < SpNoiseSrc.Children.Count; i++)
             {
-                box = CmbNoiseSrc.Items[i] as CheckBox;
+                box = SpNoiseSrc.Children[i] as CheckBox;
                 switch ((box == null) || (box.IsChecked != true) ? 1 : 0)
                 {
                     case 1:
@@ -15153,7 +15108,7 @@ namespace Sf6.Wpf
         {
             CheckBox box;
             int i;
-            switch (CmbNoiseSrc == null ? 1 : 0)
+            switch (SpNoiseSrc == null ? 1 : 0)
             {
                 case 1:
                     return;
@@ -15161,9 +15116,9 @@ namespace Sf6.Wpf
                     break;
             }
             NoiseSrcMute = 1;
-            for (i = 0; i < CmbNoiseSrc.Items.Count; i++)
+            for (i = 0; i < SpNoiseSrc.Children.Count; i++)
             {
-                box = CmbNoiseSrc.Items[i] as CheckBox;
+                box = SpNoiseSrc.Children[i] as CheckBox;
                 switch (box == null ? 1 : 0)
                 {
                     case 1:
@@ -15183,14 +15138,14 @@ namespace Sf6.Wpf
             int i;
             int n;
             int hit;
-            switch ((CmbNoiseSrc == null) || (CmbNoiseSrc.Items.Count < 1) ? 1 : 0)
+            switch ((SpNoiseSrc == null) || (SpNoiseSrc.Children.Count < 1) ? 1 : 0)
             {
                 case 1:
                     return;
                 default:
                     break;
             }
-            all = CmbNoiseSrc.Items[0] as CheckBox;
+            all = SpNoiseSrc.Children[0] as CheckBox;
             switch ((all == null) || (((all.Content == null) ? "" : all.Content.ToString()) != "全部") ? 1 : 0)
             {
                 case 1:
@@ -15200,9 +15155,9 @@ namespace Sf6.Wpf
             }
             n = 0;
             hit = 0;
-            for (i = 1; i < CmbNoiseSrc.Items.Count; i++)
+            for (i = 1; i < SpNoiseSrc.Children.Count; i++)
             {
-                box = CmbNoiseSrc.Items[i] as CheckBox;
+                box = SpNoiseSrc.Children[i] as CheckBox;
                 switch (box == null ? 1 : 0)
                 {
                     case 1:
@@ -15227,53 +15182,16 @@ namespace Sf6.Wpf
 
         private void SyncNoiseSrcText()
         {
-            int n;
-            int all;
-            switch (CmbNoiseSrc == null ? 1 : 0)
+            switch (SpNoiseSrc == null ? 1 : 0)
             {
                 case 1:
                     return;
                 default:
-                    break;
-            }
-            n = NoiseSrcPick.Count;
-            all = 0;
-            switch ((CmbNoiseSrc.Items.Count > 1) && (n == (CmbNoiseSrc.Items.Count - 1)) ? 1 : 0)
-            {
-                case 1:
-                    all = 1;
-                    break;
-                default:
-                    break;
-            }
-            switch (n < 1 ? 1 : 0)
-            {
-                case 1:
-                    CmbNoiseSrc.Text = (CmbNoiseSrc.Items.Count > 0) ? "未选" : "";
-                    break;
-                default:
-                    switch (all == 1 ? 1 : 0)
-                    {
-                        case 1:
-                            CmbNoiseSrc.Text = "全部";
-                            break;
-                        default:
-                            switch (n == 1 ? 1 : 0)
-                            {
-                                case 1:
-                                    CmbNoiseSrc.Text = NoiseSrcPick[0];
-                                    break;
-                                default:
-                                    CmbNoiseSrc.Text = n.ToString(CultureInfo.InvariantCulture) + "项";
-                                    break;
-                            }
-                            break;
-                    }
-                    break;
+                    return;
             }
         }
 
-        /* 下拉框只收趋势栏上已勾选的读数，可勾多项同时看噪声。 */
+        /* 噪声设置只收趋势栏上已勾选的读数，可勾多项同时看噪声。 */
         private void FillNoiseSrc()
         {
             string[] names;
@@ -15281,7 +15199,7 @@ namespace Sf6.Wpf
             CheckBox[] boxes;
             int i;
             int n;
-            switch ((CmbNoiseSrc == null) || (ChkReadConc == null) ? 1 : 0)
+            switch ((SpNoiseSrc == null) || (ChkReadConc == null) ? 1 : 0)
             {
                 case 1:
                     return;
@@ -15339,19 +15257,19 @@ namespace Sf6.Wpf
                     break;
             }
             NoiseSrcMute = 1;
-            CmbNoiseSrc.Items.Clear();
+            SpNoiseSrc.Children.Clear();
             switch (n < 1 ? 1 : 0)
             {
                 case 1:
                     break;
                 default:
-                    CmbNoiseSrc.Items.Add(MakeNoiseSrcBox("全部", (NoiseSrcPick.Count == n) ? 1 : 0));
+                    SpNoiseSrc.Children.Add(MakeNoiseSrcBox("全部", (NoiseSrcPick.Count == n) ? 1 : 0));
                     for (i = 0; i < names.Length; i++)
                     {
                         switch ((boxes[i] != null) && (boxes[i].IsChecked == true) ? 1 : 0)
                         {
                             case 1:
-                                CmbNoiseSrc.Items.Add(MakeNoiseSrcBox(names[i], NoiseSrcHas(names[i])));
+                                SpNoiseSrc.Children.Add(MakeNoiseSrcBox(names[i], NoiseSrcHas(names[i])));
                                 break;
                             default:
                                 break;
@@ -15359,7 +15277,6 @@ namespace Sf6.Wpf
                     }
                     break;
             }
-            CmbNoiseSrc.SelectedIndex = -1;
             SyncNoiseSrcText();
             NoiseSrcMute = 0;
             NextNoise = DateTime.MinValue;
