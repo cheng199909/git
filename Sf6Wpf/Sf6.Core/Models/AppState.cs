@@ -548,7 +548,7 @@ namespace ModbusASCIIClient.Models
     /* 可选寄存器连续超时。浓度和温度不进入这里。满 3 次标为无，本连接不再读。 */
     public sealed class t_RegMiss
     {
-        public const int StopAfter = 3;
+        public const int StopAfter = 1;
         private readonly object _gate = new object();
         private readonly Dictionary<int, int> _n = new Dictionary<int, int>();
         private readonly HashSet<int> _dead = new HashSet<int>();

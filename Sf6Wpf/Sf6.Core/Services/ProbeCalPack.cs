@@ -141,6 +141,9 @@ namespace ModbusASCIIClient.Services
             t_ProbeCalReg row;
             int i;
             int skipNew;
+            int skipPoly;
+            int skipCh;
+            int skipPtc;
             ushort raw;
             ushort ym;
             ushort day;
@@ -155,6 +158,9 @@ namespace ModbusASCIIClient.Services
             pack.Regs = new List<t_ProbeCalReg>(Items.Length);
             pack.Miss = new List<string>();
             skipNew = 0;
+            skipPoly = 0;
+            skipCh = 0;
+            skipPtc = 0;
             for (i = 0; i < Items.Length; i++)
             {
                 row = new t_ProbeCalReg();
@@ -162,7 +168,7 @@ namespace ModbusASCIIClient.Services
                 row.Name = Items[i].Name;
                 row.Group = Items[i].Group;
                 raw = 0;
-                switch (SkipRead(Items[i].Addr, newReg, skipNew) ? 1 : 0)
+                switch (SkipRead(Items[i].Addr, newReg, skipNew, skipPoly, skipCh, skipPtc) ? 1 : 0)
                 {
                     case 1:
                         row.Val = 0;
@@ -191,6 +197,30 @@ namespace ModbusASCIIClient.Services
                                     default:
                                         break;
                                 }
+                                switch (InOldPoly(Items[i].Addr) ? 1 : 0)
+                                {
+                                    case 1:
+                                        skipPoly = 1;
+                                        break;
+                                    default:
+                                        break;
+                                }
+                                switch (InCh(Items[i].Addr) ? 1 : 0)
+                                {
+                                    case 1:
+                                        skipCh = 1;
+                                        break;
+                                    default:
+                                        break;
+                                }
+                                switch (InPtc(Items[i].Addr) ? 1 : 0)
+                                {
+                                    case 1:
+                                        skipPtc = 1;
+                                        break;
+                                    default:
+                                        break;
+                                }
                                 break;
                         }
                         break;
@@ -202,13 +232,20 @@ namespace ModbusASCIIClient.Services
             day = 0;
             hi = 0;
             lo = 0;
-            switch ((TryReadU16(proto, ModbusRegisterMap.SnYmAddr, miss, out ym) == 1)
-                && (TryReadU16(proto, ModbusRegisterMap.SnDayAddr, miss, out day) == 1)
-                && (TryReadU16(proto, ModbusRegisterMap.SnHiAddr, miss, out hi) == 1)
-                && (TryReadU16(proto, ModbusRegisterMap.SnLoAddr, miss, out lo) == 1) ? 1 : 0)
+            switch (TryReadU16(proto, ModbusRegisterMap.SnYmAddr, miss, out ym))
             {
                 case 1:
-                    pack.Sn = ProbeReg.Pr_Sn(ym, day, hi, lo);
+                    switch ((TryReadU16(proto, ModbusRegisterMap.SnDayAddr, miss, out day) == 1)
+                        && (TryReadU16(proto, ModbusRegisterMap.SnHiAddr, miss, out hi) == 1)
+                        && (TryReadU16(proto, ModbusRegisterMap.SnLoAddr, miss, out lo) == 1) ? 1 : 0)
+                    {
+                        case 1:
+                            pack.Sn = ProbeReg.Pr_Sn(ym, day, hi, lo);
+                            break;
+                        default:
+                            pack.Sn = "";
+                            break;
+                    }
                     break;
                 default:
                     pack.Sn = "";
@@ -284,11 +321,47 @@ namespace ModbusASCIIClient.Services
             return (addr >= ModbusRegisterMap.CalInvSpanHAddr) && (addr <= ModbusRegisterMap.Fa2tB1HAddr + 1);
         }
 
-        private static bool SkipRead(ushort addr, int newReg, int skipNew)
+        private static bool InOldPoly(ushort addr)
+        {
+            return (addr >= ModbusRegisterMap.PolyAHAddr) && (addr <= ModbusRegisterMap.PolyCLAddr);
+        }
+
+        private static bool InCh(ushort addr)
+        {
+            return (addr >= ModbusRegisterMap.RefTcAmpHAddr) && (addr <= ModbusRegisterMap.ActTcBLAddr);
+        }
+
+        private static bool InPtc(ushort addr)
+        {
+            return (addr >= ModbusRegisterMap.KtyR25Addr) && (addr <= ModbusRegisterMap.KtyBlAddr);
+        }
+
+        private static bool SkipRead(ushort addr, int newReg, int skipNew, int skipPoly, int skipCh, int skipPtc)
         {
             int skip;
             skip = 0;
             switch ((skipNew != 0) && InNewCal(addr) ? 1 : 0)
+            {
+                case 1:
+                    return true;
+                default:
+                    break;
+            }
+            switch ((skipPoly != 0) && InOldPoly(addr) ? 1 : 0)
+            {
+                case 1:
+                    return true;
+                default:
+                    break;
+            }
+            switch ((skipCh != 0) && InCh(addr) ? 1 : 0)
+            {
+                case 1:
+                    return true;
+                default:
+                    break;
+            }
+            switch ((skipPtc != 0) && InPtc(addr) ? 1 : 0)
             {
                 case 1:
                     return true;

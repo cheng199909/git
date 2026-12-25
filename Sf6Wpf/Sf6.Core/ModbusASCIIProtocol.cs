@@ -170,7 +170,7 @@ namespace ModbusASCIIClient
                 try
                 {
                     string pdu = $"{_slaveId:X2}03{address:X4}0001";
-                    string response = SendFrame(pdu);
+                    string response = SendFrame(pdu, ModbusRegisterMap.OptTimeoutMs);
                     switch (string.IsNullOrEmpty(response) ? 1 : 0)
                     {
                         case 1:
@@ -597,12 +597,17 @@ namespace ModbusASCIIClient
 
         private string SendFrame(string pdu)
         {
+            return SendFrame(pdu, 1500);
+        }
+
+        private string SendFrame(string pdu, int timeoutMs)
+        {
             string asciiFrame = LRCHelper.BuildASCIIFrame(pdu);
             LogMessage?.Invoke($"[Tx] {asciiFrame.Trim()}");
             ClearSerialBuffer();
             _serialPort.Write(asciiFrame);
             Thread.Sleep(10);
-            string response = ReadResponse(asciiFrame.Trim());
+            string response = ReadResponse(asciiFrame.Trim(), timeoutMs);
             if (!string.IsNullOrEmpty(response))
             {
                 LogMessage?.Invoke($"[Rx] {response.Trim()}");
@@ -612,9 +617,14 @@ namespace ModbusASCIIClient
 
         private string ReadResponse(string sentFrame = null)
         {
+            return ReadResponse(sentFrame, 1500);
+        }
+
+        private string ReadResponse(string sentFrame, int timeoutMs)
+        {
             DateTime startTime = DateTime.Now;
             StringBuilder responseBuilder = new StringBuilder();
-            const int readTimeout = 1500;
+            int readTimeout = (timeoutMs > 0) ? timeoutMs : 1500;
             const int interByteTimeout = 100;
             bool isEchoDetected = false;
             string result = null;

@@ -3432,18 +3432,15 @@ namespace Sf6.Wpf.Views
                     WriteF32(ModbusRegisterMap.CalHiSpanHAddr, m.SplitHiSpan);
                     WriteF32(ModbusRegisterMap.CalHiBHAddr, m.SplitHiB);
                     WriteF32(ModbusRegisterMap.CalHiCHAddr, m.SplitHiC);
+                    WriteF32(ModbusRegisterMap.CalLoSpanHAddr, m.SplitLoA);
+                    WriteF32(ModbusRegisterMap.CalLoBHAddr, m.SplitLoB);
+                    WriteF32(ModbusRegisterMap.CalLoCHAddr, m.SplitLoC);
                     switch (m.SplitLoKind == 0 ? 1 : 0)
                     {
                         case 1:
-                            WriteF32(ModbusRegisterMap.CalPolyAHAddr, m.SplitLoPolyA);
-                            WriteF32(ModbusRegisterMap.CalPolyBHAddr, m.SplitLoPolyB);
-                            WriteF32(ModbusRegisterMap.CalPolyCHAddr, m.SplitLoPolyC);
-                            Note("已写双函数低端三次项 0096–009B、高段 009C–00A1、007A，006A=2");
+                            Note("已写双函数低段 00A2–00A7、高段 009C–00A1、007A，006A=2。低端三次项只留在上位机");
                             break;
                         default:
-                            WriteF32(ModbusRegisterMap.CalLoSpanHAddr, m.SplitLoA);
-                            WriteF32(ModbusRegisterMap.CalLoBHAddr, m.SplitLoB);
-                            WriteF32(ModbusRegisterMap.CalLoCHAddr, m.SplitLoC);
                             Note("已写双函数低段 00A2–00A7、高段 009C–00A1、007A，006A=2");
                             break;
                     }

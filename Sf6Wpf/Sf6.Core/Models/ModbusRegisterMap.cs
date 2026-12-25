@@ -150,6 +150,7 @@ namespace ModbusASCIIClient.Models
         public const int UiRefreshMs = 250;
         public const int FlagMs = 2000;
         public const int MaxRetry = 2;
+        public const int OptTimeoutMs = 400;
 
         #endregion
     }

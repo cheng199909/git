@@ -598,10 +598,12 @@ namespace Sf6.Wpf.Views
 
         private void FillFitPackHead(t_ProbeCalPack pack)
         {
-            ushort ym;
-            ushort day;
-            ushort hi;
-            ushort lo;
+            short yr;
+            short dr;
+            short hr;
+            short lr;
+            short vr;
+            short v2;
             switch ((Hub == null) || (Hub.Proto == null) || !Hub.Proto.IsConnected ? 1 : 0)
             {
                 case 1:
@@ -609,26 +611,34 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
-            try
+            yr = 0;
+            dr = 0;
+            hr = 0;
+            lr = 0;
+            vr = 0;
+            v2 = 0;
+            switch ((Hub.Proto.TryReadOnce(ModbusRegisterMap.SnYmAddr, out yr) == 1)
+                && (Hub.Proto.TryReadOnce(ModbusRegisterMap.SnDayAddr, out dr) == 1)
+                && (Hub.Proto.TryReadOnce(ModbusRegisterMap.SnHiAddr, out hr) == 1)
+                && (Hub.Proto.TryReadOnce(ModbusRegisterMap.SnLoAddr, out lr) == 1) ? 1 : 0)
             {
-                ym = (ushort)Hub.Proto.ReadHoldingRegister(ModbusRegisterMap.SnYmAddr);
-                day = (ushort)Hub.Proto.ReadHoldingRegister(ModbusRegisterMap.SnDayAddr);
-                hi = (ushort)Hub.Proto.ReadHoldingRegister(ModbusRegisterMap.SnHiAddr);
-                lo = (ushort)Hub.Proto.ReadHoldingRegister(ModbusRegisterMap.SnLoAddr);
-                pack.Sn = ProbeReg.Pr_Sn(ym, day, hi, lo);
+                case 1:
+                    pack.Sn = ProbeReg.Pr_Sn((ushort)yr, (ushort)dr, (ushort)hr, (ushort)lr);
+                    break;
+                default:
+                    pack.Sn = "";
+                    break;
             }
-            catch
+            switch ((Hub.Proto.TryReadOnce(ModbusRegisterMap.VerAddr, out vr) == 1)
+                && (Hub.Proto.TryReadOnce(ModbusRegisterMap.Ver2Addr, out v2) == 1) ? 1 : 0)
             {
-                pack.Sn = "";
-            }
-            try
-            {
-                pack.ProbeVer = Hub.Proto.ReadHoldingRegister(ModbusRegisterMap.VerAddr).ToString(CultureInfo.InvariantCulture)
-                    + "." + Hub.Proto.ReadHoldingRegister(ModbusRegisterMap.Ver2Addr).ToString(CultureInfo.InvariantCulture);
-            }
-            catch
-            {
-                pack.ProbeVer = "";
+                case 1:
+                    pack.ProbeVer = ((ushort)vr).ToString(CultureInfo.InvariantCulture)
+                        + "." + ((ushort)v2).ToString(CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    pack.ProbeVer = "";
+                    break;
             }
         }
 
@@ -683,19 +693,9 @@ namespace Sf6.Wpf.Views
                     switch (NewRegOn())
                     {
                         case 1:
-                            switch (m.SplitLoKind == 0 ? 1 : 0)
-                            {
-                                case 1:
-                                    AddFitF32(pack, ModbusRegisterMap.CalPolyAHAddr, "拟合a", m.SplitLoPolyA);
-                                    AddFitF32(pack, ModbusRegisterMap.CalPolyBHAddr, "拟合b", m.SplitLoPolyB);
-                                    AddFitF32(pack, ModbusRegisterMap.CalPolyCHAddr, "拟合c", m.SplitLoPolyC);
-                                    break;
-                                default:
-                                    AddFitF32(pack, ModbusRegisterMap.CalLoSpanHAddr, "低段Span", m.SplitLoA);
-                                    AddFitF32(pack, ModbusRegisterMap.CalLoBHAddr, "低段b", m.SplitLoB);
-                                    AddFitF32(pack, ModbusRegisterMap.CalLoCHAddr, "低段c", m.SplitLoC);
-                                    break;
-                            }
+                            AddFitF32(pack, ModbusRegisterMap.CalLoSpanHAddr, "低段Span", m.SplitLoA);
+                            AddFitF32(pack, ModbusRegisterMap.CalLoBHAddr, "低段b", m.SplitLoB);
+                            AddFitF32(pack, ModbusRegisterMap.CalLoCHAddr, "低段c", m.SplitLoC);
                             AddFitF32(pack, ModbusRegisterMap.CalHiSpanHAddr, "高段Span", m.SplitHiSpan);
                             AddFitF32(pack, ModbusRegisterMap.CalHiBHAddr, "高段b", m.SplitHiB);
                             AddFitF32(pack, ModbusRegisterMap.CalHiCHAddr, "高段c", m.SplitHiC);
@@ -2475,19 +2475,9 @@ namespace Sf6.Wpf.Views
                     switch (NewRegOn())
                     {
                         case 1:
-                            switch (m.SplitLoKind == 0 ? 1 : 0)
-                            {
-                                case 1:
-                                    AddF32(rows, "浓度", "低端a", ready, m.SplitLoPolyA, ModbusRegisterMap.CalPolyAHAddr, "G6", 1.0e-6);
-                                    AddF32(rows, "浓度", "低端b", ready, m.SplitLoPolyB, ModbusRegisterMap.CalPolyBHAddr, "G6", 1.0e-6);
-                                    AddF32(rows, "浓度", "低端c", ready, m.SplitLoPolyC, ModbusRegisterMap.CalPolyCHAddr, "G6", 1.0e-6);
-                                    break;
-                                default:
-                                    AddF32(rows, "浓度", "低段Span", ready, m.SplitLoA, ModbusRegisterMap.CalLoSpanHAddr, "G6", 1.0e-6);
-                                    AddF32(rows, "浓度", "低段b", ready, m.SplitLoB, ModbusRegisterMap.CalLoBHAddr, "G6", 1.0e-8);
-                                    AddF32(rows, "浓度", "低段c", ready, m.SplitLoC, ModbusRegisterMap.CalLoCHAddr, "G6", 1.0e-8);
-                                    break;
-                            }
+                            AddF32(rows, "浓度", "低段Span", ready, m.SplitLoA, ModbusRegisterMap.CalLoSpanHAddr, "G6", 1.0e-6);
+                            AddF32(rows, "浓度", "低段b", ready, m.SplitLoB, ModbusRegisterMap.CalLoBHAddr, "G6", 1.0e-8);
+                            AddF32(rows, "浓度", "低段c", ready, m.SplitLoC, ModbusRegisterMap.CalLoCHAddr, "G6", 1.0e-8);
                             AddF32(rows, "浓度", "高段Span", ready, m.SplitHiSpan, ModbusRegisterMap.CalHiSpanHAddr, "G6", 1.0e-6);
                             AddF32(rows, "浓度", "高段b", ready, m.SplitHiB, ModbusRegisterMap.CalHiBHAddr, "G6", 1.0e-8);
                             AddF32(rows, "浓度", "高段c", ready, m.SplitHiC, ModbusRegisterMap.CalHiCHAddr, "G6", 1.0e-8);

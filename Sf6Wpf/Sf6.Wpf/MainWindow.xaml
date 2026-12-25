@@ -1008,12 +1008,19 @@
                                             <DockPanel Visibility="Collapsed"><TextBox x:Name="TxtOptActAH"/><TextBox x:Name="TxtOptActAL"/></DockPanel>
                                             <DockPanel Visibility="Collapsed"><TextBox x:Name="TxtOptActBH"/><TextBox x:Name="TxtOptActBL"/></DockPanel>
                                             <WrapPanel Margin="0,8,0,0">
+                                                <CheckBox x:Name="ChkWrMisc" Content="杂项" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                                <CheckBox x:Name="ChkWrPtc" Content="PTC" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                                <CheckBox x:Name="ChkWrCh" Content="通道" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                                <CheckBox x:Name="ChkWrConc" Content="浓度" IsChecked="True" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                                <CheckBox x:Name="ChkWrDrift" Content="温漂" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                            </WrapPanel>
+                                            <WrapPanel Margin="0,8,0,0">
                                                 <Button x:Name="BtnRegAll" Content="读取全部" Style="{StaticResource OkBtn}" Click="BtnRegRead_Click"/>
                                                 <Button Content="写入可写项" Style="{StaticResource PrimaryBtn}" Click="BtnRegWrite_Click"/>
                                                 <Button Content="保存寄存器" Style="{StaticResource NeutralBtn}" Click="BtnRegPackSave_Click"/>
                                                 <Button Content="导入寄存器" Style="{StaticResource NeutralBtn}" Click="BtnRegPackLoad_Click"/>
                                             </WrapPanel>
-                                            <TextBlock Text="可写项右侧「写入」只写该项；「写入可写项」一次写全部。零点 0047 写入 1 会触发探头零点校准（与通信页相同）；写入其他值则直接设置 ZERO×10000。"
+                                            <TextBlock Text="先勾选要写的组，再点「写入可写项」。默认只写浓度。可写项右侧「写入」只写该项。零点 0047 写入 1 会触发探头零点校准（与通信页相同）；写入其他值则直接设置 ZERO×10000。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,0"/>
                                         </StackPanel>
                                         <StackPanel x:Name="PanConc" Visibility="Collapsed">

@@ -2420,12 +2420,36 @@ namespace Sf6.Wpf
 
         private void CmbConcModel_Changed(object sender, SelectionChangedEventArgs e)
         {
+            int model;
             switch ((Hub == null) || (Hub.State == null) || (CmbConcModel == null) ? 1 : 0)
             {
                 case 1:
                     break;
                 default:
                     ReadProbeSeg(Hub.State.Monitor);
+                    switch ((Ready && (FaUiFill == 0) && (CmbFaCmode != null)) ? 1 : 0)
+                    {
+                        case 1:
+                            model = CmbConcModel.SelectedIndex;
+                            FaUiFill = 1;
+                            switch (model)
+                            {
+                                case 0:
+                                    CmbFaCmode.SelectedIndex = MonitorService.FaModePhys;
+                                    break;
+                                case 1:
+                                    CmbFaCmode.SelectedIndex = MonitorService.FaModeFit;
+                                    break;
+                                default:
+                                    CmbFaCmode.SelectedIndex = MonitorService.FaModeSplit;
+                                    break;
+                            }
+                            ApplyFaCmodeUi();
+                            FaUiFill = 0;
+                            break;
+                        default:
+                            break;
+                    }
                     break;
             }
         }
@@ -2446,6 +2470,16 @@ namespace Sf6.Wpf
                             ShowFaGainTxt();
                             ShowFaAlphaTxt();
                             SyncFaParm();
+                            switch (CmbConcModel != null ? 1 : 0)
+                            {
+                                case 1:
+                                    FaUiFill = 1;
+                                    CmbConcModel.SelectedIndex = ProbeModelOf(CmbFaCmode.SelectedIndex);
+                                    FaUiFill = 0;
+                                    break;
+                                default:
+                                    break;
+                            }
                             break;
                         default:
                             ApplyFaCmodeUi();
@@ -9773,6 +9807,14 @@ namespace Sf6.Wpf
                             break;
                     }
                     rows = RegWriteList();
+                    switch (rows.Length < 1 ? 1 : 0)
+                    {
+                        case 1:
+                            Tip("请先勾选要写入的组");
+                            return;
+                        default:
+                            break;
+                    }
                     for (i = 0; i < rows.Length; i++)
                     {
                         switch (ConfirmZeroWrite(rows[i]) ? 1 : 0)
@@ -10294,6 +10336,10 @@ namespace Sf6.Wpf
             t_RegBox[] rows;
             int i;
             int raw;
+            int skipPoly;
+            int skipCh;
+            int skipPtc;
+            int skipDrift;
             ushort ym;
             ushort day;
             ushort hi;
@@ -10301,35 +10347,77 @@ namespace Sf6.Wpf
             s = new t_RegSnap();
             rows = RegReadList();
             s.Text = new string[rows.Length];
+            skipPoly = 0;
+            skipCh = 0;
+            skipPtc = 0;
+            skipDrift = 0;
             for (i = 0; i < rows.Length; i++)
             {
                 s.Text[i] = "失败";
-                switch (t_RegMiss.Keep(rows[i].Addr))
+                switch (SkipGrab(rows[i].Addr, skipPoly, skipCh, skipPtc, skipDrift) ? 1 : 0)
                 {
                     case 1:
-                        try
-                        {
-                            raw = Hub.Proto.ReadHoldingRegister(rows[i].Addr);
-                            s.Text[i] = FmtReg(raw, rows[i].Kind);
-                        }
-                        catch (Exception ex)
-                        {
-                            Log("读 0x" + rows[i].Addr.ToString("X4") + " " + ex.Message);
-                        }
+                        s.Text[i] = "无";
                         break;
                     default:
-                        s.Text[i] = ReadOptText(rows[i].Addr, rows[i].Kind);
+                        switch (t_RegMiss.Keep(rows[i].Addr))
+                        {
+                            case 1:
+                                try
+                                {
+                                    raw = Hub.Proto.ReadHoldingRegister(rows[i].Addr);
+                                    s.Text[i] = FmtReg(raw, rows[i].Kind);
+                                }
+                                catch (Exception ex)
+                                {
+                                    Log("读 0x" + rows[i].Addr.ToString("X4") + " " + ex.Message);
+                                }
+                                break;
+                            default:
+                                s.Text[i] = ReadOptText(rows[i].Addr, rows[i].Kind);
+                                switch ((s.Text[i] == "失败") || (s.Text[i] == "无") ? 1 : 0)
+                                {
+                                    case 1:
+                                        skipPoly = InOldPoly(rows[i].Addr) ? 1 : skipPoly;
+                                        skipCh = InCh(rows[i].Addr) ? 1 : skipCh;
+                                        skipPtc = InPtc(rows[i].Addr) ? 1 : skipPtc;
+                                        skipDrift = InDrift(rows[i].Addr) ? 1 : skipDrift;
+                                        break;
+                                    default:
+                                        break;
+                                }
+                                break;
+                        }
                         break;
                 }
             }
             s.FlagHint = ProbeReg.Pr_Flag(ParseHexU16(s.Text[0]));
             ym = ReadU16(ModbusRegisterMap.SnYmAddr);
-            day = ReadU16(ModbusRegisterMap.SnDayAddr);
-            hi = ReadU16(ModbusRegisterMap.SnHiAddr);
-            lo = ReadU16(ModbusRegisterMap.SnLoAddr);
-            s.Sn = ProbeReg.Pr_Sn(ym, day, hi, lo);
-            s.Ver = ReadU16(ModbusRegisterMap.VerAddr).ToString(CultureInfo.InvariantCulture)
-                + "." + ReadU16(ModbusRegisterMap.Ver2Addr).ToString(CultureInfo.InvariantCulture);
+            switch (Hub.State.RegMiss.Dead(ModbusRegisterMap.SnYmAddr) != 0 ? 1 : 0)
+            {
+                case 1:
+                    day = 0;
+                    hi = 0;
+                    lo = 0;
+                    s.Sn = "";
+                    break;
+                default:
+                    day = ReadU16(ModbusRegisterMap.SnDayAddr);
+                    hi = ReadU16(ModbusRegisterMap.SnHiAddr);
+                    lo = ReadU16(ModbusRegisterMap.SnLoAddr);
+                    s.Sn = ProbeReg.Pr_Sn(ym, day, hi, lo);
+                    break;
+            }
+            switch (Hub.State.RegMiss.Dead(ModbusRegisterMap.VerAddr) != 0 ? 1 : 0)
+            {
+                case 1:
+                    s.Ver = "";
+                    break;
+                default:
+                    s.Ver = ReadU16(ModbusRegisterMap.VerAddr).ToString(CultureInfo.InvariantCulture)
+                        + "." + ReadU16(ModbusRegisterMap.Ver2Addr).ToString(CultureInfo.InvariantCulture);
+                    break;
+            }
             s.Filt = ProbeReg.Pr_FiltMode(ReadU16(ModbusRegisterMap.ConcFiltAddr));
             switch (NewRegOn() ? 1 : 0)
             {
@@ -10470,52 +10558,115 @@ namespace Sf6.Wpf
             xs = new List<t_RegW>();
             for (i = 0; i < keys.Length; i++)
             {
-                ok = TryRegWriteOne(keys[i], out row);
-                switch (ok)
+                switch (KeepWriteKey(keys[i]) ? 1 : 0)
                 {
                     case 1:
-                        xs.Add(row);
+                        ok = TryRegWriteOne(keys[i], out row);
+                        switch (ok)
+                        {
+                            case 1:
+                                xs.Add(row);
+                                break;
+                            default:
+                                break;
+                        }
                         break;
                     default:
                         break;
                 }
             }
-            AddOptPair(xs, TxtOptRefAmp, ModbusRegisterMap.OptAmpScale,
-                ModbusRegisterMap.RefTcAmpHAddr, ModbusRegisterMap.RefTcAmpLAddr, "REF AMP");
-            AddOptPair(xs, TxtOptRefA, ModbusRegisterMap.OptAScale,
-                ModbusRegisterMap.RefTcAHAddr, ModbusRegisterMap.RefTcALAddr, "REF A");
-            AddOptPair(xs, TxtOptRefB, ModbusRegisterMap.OptBScale,
-                ModbusRegisterMap.RefTcBHAddr, ModbusRegisterMap.RefTcBLAddr, "REF B");
-            AddOptPair(xs, TxtOptActAmp, ModbusRegisterMap.OptAmpScale,
-                ModbusRegisterMap.ActTcAmpHAddr, ModbusRegisterMap.ActTcAmpLAddr, "ACT AMP");
-            AddOptPair(xs, TxtOptActA, ModbusRegisterMap.OptAScale,
-                ModbusRegisterMap.ActTcAHAddr, ModbusRegisterMap.ActTcALAddr, "ACT A");
-            AddOptPair(xs, TxtOptActB, ModbusRegisterMap.OptBScale,
-                ModbusRegisterMap.ActTcBHAddr, ModbusRegisterMap.ActTcBLAddr, "ACT B");
-            AddCalCoefWrites(xs);
-            switch (NewRegOn() ? 1 : 0)
+            switch (WrOn(ChkWrCh) ? 1 : 0)
             {
                 case 1:
-                    AddF32Pair(xs, TxtDriftA0, ModbusRegisterMap.Fa2tA0HAddr, "温漂α0");
-                    AddF32Pair(xs, TxtDriftA1, ModbusRegisterMap.Fa2tA1HAddr, "温漂α1");
-                    AddF32Pair(xs, TxtDriftA2, ModbusRegisterMap.Fa2tA2HAddr, "温漂α2");
-                    AddF32Pair(xs, TxtDriftB0, ModbusRegisterMap.Fa2tB0HAddr, "温漂β0");
-                    AddF32Pair(xs, TxtDriftB1, ModbusRegisterMap.Fa2tB1HAddr, "温漂β1");
+                    AddOptPair(xs, TxtOptRefAmp, ModbusRegisterMap.OptAmpScale,
+                        ModbusRegisterMap.RefTcAmpHAddr, ModbusRegisterMap.RefTcAmpLAddr, "REF AMP");
+                    AddOptPair(xs, TxtOptRefA, ModbusRegisterMap.OptAScale,
+                        ModbusRegisterMap.RefTcAHAddr, ModbusRegisterMap.RefTcALAddr, "REF A");
+                    AddOptPair(xs, TxtOptRefB, ModbusRegisterMap.OptBScale,
+                        ModbusRegisterMap.RefTcBHAddr, ModbusRegisterMap.RefTcBLAddr, "REF B");
+                    AddOptPair(xs, TxtOptActAmp, ModbusRegisterMap.OptAmpScale,
+                        ModbusRegisterMap.ActTcAmpHAddr, ModbusRegisterMap.ActTcAmpLAddr, "ACT AMP");
+                    AddOptPair(xs, TxtOptActA, ModbusRegisterMap.OptAScale,
+                        ModbusRegisterMap.ActTcAHAddr, ModbusRegisterMap.ActTcALAddr, "ACT A");
+                    AddOptPair(xs, TxtOptActB, ModbusRegisterMap.OptBScale,
+                        ModbusRegisterMap.ActTcBHAddr, ModbusRegisterMap.ActTcBLAddr, "ACT B");
                     break;
                 default:
-                    AddOptPair(xs, TxtDriftA0, ModbusRegisterMap.DriftScale,
-                        ModbusRegisterMap.DriftA0HAddr, ModbusRegisterMap.DriftA0LAddr, "温漂α0");
-                    AddOptPair(xs, TxtDriftA1, ModbusRegisterMap.DriftScale,
-                        ModbusRegisterMap.DriftA1HAddr, ModbusRegisterMap.DriftA1LAddr, "温漂α1");
-                    AddOptPair(xs, TxtDriftA2, ModbusRegisterMap.DriftScale,
-                        ModbusRegisterMap.DriftA2HAddr, ModbusRegisterMap.DriftA2LAddr, "温漂α2");
-                    AddOptPair(xs, TxtDriftB0, ModbusRegisterMap.DriftScale,
-                        ModbusRegisterMap.DriftB0HAddr, ModbusRegisterMap.DriftB0LAddr, "温漂β0");
-                    AddOptPair(xs, TxtDriftB1, ModbusRegisterMap.DriftScale,
-                        ModbusRegisterMap.DriftB1HAddr, ModbusRegisterMap.DriftB1LAddr, "温漂β1");
+                    break;
+            }
+            switch (WrOn(ChkWrConc) ? 1 : 0)
+            {
+                case 1:
+                    AddCalCoefWrites(xs);
+                    break;
+                default:
+                    break;
+            }
+            switch (WrOn(ChkWrDrift) ? 1 : 0)
+            {
+                case 1:
+                    switch (NewRegOn() ? 1 : 0)
+                    {
+                        case 1:
+                            AddF32Pair(xs, TxtDriftA0, ModbusRegisterMap.Fa2tA0HAddr, "温漂α0");
+                            AddF32Pair(xs, TxtDriftA1, ModbusRegisterMap.Fa2tA1HAddr, "温漂α1");
+                            AddF32Pair(xs, TxtDriftA2, ModbusRegisterMap.Fa2tA2HAddr, "温漂α2");
+                            AddF32Pair(xs, TxtDriftB0, ModbusRegisterMap.Fa2tB0HAddr, "温漂β0");
+                            AddF32Pair(xs, TxtDriftB1, ModbusRegisterMap.Fa2tB1HAddr, "温漂β1");
+                            break;
+                        default:
+                            AddOptPair(xs, TxtDriftA0, ModbusRegisterMap.DriftScale,
+                                ModbusRegisterMap.DriftA0HAddr, ModbusRegisterMap.DriftA0LAddr, "温漂α0");
+                            AddOptPair(xs, TxtDriftA1, ModbusRegisterMap.DriftScale,
+                                ModbusRegisterMap.DriftA1HAddr, ModbusRegisterMap.DriftA1LAddr, "温漂α1");
+                            AddOptPair(xs, TxtDriftA2, ModbusRegisterMap.DriftScale,
+                                ModbusRegisterMap.DriftA2HAddr, ModbusRegisterMap.DriftA2LAddr, "温漂α2");
+                            AddOptPair(xs, TxtDriftB0, ModbusRegisterMap.DriftScale,
+                                ModbusRegisterMap.DriftB0HAddr, ModbusRegisterMap.DriftB0LAddr, "温漂β0");
+                            AddOptPair(xs, TxtDriftB1, ModbusRegisterMap.DriftScale,
+                                ModbusRegisterMap.DriftB1HAddr, ModbusRegisterMap.DriftB1LAddr, "温漂β1");
+                            break;
+                    }
+                    break;
+                default:
                     break;
             }
             return xs.ToArray();
+        }
+
+        private static bool WrOn(CheckBox box)
+        {
+            return (box != null) && (box.IsChecked == true);
+        }
+
+        private bool KeepWriteKey(string key)
+        {
+            switch (key)
+            {
+                case "filt":
+                case "lockin":
+                case "adr":
+                case "pwm":
+                case "zero":
+                    return WrOn(ChkWrMisc);
+                case "ktyr":
+                case "ktya":
+                case "ktybh":
+                case "ktybl":
+                    return WrOn(ChkWrPtc);
+                case "fitt0":
+                    return WrOn(ChkWrCh) || WrOn(ChkWrConc);
+                case "span":
+                case "cmodel":
+                case "seglow":
+                case "zerobias":
+                case "fitgain":
+                case "ctrim":
+                case "fitalpha":
+                    return WrOn(ChkWrConc);
+                default:
+                    return false;
+            }
         }
 
         private int CurProbeModel()
@@ -10566,9 +10717,7 @@ namespace Sf6.Wpf
         private void AddCalCoefWrites(List<t_RegW> xs)
         {
             int model;
-            int loCubic;
             model = CurProbeModel();
-            loCubic = ((Hub.State != null) && (Hub.State.Monitor != null) && (Hub.State.Monitor.SplitLoKind == 0)) ? 1 : 0;
             switch (NewRegOn() ? 1 : 0)
             {
                 case 1:
@@ -10588,19 +10737,9 @@ namespace Sf6.Wpf
                             AddF32Pair(xs, TxtCalHiSpan, ModbusRegisterMap.CalHiSpanHAddr, "高段Span");
                             AddF32Pair(xs, TxtCalHiB, ModbusRegisterMap.CalHiBHAddr, "高段b");
                             AddF32Pair(xs, TxtCalHiC, ModbusRegisterMap.CalHiCHAddr, "高段c");
-                            switch (loCubic)
-                            {
-                                case 1:
-                                    AddF32Pair(xs, TxtPolyA, ModbusRegisterMap.CalPolyAHAddr, "拟合a");
-                                    AddF32Pair(xs, TxtPolyB, ModbusRegisterMap.CalPolyBHAddr, "拟合b");
-                                    AddF32Pair(xs, TxtPolyC, ModbusRegisterMap.CalPolyCHAddr, "拟合c");
-                                    break;
-                                default:
-                                    AddF32Pair(xs, TxtCalLoSpan, ModbusRegisterMap.CalLoSpanHAddr, "低段Span");
-                                    AddF32Pair(xs, TxtCalLoB, ModbusRegisterMap.CalLoBHAddr, "低段b");
-                                    AddF32Pair(xs, TxtCalLoC, ModbusRegisterMap.CalLoCHAddr, "低段c");
-                                    break;
-                            }
+                            AddF32Pair(xs, TxtCalLoSpan, ModbusRegisterMap.CalLoSpanHAddr, "低段Span");
+                            AddF32Pair(xs, TxtCalLoB, ModbusRegisterMap.CalLoBHAddr, "低段b");
+                            AddF32Pair(xs, TxtCalLoC, ModbusRegisterMap.CalLoCHAddr, "低段c");
                             break;
                     }
                     break;
@@ -11653,17 +11792,14 @@ namespace Sf6.Wpf
                     SetBoxF32(TxtCalHiSpan, (float)m.SplitHiSpan);
                     SetBoxF32(TxtCalHiB, (float)m.SplitHiB);
                     SetBoxF32(TxtCalHiC, (float)m.SplitHiC);
+                    SetBoxF32(TxtCalLoSpan, (float)m.SplitLoA);
+                    SetBoxF32(TxtCalLoB, (float)m.SplitLoB);
+                    SetBoxF32(TxtCalLoC, (float)m.SplitLoC);
                     switch (m.SplitLoKind == 0 ? 1 : 0)
                     {
                         case 1:
-                            TxtPolyA.Text = m.SplitLoPolyA.ToString("G7", CultureInfo.InvariantCulture);
-                            TxtPolyB.Text = m.SplitLoPolyB.ToString("G7", CultureInfo.InvariantCulture);
-                            TxtPolyC.Text = m.SplitLoPolyC.ToString("G7", CultureInfo.InvariantCulture);
-                            return "已填双函数 006A=2，低端三次项 0096–009B，高段 009C–00A1，007A（未写探头）";
+                            return "已填双函数 006A=2，低段 00A2–00A7，高段 009C–00A1，007A。探头分段用低段指数；低端三次项只留在上位机（未写探头）";
                         default:
-                            SetBoxF32(TxtCalLoSpan, (float)m.SplitLoA);
-                            SetBoxF32(TxtCalLoB, (float)m.SplitLoB);
-                            SetBoxF32(TxtCalLoC, (float)m.SplitLoC);
                             return "已填双函数 006A=2，低段 00A2–00A7，高段 009C–00A1，007A（未写探头）";
                     }
                 default:
@@ -12217,6 +12353,65 @@ namespace Sf6.Wpf
                     break;
             }
             return v;
+        }
+
+        private static bool InOldPoly(ushort addr)
+        {
+            return (addr >= ModbusRegisterMap.PolyAHAddr) && (addr <= ModbusRegisterMap.PolyCLAddr);
+        }
+
+        private static bool InCh(ushort addr)
+        {
+            return (addr >= ModbusRegisterMap.RefTcAmpHAddr) && (addr <= ModbusRegisterMap.ActTcBLAddr);
+        }
+
+        private static bool InPtc(ushort addr)
+        {
+            return (addr >= ModbusRegisterMap.KtyR25Addr) && (addr <= ModbusRegisterMap.KtyBlAddr);
+        }
+
+        private bool InDrift(ushort addr)
+        {
+            switch (NewRegOn() ? 1 : 0)
+            {
+                case 1:
+                    return (addr >= ModbusRegisterMap.Fa2tA0HAddr) && (addr <= ModbusRegisterMap.Fa2tB1HAddr + 1);
+                default:
+                    return (addr >= ModbusRegisterMap.DriftA0HAddr) && (addr <= ModbusRegisterMap.DriftB1LAddr);
+            }
+        }
+
+        private bool SkipGrab(ushort addr, int skipPoly, int skipCh, int skipPtc, int skipDrift)
+        {
+            switch ((skipPoly != 0) && InOldPoly(addr) ? 1 : 0)
+            {
+                case 1:
+                    return true;
+                default:
+                    break;
+            }
+            switch ((skipCh != 0) && InCh(addr) ? 1 : 0)
+            {
+                case 1:
+                    return true;
+                default:
+                    break;
+            }
+            switch ((skipPtc != 0) && InPtc(addr) ? 1 : 0)
+            {
+                case 1:
+                    return true;
+                default:
+                    break;
+            }
+            switch ((skipDrift != 0) && InDrift(addr) ? 1 : 0)
+            {
+                case 1:
+                    return true;
+                default:
+                    break;
+            }
+            return false;
         }
 
         /* 手动读取仍试一次。读到则取消「无」并恢复时刻读。 */
