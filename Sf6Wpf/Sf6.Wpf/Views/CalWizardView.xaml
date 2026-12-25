@@ -282,7 +282,17 @@
                     <RowDefinition Height="108"/>
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
-            <DataGrid x:Name="GridPts" Grid.Row="0"
+            <DataGrid x:Name="GridPtc" Grid.Row="0"
+                      AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column"
+                      ToolTip="勾选参加 PTC 拟合的稳定温段。取消勾选后按剩下的点重新拟合。">
+                <DataGrid.Columns>
+                    <DataGridCheckBoxColumn Header="参加" Binding="{Binding Use, UpdateSourceTrigger=PropertyChanged}" Width="52"/>
+                    <DataGridTextColumn Header="TEC℃" Binding="{Binding Temp}" Width="70" IsReadOnly="True"/>
+                    <DataGridTextColumn Header="PTC" Binding="{Binding R}" Width="*" IsReadOnly="True"/>
+                    <DataGridTextColumn Header="点数" Binding="{Binding N}" Width="52" IsReadOnly="True"/>
+                </DataGrid.Columns>
+            </DataGrid>
+            <DataGrid x:Name="GridPts" Grid.Row="0" Visibility="Collapsed"
                       AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column"
                       ToolTip="勾选参加拟合。只有 1 个点的档默认不勾，需要时再勾上。">
                 <DataGrid.Columns>

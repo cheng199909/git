@@ -117,6 +117,7 @@ namespace Sf6.Wpf.Views
             public int N;
             public double SumR;
             public double SumT;
+            public bool Use = true;
             public double R { get { return SumR / N; } }
             public double T { get { return SumT / N; } }
         }
@@ -602,6 +603,14 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
+            switch (ViewKind() == "A" ? 1 : 0)
+            {
+                case 1:
+                    RefitPtcKept();
+                    return;
+                default:
+                    break;
+            }
             FitCEarly();
         }
 
@@ -830,6 +839,7 @@ namespace Sf6.Wpf.Views
                     break;
             }
             Bins.Clear();
+            ShowPtcGrid();
             FitPts.Clear();
             ClearResult();
             DriftClear();
@@ -1052,6 +1062,7 @@ namespace Sf6.Wpf.Views
             CurEps = EpsA;
             Idx = 0;
             Bins.Clear();
+            ShowPtcGrid();
             switch (SetTemp(TempsA[0], out err) ? 1 : 0)
             {
                 case 0:
@@ -1303,6 +1314,7 @@ namespace Sf6.Wpf.Views
                 default:
                     Note("PTC 拟合 OK " + ans.Msg);
                     KeepFitA(ans);
+                    ShowPtcGrid();
                     switch (FillPtcUi != null ? 1 : 0)
                     {
                         case 1:
@@ -2725,6 +2737,7 @@ namespace Sf6.Wpf.Views
                 default:
                     Note("PTC 拟合 OK " + ans.Msg);
                     KeepFitA(ans);
+                    ShowPtcGrid();
                     switch (FillPtcUi != null ? 1 : 0)
                     {
                         case 1:
@@ -2912,6 +2925,14 @@ namespace Sf6.Wpf.Views
                     b.N++;
                     b.SumR += (ushort)m.PendingPtcRaw;
                     b.SumT += m.PendingTecTemp;
+                    switch (b.N == BinNeedA ? 1 : 0)
+                    {
+                        case 1:
+                            ShowPtcGrid();
+                            break;
+                        default:
+                            break;
+                    }
                     break;
                 default:
                     break;
@@ -2928,7 +2949,7 @@ namespace Sf6.Wpf.Views
             ws = new List<double>();
             foreach (t_Bin b in Bins.Values)
             {
-                switch ((b != null) && (b.N >= BinNeedA) ? 1 : 0)
+                switch ((b != null) && (b.N >= BinNeedA) && b.Use ? 1 : 0)
                 {
                     case 1:
                         rs.Add(b.R);
@@ -3927,6 +3948,7 @@ namespace Sf6.Wpf.Views
             StripBinsNear(binT);
             RefreshCalUi(1);
             ShowPtGrid();
+            ShowPtcGrid();
             Note("已删除最后一档，还剩 " + ChPts.Count.ToString(CultureInfo.InvariantCulture) + " 档");
         }
 
@@ -3961,6 +3983,7 @@ namespace Sf6.Wpf.Views
             StripBinsNear(binT);
             RefreshCalUi(1);
             ShowPtGrid();
+            ShowPtcGrid();
             Note("已删除最早一档 红外 " + shown.ToString("0.00", CultureInfo.InvariantCulture)
                 + "℃，还剩 " + ChPts.Count.ToString(CultureInfo.InvariantCulture) + " 档");
         }

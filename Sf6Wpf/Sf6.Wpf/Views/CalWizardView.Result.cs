@@ -88,12 +88,15 @@ namespace Sf6.Wpf.Views
             ViewMute = 0;
             ShowRegs(null);
             ShowHandFromMonitor();
+            ApplyPtGridVis();
+            ShowPtcGrid();
         }
 
         private void ClearResult()
         {
             ChPts.Clear();
             ShowPtGrid();
+            ShowPtcGrid();
             ChReset();
             FitAOk = 0;
             FitBOk = 0;
@@ -670,8 +673,184 @@ namespace Sf6.Wpf.Views
             {
                 return;
             }
+            ApplyPtGridVis();
+            ShowPtcGrid();
             DrawCal();
             PaintLive();
+        }
+
+        private void ApplyPtGridVis()
+        {
+            string kind;
+            kind = ViewKind();
+            switch (GridPtc != null ? 1 : 0)
+            {
+                case 1:
+                    GridPtc.Visibility = (kind == "A") ? Visibility.Visible : Visibility.Collapsed;
+                    break;
+                default:
+                    break;
+            }
+            switch (GridPts != null ? 1 : 0)
+            {
+                case 1:
+                    GridPts.Visibility = (kind == "C") ? Visibility.Visible : Visibility.Collapsed;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private List<int> ReadyPtcKeys()
+        {
+            List<int> keys;
+            t_Bin b;
+            keys = new List<int>();
+            foreach (KeyValuePair<int, t_Bin> kv in Bins)
+            {
+                b = kv.Value;
+                switch ((b != null) && (b.N >= BinNeedA) ? 1 : 0)
+                {
+                    case 1:
+                        keys.Add(kv.Key);
+                        break;
+                    default:
+                        break;
+                }
+            }
+            keys.Sort(delegate(int a, int c)
+            {
+                t_Bin ba;
+                t_Bin bc;
+                ba = Bins[a];
+                bc = Bins[c];
+                return ba.T.CompareTo(bc.T);
+            });
+            return keys;
+        }
+
+        private void ShowPtcGrid()
+        {
+            List<t_PtcPtRow> rows;
+            List<int> keys;
+            t_PtcPtRow row;
+            t_Bin b;
+            int i;
+            switch (GridPtc != null ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            keys = ReadyPtcKeys();
+            rows = new List<t_PtcPtRow>();
+            for (i = 0; i < keys.Count; i++)
+            {
+                b = Bins[keys[i]];
+                row = new t_PtcPtRow();
+                row.Key = keys[i];
+                row.Temp = b.T.ToString("0.00", CultureInfo.InvariantCulture);
+                row.R = b.R.ToString("0.0", CultureInfo.InvariantCulture);
+                row.N = b.N;
+                row.OnUse = OnPtcUse;
+                row.SetUse(b.Use);
+                rows.Add(row);
+            }
+            GridPtc.ItemsSource = rows;
+        }
+
+        private void OnPtcUse(int key, bool use)
+        {
+            t_Bin b;
+            string word;
+            switch (Bins.TryGetValue(key, out b) && (b != null) ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            b.Use = use;
+            word = use ? "参加拟合" : "不参加拟合";
+            Note("PTC " + b.T.ToString("0.00", CultureInfo.InvariantCulture) + "℃ " + word);
+            RefitPtcKept();
+        }
+
+        private void RefitPtcKept()
+        {
+            double[] r;
+            double[] t;
+            double[] w;
+            int n;
+            t_FitAns ans;
+            n = CollectBins(out r, out t, out w);
+            switch (n < 4 ? 1 : 0)
+            {
+                case 1:
+                    FitAOk = 0;
+                    Note("参加拟合 " + n.ToString(CultureInfo.InvariantCulture) + " 档，PTC 二阶至少 4 档");
+                    RefreshCalUi(1);
+                    DrawCal();
+                    return;
+                default:
+                    break;
+            }
+            ans = TempCorr.FitRt(r, t, w, n);
+            switch (ans.Ok)
+            {
+                case 0:
+                    FitAOk = 0;
+                    Note("PTC 拟合失败: " + ans.Msg);
+                    RefreshCalUi(1);
+                    break;
+                default:
+                    Note("已按勾选重新拟合 PTC，参加 " + n.ToString(CultureInfo.InvariantCulture) + " 档");
+                    KeepFitA(ans);
+                    switch (FillPtcUi != null ? 1 : 0)
+                    {
+                        case 1:
+                            FillPtcUi(ans.K1, ans.K2, ans.K3);
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
+            DrawCal();
+        }
+
+        public sealed class t_PtcPtRow
+        {
+            private bool _use;
+            private int _mute;
+            public int Key;
+            public string Temp { get; set; }
+            public string R { get; set; }
+            public int N { get; set; }
+            public Action<int, bool> OnUse;
+            public bool Use
+            {
+                get { return _use; }
+                set
+                {
+                    if (_use == value)
+                    {
+                        return;
+                    }
+                    _use = value;
+                    if ((_mute == 0) && (OnUse != null))
+                    {
+                        OnUse(Key, value);
+                    }
+                }
+            }
+            public void SetUse(bool v)
+            {
+                _mute = 1;
+                _use = v;
+                _mute = 0;
+            }
         }
 
         private int ProbeAdrNow()
@@ -894,7 +1073,7 @@ namespace Sf6.Wpf.Views
             }
             r = new double[n];
             t = new double[n];
-            sb.Append("档  TEC℃  PTC  点数\r\n");
+            sb.Append("档  TEC℃  PTC  点数  参加\r\n");
             for (i = 0; i < n; i++)
             {
                 t[i] = rows[i].T;
@@ -902,7 +1081,8 @@ namespace Sf6.Wpf.Views
                 sb.Append((i + 1).ToString(CultureInfo.InvariantCulture)).Append("  ");
                 sb.Append(rows[i].T.ToString("0.00", CultureInfo.InvariantCulture)).Append("  ");
                 sb.Append(rows[i].R.ToString("0.0", CultureInfo.InvariantCulture)).Append("  ");
-                sb.Append(rows[i].N.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+                sb.Append(rows[i].N.ToString(CultureInfo.InvariantCulture)).Append("  ");
+                sb.Append(rows[i].Use ? "是" : "否").Append("\r\n");
             }
             sb.Append("\r\nPTC\r\n");
             Array.Sort(r);
@@ -999,7 +1179,7 @@ namespace Sf6.Wpf.Views
             tec = double.NaN;
             foreach (t_Bin b in Bins.Values)
             {
-                if ((b != null) && (b.N >= BinNeedA))
+                if ((b != null) && (b.N >= BinNeedA) && b.Use)
                 {
                     done++;
                 }
@@ -1122,18 +1302,35 @@ namespace Sf6.Wpf.Views
             int i;
             xs = new List<double>();
             ys = new List<double>();
+            List<double> ux;
+            List<double> uy;
+            ux = new List<double>();
+            uy = new List<double>();
             foreach (t_Bin b in Bins.Values)
             {
                 if ((b == null) || (b.N < BinNeedA))
                 {
                     continue;
                 }
-                xs.Add(b.T);
-                ys.Add(b.R);
+                switch (b.Use ? 1 : 0)
+                {
+                    case 1:
+                        xs.Add(b.T);
+                        ys.Add(b.R);
+                        break;
+                    default:
+                        ux.Add(b.T);
+                        uy.Add(b.R);
+                        break;
+                }
             }
             HideFaAxis(plot);
             plot.Axes.Bottom.Label.Text = "TEC ℃";
             plot.Axes.Left.Label.Text = "PTC";
+            if (ux.Count >= 1)
+            {
+                PutDots(plot, ux, uy, "不参加", "#90A4AE");
+            }
             if (xs.Count >= 1)
             {
                 PutDots(plot, xs, ys, "温段", "#1565C0");
