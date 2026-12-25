@@ -324,6 +324,64 @@ namespace Sf6.Wpf.Views
             }
         }
 
+        private int NewRegOn()
+        {
+            return ((Hub != null) && (Hub.Cfg != null) && (Hub.Cfg.WorkMode == 4)) ? 1 : 0;
+        }
+
+        private int HoldMon()
+        {
+            int was;
+            was = 0;
+            switch ((Hub != null) && (Hub.Monitor != null) ? 1 : 0)
+            {
+                case 1:
+                    was = Hub.Monitor.Mon_Hold();
+                    break;
+                default:
+                    break;
+            }
+            return was;
+        }
+
+        private void ReleaseMon(int was)
+        {
+            int interval;
+            switch (was)
+            {
+                case 1:
+                    interval = ((Hub.State != null) && (Hub.State.Run != null) && (Hub.State.Run.IntervalMs > 0))
+                        ? Hub.State.Run.IntervalMs : 500;
+                    Hub.Monitor.Mon_Resume(interval);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private t_ProbeCalPack ReadCalPack(int slave)
+        {
+            t_RegMiss miss;
+            miss = ((Hub != null) && (Hub.State != null)) ? Hub.State.RegMiss : null;
+            return ProbeCalPack.Read(Hub.Proto, slave, miss, NewRegOn());
+        }
+
+        private async Task<t_ProbeCalPack> ReadPackHeld(int slave)
+        {
+            t_ProbeCalPack pack;
+            int hold;
+            hold = HoldMon();
+            try
+            {
+                pack = await Task.Run(() => ReadCalPack(slave));
+            }
+            finally
+            {
+                ReleaseMon(hold);
+            }
+            return pack;
+        }
+
         private async void BtnCalExport_Click(object sender, RoutedEventArgs e)
         {
             SaveFileDialog dlg;
@@ -362,7 +420,7 @@ namespace Sf6.Wpf.Views
                 }
                 else
                 {
-                pack = await Task.Run(() => ProbeCalPack.Read(Hub.Proto, slave));
+                pack = await ReadPackHeld(slave);
                 }
                 ShowRegs(pack);
                 dlg = new SaveFileDialog
@@ -1225,11 +1283,11 @@ namespace Sf6.Wpf.Views
             switch (((FitYOk == 1) || (FitXOk == 1)) && (FitBOk == 0) ? 1 : 0)
             {
                 case 1:
-                    Note("通道已拟合。下一步：左侧浓度区先抓零点，再采标气，再拟合 a/b/c。");
+                    Note("通道已拟合。下一步：到浓度算法页抓零点、采点，按所选标定拟合。");
                     switch (LblPrompt != null ? 1 : 0)
                     {
                         case 1:
-                            LblPrompt.Text = "通道已拟合。请到左侧「浓度（手动）」抓零点、采点、拟合 a/b/c。";
+                            LblPrompt.Text = "通道已拟合。请到浓度算法页抓零点、采点、拟合。";
                             break;
                         default:
                             break;
@@ -2355,8 +2413,8 @@ namespace Sf6.Wpf.Views
         {
             string gas;
             string sec;
-            gas = (TxtConcGas == null) ? "" : (TxtConcGas.Text ?? "");
-            sec = (TxtConcSec == null) ? "" : (TxtConcSec.Text ?? "");
+            gas = "";
+            sec = "";
             switch (ConcDo == null ? 1 : 0)
             {
                 case 1:
@@ -2380,9 +2438,7 @@ namespace Sf6.Wpf.Views
                 case 0:
                     LblConc.Text = "R0=" + m.FaRZero.ToString("G6", CultureInfo.InvariantCulture)
                         + "  采点 " + n.ToString(CultureInfo.InvariantCulture)
-                        + "  a=" + m.FaFitA.ToString("G4", CultureInfo.InvariantCulture)
-                        + "  b=" + m.FaFitB.ToString("G4", CultureInfo.InvariantCulture)
-                        + "  c=" + m.FaK0.ToString("G4", CultureInfo.InvariantCulture);
+                        + "  " + ConcWriteNote(m);
                     break;
                 default:
                     break;
@@ -3202,29 +3258,199 @@ namespace Sf6.Wpf.Views
 
         private void WritePoly(double a, double b, double c)
         {
+            WriteConcByMode();
+        }
+
+        private string ConcWriteNote(t_MonitorBuf m)
+        {
+            string s;
+            s = "浓度 ";
+            switch ((m != null) ? m.FaCmode : 0)
+            {
+                case MonitorService.FaModePhys:
+                    s = s + "指数 Span=" + m.FaPhysSpan.ToString("G6", CultureInfo.InvariantCulture)
+                        + "  b=" + m.FaPhysB.ToString("G6", CultureInfo.InvariantCulture)
+                        + "  c=" + m.FaPhysC.ToString("G6", CultureInfo.InvariantCulture);
+                    break;
+                case MonitorService.FaModeSplit:
+                    s = s + "双函数 低=" + m.SplitLoA.ToString("G6", CultureInfo.InvariantCulture)
+                        + "/" + m.SplitLoB.ToString("G6", CultureInfo.InvariantCulture)
+                        + "/" + m.SplitLoC.ToString("G6", CultureInfo.InvariantCulture)
+                        + "  高=" + m.SplitHiSpan.ToString("G6", CultureInfo.InvariantCulture)
+                        + "/" + m.SplitHiB.ToString("G6", CultureInfo.InvariantCulture)
+                        + "/" + m.SplitHiC.ToString("G6", CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    s = s + "三次项 a=" + m.FaFitA.ToString("G6", CultureInfo.InvariantCulture)
+                        + "  b=" + m.FaFitB.ToString("G6", CultureInfo.InvariantCulture)
+                        + "  c=" + m.FaK0.ToString("G6", CultureInfo.InvariantCulture);
+                    break;
+            }
+            return s;
+        }
+
+        private int ConcReady()
+        {
+            t_MonitorBuf m;
+            int ok;
+            ok = 0;
+            m = (Hub != null) ? Hub.State.Monitor : null;
+            switch (m == null ? 1 : 0)
+            {
+                case 1:
+                    return 0;
+                default:
+                    break;
+            }
+            switch (m.FaCmode)
+            {
+                case MonitorService.FaModePhys:
+                    ok = ((Math.Abs(m.FaPhysSpan) > 1.0e-12) || (Math.Abs(m.FaPhysB) > 1.0e-12)
+                        || (m.FaGainPhys > 0)) ? 1 : 0;
+                    break;
+                case MonitorService.FaModeSplit:
+                    ok = ((Math.Abs(m.SplitHiSpan) > 1.0e-12) || (Math.Abs(m.SplitLoA) > 1.0e-12)
+                        || (Math.Abs(m.SplitLoPolyC) > 1.0e-12)) ? 1 : 0;
+                    break;
+                default:
+                    ok = ((Math.Abs(m.FaFitA) + Math.Abs(m.FaFitB) + Math.Abs(m.FaK0)) > 0) ? 1 : 0;
+                    break;
+            }
+            switch ((ok == 0) && (FitBOk == 1) ? 1 : 0)
+            {
+                case 1:
+                    ok = 1;
+                    break;
+                default:
+                    break;
+            }
+            return ok;
+        }
+
+        private void WriteConcByMode()
+        {
+            t_MonitorBuf m;
+            int model;
             try
             {
-                switch ((Hub != null) && (Hub.Cfg != null) && (Hub.Cfg.WorkMode == 4) ? 1 : 0)
+                m = Hub.State.Monitor;
+                switch (m.FaCmode)
                 {
-                    case 1:
-                        WriteF32(ModbusRegisterMap.CalPolyAHAddr, a);
-                        WriteF32(ModbusRegisterMap.CalPolyBHAddr, b);
-                        WriteF32(ModbusRegisterMap.CalPolyCHAddr, c);
-                        Note("已写多项式 0096–009B，公式=多项式");
+                    case MonitorService.FaModePhys:
+                        model = 0;
+                        WriteInvRegs(m);
+                        break;
+                    case MonitorService.FaModeSplit:
+                        model = 2;
+                        WriteSplitRegs(m);
                         break;
                     default:
-                        WriteI32(ModbusRegisterMap.PolyAHAddr, ModbusRegisterMap.PolyALAddr, a, ModbusRegisterMap.ConcTrimScale);
-                        WriteI32(ModbusRegisterMap.PolyBHAddr, ModbusRegisterMap.PolyBLAddr, b, ModbusRegisterMap.ConcTrimScale);
-                        WriteI32(ModbusRegisterMap.PolyCHAddr, ModbusRegisterMap.PolyCLAddr, c, ModbusRegisterMap.ConcTrimScale);
-                        Note("已写多项式 006C–0071，公式=多项式");
+                        model = 1;
+                        WritePolyRegs(m);
                         break;
                 }
-                WritePack(new ushort[] { ModbusRegisterMap.ConcModelAddr }, new ushort[] { 1 });
+                WritePack(new ushort[] { ModbusRegisterMap.ConcModelAddr }, new ushort[] { (ushort)model });
                 ReadBackAsync();
             }
             catch (Exception ex)
             {
-                Note("写 a/b/c 失败: " + ex.Message);
+                Note("写浓度系数失败: " + ex.Message);
+            }
+        }
+
+        private void WritePolyRegs(t_MonitorBuf m)
+        {
+            double a;
+            double b;
+            double c;
+            a = (FitBOk == 1) ? FitBA : m.FaFitA;
+            b = (FitBOk == 1) ? FitBB : m.FaFitB;
+            c = (FitBOk == 1) ? FitBC : m.FaK0;
+            switch (NewRegOn())
+            {
+                case 1:
+                    WriteF32(ModbusRegisterMap.CalPolyAHAddr, a);
+                    WriteF32(ModbusRegisterMap.CalPolyBHAddr, b);
+                    WriteF32(ModbusRegisterMap.CalPolyCHAddr, c);
+                    Note("已写三次项 0096–009B，006A=1");
+                    break;
+                default:
+                    WriteI32(ModbusRegisterMap.PolyAHAddr, ModbusRegisterMap.PolyALAddr, a, ModbusRegisterMap.ConcTrimScale);
+                    WriteI32(ModbusRegisterMap.PolyBHAddr, ModbusRegisterMap.PolyBLAddr, b, ModbusRegisterMap.ConcTrimScale);
+                    WriteI32(ModbusRegisterMap.PolyCHAddr, ModbusRegisterMap.PolyCLAddr, c, ModbusRegisterMap.ConcTrimScale);
+                    WritePack(new ushort[] { ModbusRegisterMap.FitAlphaAddr },
+                        new ushort[] { (ushort)(short)Math.Round(m.FaAlphaFit * ModbusRegisterMap.ConcTrimScale) });
+                    switch (m.FaGainFit > 0 ? 1 : 0)
+                    {
+                        case 1:
+                            WritePack(new ushort[] { ModbusRegisterMap.FitGainAddr },
+                                new ushort[] { (ushort)Math.Max(0, Math.Min(65535, (int)Math.Round(m.FaGainFit))) });
+                            break;
+                        default:
+                            break;
+                    }
+                    Note("已写三次项 006C–0071、0072、0073，006A=1");
+                    break;
+            }
+        }
+
+        private void WriteInvRegs(t_MonitorBuf m)
+        {
+            switch (NewRegOn())
+            {
+                case 1:
+                    WriteF32(ModbusRegisterMap.CalInvSpanHAddr, m.FaPhysSpan);
+                    WriteF32(ModbusRegisterMap.CalInvBHAddr, m.FaPhysB);
+                    WriteF32(ModbusRegisterMap.CalInvCHAddr, m.FaPhysC);
+                    Note("已写指数 0090–0095，006A=0");
+                    break;
+                default:
+                    switch (m.FaGainPhys > 0 ? 1 : 0)
+                    {
+                        case 1:
+                            WritePack(new ushort[] { ModbusRegisterMap.FullAddr },
+                                new ushort[] { (ushort)Math.Max(0, Math.Min(65535, (int)Math.Round(m.FaGainPhys))) });
+                            break;
+                        default:
+                            break;
+                    }
+                    WritePack(new ushort[] { ModbusRegisterMap.ConcTrimAddr },
+                        new ushort[] { (ushort)(short)Math.Round(m.FaAlphaPhys * ModbusRegisterMap.ConcTrimScale) });
+                    Note("已写指数 0054、006B，006A=0");
+                    break;
+            }
+        }
+
+        private void WriteSplitRegs(t_MonitorBuf m)
+        {
+            ushort gas;
+            gas = (ushort)Math.Max(0, Math.Min(65535, (int)Math.Round(((m.SplitGas > 1.0) ? m.SplitGas : 100.0) * 100.0)));
+            WritePack(new ushort[] { ModbusRegisterMap.SegLoFsAddr }, new ushort[] { gas });
+            switch (NewRegOn())
+            {
+                case 1:
+                    WriteF32(ModbusRegisterMap.CalHiSpanHAddr, m.SplitHiSpan);
+                    WriteF32(ModbusRegisterMap.CalHiBHAddr, m.SplitHiB);
+                    WriteF32(ModbusRegisterMap.CalHiCHAddr, m.SplitHiC);
+                    switch (m.SplitLoKind == 0 ? 1 : 0)
+                    {
+                        case 1:
+                            WriteF32(ModbusRegisterMap.CalPolyAHAddr, m.SplitLoPolyA);
+                            WriteF32(ModbusRegisterMap.CalPolyBHAddr, m.SplitLoPolyB);
+                            WriteF32(ModbusRegisterMap.CalPolyCHAddr, m.SplitLoPolyC);
+                            Note("已写双函数低端三次项 0096–009B、高段 009C–00A1、007A，006A=2");
+                            break;
+                        default:
+                            WriteF32(ModbusRegisterMap.CalLoSpanHAddr, m.SplitLoA);
+                            WriteF32(ModbusRegisterMap.CalLoBHAddr, m.SplitLoB);
+                            WriteF32(ModbusRegisterMap.CalLoCHAddr, m.SplitLoC);
+                            Note("已写双函数低段 00A2–00A7、高段 009C–00A1、007A，006A=2");
+                            break;
+                    }
+                    break;
+                default:
+                    Note("已写双函数 007A，006A=2");
+                    break;
             }
         }
 
@@ -3258,11 +3484,11 @@ namespace Sf6.Wpf.Views
             }
             m = Hub.State.Monitor;
             ApplyHandCh(m);
-            switch (((FitAOk == 0) && (FitBOk == 0)
+            switch (((FitAOk == 0) && (ConcReady() == 0)
                 && (Math.Abs(m.Pa0Y0) < 1.0e-6) && (Math.Abs(m.Pa1X0) < 1.0e-6)) ? 1 : 0)
             {
                 case 1:
-                    Tip("没有可写的拟合。请先完成标定，或在浓度区输入参数");
+                    Tip("没有可写的拟合。请先完成 PTC/通道标定，或到浓度算法页拟合");
                     return;
                 default:
                     break;
@@ -3301,12 +3527,10 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
-            switch (FitBOk)
+            switch (ConcReady())
             {
                 case 1:
-                    ask = ask + "浓度 a=" + FitBA.ToString("G6", CultureInfo.InvariantCulture)
-                        + "  b=" + FitBB.ToString("G6", CultureInfo.InvariantCulture)
-                        + "  c=" + FitBC.ToString("G6", CultureInfo.InvariantCulture) + "\n";
+                    ask = ask + ConcWriteNote(m) + "\n";
                     break;
                 default:
                     break;
@@ -3345,10 +3569,10 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
-            switch (FitBOk)
+            switch (ConcReady())
             {
                 case 1:
-                    WritePoly(FitBA, FitBB, FitBC);
+                    WriteConcByMode();
                     break;
                 default:
                     break;
@@ -3373,7 +3597,7 @@ namespace Sf6.Wpf.Views
             else
             {
                 slave = (Hub.Cfg != null) && (Hub.Cfg.Comm != null) ? Hub.Cfg.Comm.SlaveId : 248;
-                pack = await Task.Run(() => ProbeCalPack.Read(Hub.Proto, slave));
+                pack = await ReadPackHeld(slave);
             }
             if ((pack == null) || (pack.Regs == null) || (pack.Regs.Count < 1))
             {
@@ -3413,7 +3637,7 @@ namespace Sf6.Wpf.Views
                 else
                 {
                     slave = (Hub.Cfg != null) && (Hub.Cfg.Comm != null) ? Hub.Cfg.Comm.SlaveId : 248;
-                    pack = await Task.Run(() => ProbeCalPack.Read(Hub.Proto, slave));
+                    pack = await ReadPackHeld(slave);
                 }
                 ShowRegs(pack);
                 Note("写入后回读 " + ReadText(pack));

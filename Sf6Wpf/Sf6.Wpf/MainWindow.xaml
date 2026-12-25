@@ -1106,6 +1106,8 @@
                                                 </DockPanel>
                                                 <WrapPanel Margin="0,4,0,4">
                                                     <Button x:Name="BtnFaInvGo" Content="拟合指数" Style="{StaticResource OkBtn}" Click="BtnFaInvGo_Click"/>
+                                                    <Button Content="填入当前标定到寄存器" Style="{StaticResource NeutralBtn}"
+                                                            Click="BtnFaPolyFill_Click"/>
                                                 </WrapPanel>
                                                 <TextBlock x:Name="LblFaInv" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
                                             </StackPanel>
@@ -1125,10 +1127,10 @@
                                                 </DockPanel>
                                                 <WrapPanel Margin="0,4,0,4">
                                                     <Button x:Name="BtnFaPolyGo" Content="拟合三次项" Style="{StaticResource OkBtn}" Click="BtnFaFitGo_Click"/>
-                                                    <Button Content="填入三次项到寄存器" Style="{StaticResource NeutralBtn}"
+                                                    <Button Content="填入当前标定到寄存器" Style="{StaticResource NeutralBtn}"
                                                             Click="BtnFaPolyFill_Click"/>
                                                 </WrapPanel>
-                                                <TextBlock x:Name="LblFaPolyHint" Text="用下方勾选的采点拟合三次项。只填通信页系数框（006C–0071），不自动写探头；需写入时到寄存器页点写入。"
+                                                <TextBlock x:Name="LblFaPolyHint" Text="用下方勾选的采点拟合。拟合后按当前标定填对应寄存器框，不自动写探头；需写入时到寄存器页点写入。"
                                                            TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
                                                 <TextBlock Text="三次项历史（自动拟合后保存温度与 a/b/c、映射点；可选填入或删除）"
                                                            TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,8,0,4"/>
@@ -1229,6 +1231,8 @@
                                                     <Button Content="拟合低端" Style="{StaticResource OkBtn}" Click="BtnSplitLo_Click"/>
                                                     <Button Content="拟合全程" Style="{StaticResource OkBtn}" Click="BtnSplitHi_Click"/>
                                                     <Button Content="拟合双函数" Style="{StaticResource PrimaryBtn}" Click="BtnSplitBoth_Click"/>
+                                                    <Button Content="填入当前标定到寄存器" Style="{StaticResource NeutralBtn}"
+                                                            Click="BtnFaPolyFill_Click"/>
                                                 </WrapPanel>
                                                 <TextBlock x:Name="LblFaSplit" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
                                                 <StackPanel x:Name="SpFaSplitPts" Margin="0,4,0,0"/>

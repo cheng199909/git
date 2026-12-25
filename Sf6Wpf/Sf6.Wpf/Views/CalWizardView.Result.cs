@@ -584,11 +584,13 @@ namespace Sf6.Wpf.Views
                 AddFitU16(pack, ModbusRegisterMap.KtyBhAddr, "PTC β高", "A-PTC", (ushort)bhi);
                 AddFitU16(pack, ModbusRegisterMap.KtyBlAddr, "PTC β低", "A-PTC", blo);
             }
-            if (FitBOk == 1)
+            switch (ConcReady())
             {
-                AddFitI32(pack, ModbusRegisterMap.PolyAHAddr, ModbusRegisterMap.PolyALAddr, "拟合a", FitBA, ModbusRegisterMap.ConcTrimScale);
-                AddFitI32(pack, ModbusRegisterMap.PolyBHAddr, ModbusRegisterMap.PolyBLAddr, "拟合b", FitBB, ModbusRegisterMap.ConcTrimScale);
-                AddFitI32(pack, ModbusRegisterMap.PolyCHAddr, ModbusRegisterMap.PolyCLAddr, "拟合c", FitBC, ModbusRegisterMap.ConcTrimScale);
+                case 1:
+                    AddFitConc(pack);
+                    break;
+                default:
+                    break;
             }
             why = "";
             return pack;
@@ -641,6 +643,95 @@ namespace Sf6.Wpf.Views
             row.Def = 0;
             row.Hex = "0x" + val.ToString("X4", CultureInfo.InvariantCulture);
             pack.Regs.Add(row);
+        }
+
+        private void AddFitConc(t_ProbeCalPack pack)
+        {
+            t_MonitorBuf m;
+            m = Hub.State.Monitor;
+            AddFitU16(pack, ModbusRegisterMap.ConcModelAddr, "浓度公式", "B浓度",
+                (ushort)((m.FaCmode == MonitorService.FaModePhys) ? 0
+                    : ((m.FaCmode == MonitorService.FaModeSplit) ? 2 : 1)));
+            switch (m.FaCmode)
+            {
+                case MonitorService.FaModePhys:
+                    switch (NewRegOn())
+                    {
+                        case 1:
+                            AddFitF32(pack, ModbusRegisterMap.CalInvSpanHAddr, "纯反演Span", m.FaPhysSpan);
+                            AddFitF32(pack, ModbusRegisterMap.CalInvBHAddr, "纯反演b", m.FaPhysB);
+                            AddFitF32(pack, ModbusRegisterMap.CalInvCHAddr, "纯反演c", m.FaPhysC);
+                            break;
+                        default:
+                            switch (m.FaGainPhys > 0 ? 1 : 0)
+                            {
+                                case 1:
+                                    AddFitU16(pack, ModbusRegisterMap.FullAddr, "物理增益", "B浓度",
+                                        (ushort)Math.Max(0, Math.Min(65535, (int)Math.Round(m.FaGainPhys))));
+                                    break;
+                                default:
+                                    break;
+                            }
+                            AddFitU16(pack, ModbusRegisterMap.ConcTrimAddr, "物理α", "B浓度",
+                                (ushort)(short)Math.Round(m.FaAlphaPhys * ModbusRegisterMap.ConcTrimScale));
+                            break;
+                    }
+                    break;
+                case MonitorService.FaModeSplit:
+                    AddFitU16(pack, ModbusRegisterMap.SegLoFsAddr, "低段满量程", "分段",
+                        (ushort)Math.Max(0, Math.Min(65535, (int)Math.Round(((m.SplitGas > 1.0) ? m.SplitGas : 100.0) * 100.0))));
+                    switch (NewRegOn())
+                    {
+                        case 1:
+                            switch (m.SplitLoKind == 0 ? 1 : 0)
+                            {
+                                case 1:
+                                    AddFitF32(pack, ModbusRegisterMap.CalPolyAHAddr, "拟合a", m.SplitLoPolyA);
+                                    AddFitF32(pack, ModbusRegisterMap.CalPolyBHAddr, "拟合b", m.SplitLoPolyB);
+                                    AddFitF32(pack, ModbusRegisterMap.CalPolyCHAddr, "拟合c", m.SplitLoPolyC);
+                                    break;
+                                default:
+                                    AddFitF32(pack, ModbusRegisterMap.CalLoSpanHAddr, "低段Span", m.SplitLoA);
+                                    AddFitF32(pack, ModbusRegisterMap.CalLoBHAddr, "低段b", m.SplitLoB);
+                                    AddFitF32(pack, ModbusRegisterMap.CalLoCHAddr, "低段c", m.SplitLoC);
+                                    break;
+                            }
+                            AddFitF32(pack, ModbusRegisterMap.CalHiSpanHAddr, "高段Span", m.SplitHiSpan);
+                            AddFitF32(pack, ModbusRegisterMap.CalHiBHAddr, "高段b", m.SplitHiB);
+                            AddFitF32(pack, ModbusRegisterMap.CalHiCHAddr, "高段c", m.SplitHiC);
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                default:
+                    switch (NewRegOn())
+                    {
+                        case 1:
+                            AddFitF32(pack, ModbusRegisterMap.CalPolyAHAddr, "拟合a", (FitBOk == 1) ? FitBA : m.FaFitA);
+                            AddFitF32(pack, ModbusRegisterMap.CalPolyBHAddr, "拟合b", (FitBOk == 1) ? FitBB : m.FaFitB);
+                            AddFitF32(pack, ModbusRegisterMap.CalPolyCHAddr, "拟合c", (FitBOk == 1) ? FitBC : m.FaK0);
+                            break;
+                        default:
+                            AddFitI32(pack, ModbusRegisterMap.PolyAHAddr, ModbusRegisterMap.PolyALAddr, "拟合a",
+                                (FitBOk == 1) ? FitBA : m.FaFitA, ModbusRegisterMap.ConcTrimScale);
+                            AddFitI32(pack, ModbusRegisterMap.PolyBHAddr, ModbusRegisterMap.PolyBLAddr, "拟合b",
+                                (FitBOk == 1) ? FitBB : m.FaFitB, ModbusRegisterMap.ConcTrimScale);
+                            AddFitI32(pack, ModbusRegisterMap.PolyCHAddr, ModbusRegisterMap.PolyCLAddr, "拟合c",
+                                (FitBOk == 1) ? FitBC : m.FaK0, ModbusRegisterMap.ConcTrimScale);
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        private static void AddFitF32(t_ProbeCalPack pack, ushort hiAddr, string name, double v)
+        {
+            ushort hi;
+            ushort lo;
+            TempCorr.F32Split((float)v, out hi, out lo);
+            AddFitU16(pack, hiAddr, name + "高", "B浓度", hi);
+            AddFitU16(pack, (ushort)(hiAddr + 1), name + "低", "B浓度", lo);
         }
 
         private static void AddFitI32(t_ProbeCalPack pack, ushort hiAddr, ushort loAddr, string name, double v, double scale)
@@ -2070,7 +2161,7 @@ namespace Sf6.Wpf.Views
             TipBusy("正在读取标定寄存器…");
             try
             {
-                pack = await Task.Run(() => ProbeCalPack.Read(Hub.Proto, slave));
+                pack = await ReadPackHeld(slave);
                 ShowRegs(pack);
                 TipBusy("寄存器已显示");
                 Note("已读取 " + ProbeCalPack.Summary(pack));
@@ -2308,9 +2399,7 @@ namespace Sf6.Wpf.Views
             AddOnly(rows, "温度", "比例 k", IrFixOk, IrFixK, "0.0000", HistIr("k", "0.0000"));
             AddOnly(rows, "温度", "偏移 ℃", IrFixOk, IrFixB, "0.00", HistIr("b", "0.00"));
             AddOnly(rows, "温度", "最大偏差 ℃", IrFixOk, IrFixWorst, "0.00", HistIr("w", "0.00"));
-            AddI32(rows, "浓度", "a", FitBOk, FitBA, 0x006C, 0x006D, ModbusRegisterMap.ConcTrimScale, "G6", 1.0e-6, HistFa("a", "G6"));
-            AddI32(rows, "浓度", "b", FitBOk, FitBB, 0x006E, 0x006F, ModbusRegisterMap.ConcTrimScale, "G6", 1.0e-6, HistFa("b", "G6"));
-            AddI32(rows, "浓度", "c", FitBOk, FitBC, 0x0070, 0x0071, ModbusRegisterMap.ConcTrimScale, "G6", 1.0e-6, HistFa("c", "G6"));
+            AddConcShow(rows);
             AddScaled(rows, "通道", "T0 ℃", (FitYOk | FitXOk), T0C, 0x0074, ModbusRegisterMap.FitT0Scale, 0, "0.00", 0.05, HistCh("t0", "0.00"));
             AddScaled(rows, "通道", "ZERO", FitZeroOk, FitZero, ModbusRegisterMap.ZeroAddr, ModbusRegisterMap.ZeroScale, 0, "G6", 1.0e-5, HistZero("G6"));
             AddI32(rows, "通道", "参考 Y25", FitYOk, FitY0, 0x00E4, 0x00E5, ModbusRegisterMap.OptAmpScale, "0.0", 1.0, HistCh("y0", "0.0"));
@@ -2356,6 +2445,88 @@ namespace Sf6.Wpf.Views
             AddNum(rows, group, name, hasFit, fit, (st == 1) ? 1 : 0, ((short)raw) / scale,
                 (st == 2) ? 1 : 0, fmt, tol, (st == 0) ? 1 : 0, hist);
             StampBefore(rows, BeforeOne(addr, scale, 1, fmt));
+        }
+
+        private void AddConcShow(List<t_CalShowRow> rows)
+        {
+            t_MonitorBuf m;
+            int ready;
+            m = Hub.State.Monitor;
+            ready = ConcReady();
+            switch (m.FaCmode)
+            {
+                case MonitorService.FaModePhys:
+                    switch (NewRegOn())
+                    {
+                        case 1:
+                            AddF32(rows, "浓度", "Span", ready, m.FaPhysSpan, ModbusRegisterMap.CalInvSpanHAddr, "G6", 1.0e-6);
+                            AddF32(rows, "浓度", "b", ready, m.FaPhysB, ModbusRegisterMap.CalInvBHAddr, "G6", 1.0e-8);
+                            AddF32(rows, "浓度", "c", ready, m.FaPhysC, ModbusRegisterMap.CalInvCHAddr, "G6", 1.0e-8);
+                            break;
+                        default:
+                            AddScaled(rows, "浓度", "满量程", ready, m.FaGainPhys, ModbusRegisterMap.FullAddr, 1.0, 0, "0", 1.0, null);
+                            AddI16(rows, "浓度", "物理α", ready, m.FaAlphaPhys, ModbusRegisterMap.ConcTrimAddr, ModbusRegisterMap.ConcTrimScale, "G6", 1.0e-8, null);
+                            break;
+                    }
+                    break;
+                case MonitorService.FaModeSplit:
+                    AddScaled(rows, "浓度", "低段满量程", ready, (m.SplitGas > 1.0) ? m.SplitGas : 100.0,
+                        ModbusRegisterMap.SegLoFsAddr, 100.0, 0, "0.##", 0.05, null);
+                    switch (NewRegOn())
+                    {
+                        case 1:
+                            switch (m.SplitLoKind == 0 ? 1 : 0)
+                            {
+                                case 1:
+                                    AddF32(rows, "浓度", "低端a", ready, m.SplitLoPolyA, ModbusRegisterMap.CalPolyAHAddr, "G6", 1.0e-6);
+                                    AddF32(rows, "浓度", "低端b", ready, m.SplitLoPolyB, ModbusRegisterMap.CalPolyBHAddr, "G6", 1.0e-6);
+                                    AddF32(rows, "浓度", "低端c", ready, m.SplitLoPolyC, ModbusRegisterMap.CalPolyCHAddr, "G6", 1.0e-6);
+                                    break;
+                                default:
+                                    AddF32(rows, "浓度", "低段Span", ready, m.SplitLoA, ModbusRegisterMap.CalLoSpanHAddr, "G6", 1.0e-6);
+                                    AddF32(rows, "浓度", "低段b", ready, m.SplitLoB, ModbusRegisterMap.CalLoBHAddr, "G6", 1.0e-8);
+                                    AddF32(rows, "浓度", "低段c", ready, m.SplitLoC, ModbusRegisterMap.CalLoCHAddr, "G6", 1.0e-8);
+                                    break;
+                            }
+                            AddF32(rows, "浓度", "高段Span", ready, m.SplitHiSpan, ModbusRegisterMap.CalHiSpanHAddr, "G6", 1.0e-6);
+                            AddF32(rows, "浓度", "高段b", ready, m.SplitHiB, ModbusRegisterMap.CalHiBHAddr, "G6", 1.0e-8);
+                            AddF32(rows, "浓度", "高段c", ready, m.SplitHiC, ModbusRegisterMap.CalHiCHAddr, "G6", 1.0e-8);
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                default:
+                    switch (NewRegOn())
+                    {
+                        case 1:
+                            AddF32(rows, "浓度", "a", ready, (FitBOk == 1) ? FitBA : m.FaFitA, ModbusRegisterMap.CalPolyAHAddr, "G6", 1.0e-6);
+                            AddF32(rows, "浓度", "b", ready, (FitBOk == 1) ? FitBB : m.FaFitB, ModbusRegisterMap.CalPolyBHAddr, "G6", 1.0e-6);
+                            AddF32(rows, "浓度", "c", ready, (FitBOk == 1) ? FitBC : m.FaK0, ModbusRegisterMap.CalPolyCHAddr, "G6", 1.0e-6);
+                            break;
+                        default:
+                            AddI32(rows, "浓度", "a", ready, (FitBOk == 1) ? FitBA : m.FaFitA, 0x006C, 0x006D, ModbusRegisterMap.ConcTrimScale, "G6", 1.0e-6, HistFa("a", "G6"));
+                            AddI32(rows, "浓度", "b", ready, (FitBOk == 1) ? FitBB : m.FaFitB, 0x006E, 0x006F, ModbusRegisterMap.ConcTrimScale, "G6", 1.0e-6, HistFa("b", "G6"));
+                            AddI32(rows, "浓度", "c", ready, (FitBOk == 1) ? FitBC : m.FaK0, 0x0070, 0x0071, ModbusRegisterMap.ConcTrimScale, "G6", 1.0e-6, HistFa("c", "G6"));
+                            break;
+                    }
+                    break;
+            }
+        }
+
+        private void AddF32(List<t_CalShowRow> rows, string group, string name, int hasFit, double fit,
+            ushort hiAddr, string fmt, double tol)
+        {
+            int sh;
+            int sl;
+            ushort hi;
+            ushort lo;
+            float v;
+            sh = Take(hiAddr, out hi);
+            sl = Take((ushort)(hiAddr + 1), out lo);
+            v = TempCorr.F32Join(hi, lo);
+            AddNum(rows, group, name, hasFit, fit, ((sh == 1) && (sl == 1)) ? 1 : 0, v,
+                ((sh == 2) || (sl == 2)) ? 1 : 0, fmt, tol, ((sh == 0) || (sl == 0)) ? 1 : 0, null);
         }
 
         private void AddI32(List<t_CalShowRow> rows, string group, string name, int hasFit, double fit,

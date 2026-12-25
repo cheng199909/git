@@ -132,66 +132,201 @@ namespace ModbusASCIIClient.Services
 
         public static t_ProbeCalPack Read(ModbusASCIIProtocol proto, int slaveId)
         {
+            return Read(proto, slaveId, null, 0);
+        }
+
+        public static t_ProbeCalPack Read(ModbusASCIIProtocol proto, int slaveId, t_RegMiss miss, int newReg)
+        {
             t_ProbeCalPack pack;
             t_ProbeCalReg row;
             int i;
+            int skipNew;
             ushort raw;
             ushort ym;
             ushort day;
             ushort hi;
             ushort lo;
+            ushort ver;
+            ushort ver2;
             pack = new t_ProbeCalPack();
             pack.At = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
             pack.SlaveId = slaveId;
             pack.Note = "含 PTC、浓度公式/a/b/c/α/增益/T0、0090–00B1 新系数、通道温补、零偏d、锁相、输出模式、PWM、地址。不含 0047 光强零点与触发寄存器。旧固件无的寄存器读失败时记为 0。";
             pack.Regs = new List<t_ProbeCalReg>(Items.Length);
             pack.Miss = new List<string>();
+            skipNew = 0;
             for (i = 0; i < Items.Length; i++)
             {
                 row = new t_ProbeCalReg();
                 row.Addr = Items[i].Addr;
                 row.Name = Items[i].Name;
                 row.Group = Items[i].Group;
-                try
+                raw = 0;
+                switch (SkipRead(Items[i].Addr, newReg, skipNew) ? 1 : 0)
                 {
-                    raw = (ushort)proto.ReadHoldingRegister(Items[i].Addr);
-                    row.Val = raw;
-                    row.Def = 0;
-                }
-                catch
-                {
-                    /* 旧版探头可能没有 0075 等新寄存器，按 0 占位继续导出 */
-                    raw = 0;
-                    row.Val = 0;
-                    row.Def = 1;
-                    pack.Miss.Add("0x" + Items[i].Addr.ToString("X4", CultureInfo.InvariantCulture)
-                        + " " + Items[i].Name);
+                    case 1:
+                        row.Val = 0;
+                        row.Def = 1;
+                        pack.Miss.Add("0x" + Items[i].Addr.ToString("X4", CultureInfo.InvariantCulture)
+                            + " " + Items[i].Name);
+                        break;
+                    default:
+                        switch (TryReadU16(proto, Items[i].Addr, miss, out raw))
+                        {
+                            case 1:
+                                row.Val = raw;
+                                row.Def = 0;
+                                break;
+                            default:
+                                raw = 0;
+                                row.Val = 0;
+                                row.Def = 1;
+                                pack.Miss.Add("0x" + Items[i].Addr.ToString("X4", CultureInfo.InvariantCulture)
+                                    + " " + Items[i].Name);
+                                switch (InNewCal(Items[i].Addr) ? 1 : 0)
+                                {
+                                    case 1:
+                                        skipNew = 1;
+                                        break;
+                                    default:
+                                        break;
+                                }
+                                break;
+                        }
+                        break;
                 }
                 row.Hex = "0x" + raw.ToString("X4", CultureInfo.InvariantCulture);
                 pack.Regs.Add(row);
             }
-            try
+            ym = 0;
+            day = 0;
+            hi = 0;
+            lo = 0;
+            switch ((TryReadU16(proto, ModbusRegisterMap.SnYmAddr, miss, out ym) == 1)
+                && (TryReadU16(proto, ModbusRegisterMap.SnDayAddr, miss, out day) == 1)
+                && (TryReadU16(proto, ModbusRegisterMap.SnHiAddr, miss, out hi) == 1)
+                && (TryReadU16(proto, ModbusRegisterMap.SnLoAddr, miss, out lo) == 1) ? 1 : 0)
             {
-                ym = (ushort)proto.ReadHoldingRegister(ModbusRegisterMap.SnYmAddr);
-                day = (ushort)proto.ReadHoldingRegister(ModbusRegisterMap.SnDayAddr);
-                hi = (ushort)proto.ReadHoldingRegister(ModbusRegisterMap.SnHiAddr);
-                lo = (ushort)proto.ReadHoldingRegister(ModbusRegisterMap.SnLoAddr);
-                pack.Sn = ProbeReg.Pr_Sn(ym, day, hi, lo);
+                case 1:
+                    pack.Sn = ProbeReg.Pr_Sn(ym, day, hi, lo);
+                    break;
+                default:
+                    pack.Sn = "";
+                    break;
             }
-            catch
+            ver = 0;
+            ver2 = 0;
+            switch ((TryReadU16(proto, ModbusRegisterMap.VerAddr, miss, out ver) == 1)
+                && (TryReadU16(proto, ModbusRegisterMap.Ver2Addr, miss, out ver2) == 1) ? 1 : 0)
             {
-                pack.Sn = "";
-            }
-            try
-            {
-                pack.ProbeVer = proto.ReadHoldingRegister(ModbusRegisterMap.VerAddr).ToString(CultureInfo.InvariantCulture)
-                    + "." + proto.ReadHoldingRegister(ModbusRegisterMap.Ver2Addr).ToString(CultureInfo.InvariantCulture);
-            }
-            catch
-            {
-                pack.ProbeVer = "";
+                case 1:
+                    pack.ProbeVer = ver.ToString(CultureInfo.InvariantCulture)
+                        + "." + ver2.ToString(CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    pack.ProbeVer = "";
+                    break;
             }
             return pack;
+        }
+
+        private static int TryReadU16(ModbusASCIIProtocol proto, ushort addr, t_RegMiss miss, out ushort val)
+        {
+            short raw;
+            int ok;
+            val = 0;
+            raw = 0;
+            ok = 0;
+            switch ((proto == null) ? 1 : 0)
+            {
+                case 1:
+                    return 0;
+                default:
+                    break;
+            }
+            switch ((miss != null) && (miss.Dead(addr) != 0) ? 1 : 0)
+            {
+                case 1:
+                    return 0;
+                default:
+                    break;
+            }
+            switch (proto.TryReadOnce(addr, out raw))
+            {
+                case 1:
+                    val = (ushort)raw;
+                    switch (miss != null ? 1 : 0)
+                    {
+                        case 1:
+                            miss.Ok(addr);
+                            break;
+                        default:
+                            break;
+                    }
+                    ok = 1;
+                    break;
+                default:
+                    switch (miss != null ? 1 : 0)
+                    {
+                        case 1:
+                            miss.Fail(addr);
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
+            return ok;
+        }
+
+        private static bool InNewCal(ushort addr)
+        {
+            return (addr >= ModbusRegisterMap.CalInvSpanHAddr) && (addr <= ModbusRegisterMap.Fa2tB1HAddr + 1);
+        }
+
+        private static bool SkipRead(ushort addr, int newReg, int skipNew)
+        {
+            int skip;
+            skip = 0;
+            switch ((skipNew != 0) && InNewCal(addr) ? 1 : 0)
+            {
+                case 1:
+                    return true;
+                default:
+                    break;
+            }
+            switch (newReg)
+            {
+                case 1:
+                    switch (addr)
+                    {
+                        case ModbusRegisterMap.ConcTrimAddr:
+                        case ModbusRegisterMap.PolyAHAddr:
+                        case ModbusRegisterMap.PolyALAddr:
+                        case ModbusRegisterMap.PolyBHAddr:
+                        case ModbusRegisterMap.PolyBLAddr:
+                        case ModbusRegisterMap.PolyCHAddr:
+                        case ModbusRegisterMap.PolyCLAddr:
+                        case ModbusRegisterMap.FitAlphaAddr:
+                        case ModbusRegisterMap.FitGainAddr:
+                            skip = 1;
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                default:
+                    switch (InNewCal(addr) ? 1 : 0)
+                    {
+                        case 1:
+                            skip = 1;
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
+            return skip == 1;
         }
 
         public static t_ProbeCalIo Write(ModbusASCIIProtocol proto, t_ProbeCalPack pack, bool verify)

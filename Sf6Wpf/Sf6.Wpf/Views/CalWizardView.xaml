@@ -16,28 +16,14 @@
                 <CheckBox x:Name="Chk718" Content="走 718 无线（718 已连接时自动勾选，不必开通信页监控）"
                           IsChecked="False" Margin="0,0,0,8"/>
 
-                <GroupBox Header="浓度（手动）" Margin="0,0,0,8">
+                <GroupBox Header="浓度标定" Margin="0,0,0,8">
                     <StackPanel>
-                        <TextBlock Text="不进自动升温。通道拟合完成后，红外停在 T0，先抓零点，再采标气、拟合 a/b/c。"
+                        <TextBlock Text="采点、拟合在浓度算法页。选三次项、指数或双函数后，按该标定填对应寄存器。本页写入探头时只写当前标定那一组。"
                                    TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,6"/>
-                        <DockPanel>
-                            <Label Content="平均秒" Width="72"/>
-                            <TextBox x:Name="TxtConcSec" Text="10"/>
-                        </DockPanel>
-                        <DockPanel>
-                            <Label Content="标气 ppm" Width="72"/>
-                            <TextBox x:Name="TxtConcGas" Text="50"/>
-                        </DockPanel>
-                        <WrapPanel Margin="0,6,0,4">
-                            <Button Content="抓零点" Style="{StaticResource OkBtn}" Click="BtnConcZero_Click"/>
-                            <Button Content="采点" Style="{StaticResource NeutralBtn}" Click="BtnConcAdd_Click"/>
-                            <Button Content="拟合 a/b/c" Style="{StaticResource OkBtn}" Click="BtnConcFit_Click"/>
-                            <Button Content="清除采点" Style="{StaticResource NeutralBtn}" Click="BtnConcClr_Click"/>
-                        </WrapPanel>
                         <TextBlock x:Name="LblConc" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,0,4,4"/>
                         <WrapPanel>
                             <Button Content="打开 TEC温控" Style="{StaticResource NeutralBtn}" Click="BtnOpenTec_Click"/>
-                            <Button Content="打开浓度算法" Style="{StaticResource NeutralBtn}" Click="BtnOpenConc_Click"/>
+                            <Button Content="打开浓度算法" Style="{StaticResource PrimaryBtn}" Click="BtnOpenConc_Click"/>
                         </WrapPanel>
                     </StackPanel>
                 </GroupBox>

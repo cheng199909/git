@@ -6005,6 +6005,7 @@ namespace Sf6.Wpf
                     PaintFaBox(m);
                     UiDirty = true;
                     SaveAppCfg();
+                    FillCalRegs(0);
                     Tip(ans.Msg + "  " + FaFitTempLine() + FaFitTempWarn());
                     break;
                 default:
@@ -6097,6 +6098,7 @@ namespace Sf6.Wpf
                     PaintFaBox(m);
                     UiDirty = true;
                     SaveAppCfg();
+                    FillCalRegs(0);
                     Tip(LblFaInv.Text + "  " + FaFitTempLine() + FaFitTempWarn());
                     break;
                 default:
@@ -6727,6 +6729,7 @@ namespace Sf6.Wpf
             Log(msg);
             UiDirty = true;
             SaveAppCfg();
+            FillCalRegs(0);
         }
 
         private void BtnSplitHi_Click(object sender, RoutedEventArgs e)
@@ -6804,6 +6807,7 @@ namespace Sf6.Wpf
             Log(msg);
             UiDirty = true;
             SaveAppCfg();
+            FillCalRegs(0);
         }
 
         private List<t_FaFitPt> SplitPick(t_MonitorBuf m, int low)
@@ -9545,7 +9549,7 @@ namespace Sf6.Wpf
                     SetLblText(LblDriftB0, "β0 00AE");
                     SetLblText(LblDriftB1, "β1 00B0");
                     SetHintText(LblFaAlphaHint, "新寄存器模式不再使用 006B、0072、0073。浓度系数走 0090–00B1。");
-                    SetHintText(LblFaPolyHint, "用下方勾选的采点拟合三次项。只填通信页系数框（0096–009B），不自动写探头；需写入时到寄存器页点写入。");
+                    SetHintText(LblFaPolyHint, "用下方勾选的采点拟合。拟合后按当前标定填对应寄存器框，不自动写探头；需写入时到寄存器页点写入。");
                     SetHintText(LblFaGainHint, "10000 = 增益 1。满量程写 0054。标气 ppm 在上方模型区填写（与采点共用）。");
                     SetBtnTip(BtnFaQuadFill, "填入 2026-12-18 合成温漂：T0=25，α0 α1 α2 β0 β1。同时填到寄存器页 00A8–00B1，不写探头。");
                     SetBtnTip(BtnFaQuadWrite, "把这里的 α0 α1 α2 β0 β1 写入探头 00A8–00B1。");
@@ -9565,7 +9569,7 @@ namespace Sf6.Wpf
                     SetCmbText(CmbModel2, "2 双反演");
                     SetCmbText(CmbModel3, "3 双反演");
                     SetHintText(LblFaAlphaHint, "三次项 α 是 0072，指数 α 是 006B。三次项增益是 0073，指数增益是 0054。默认 0.001，指数值约 0.0036。");
-                    SetHintText(LblFaPolyHint, "用下方勾选的采点拟合三次项。只填通信页系数框（006C–0071），不自动写探头；需写入时到寄存器页点写入。");
+                    SetHintText(LblFaPolyHint, "用下方勾选的采点拟合。拟合后按当前标定填对应寄存器框，不自动写探头；需写入时到寄存器页点写入。");
                     SetHintText(LblFaGainHint, "10000 = 增益 1。指数写 0054，三次项写 0073。标气 ppm 在上方模型区填写（与采点共用）。");
                     SetBtnTip(BtnFaQuadFill, "填入 2026-12-18 合成温漂：T0=25，α0 α1 α2 β0 β1。同时填到寄存器页 00F0–00F9，不写探头。");
                     SetBtnTip(BtnFaQuadWrite, "把这里的 α0 α1 α2 β0 β1 写入探头 00F0–00F9。");
@@ -9694,6 +9698,42 @@ namespace Sf6.Wpf
         #endregion
 
         #region 探头寄存器 / 调试 / 日志
+
+        private int HoldMon()
+        {
+            int was;
+            was = 0;
+            switch ((Hub != null) && (Hub.Monitor != null) ? 1 : 0)
+            {
+                case 1:
+                    was = Hub.Monitor.Mon_Hold();
+                    break;
+                default:
+                    break;
+            }
+            return was;
+        }
+
+        private void ReleaseMon(int was)
+        {
+            int interval;
+            switch (was)
+            {
+                case 1:
+                    interval = ((Hub.State != null) && (Hub.State.Run != null) && (Hub.State.Run.IntervalMs > 0))
+                        ? Hub.State.Run.IntervalMs : 500;
+                    Hub.Monitor.Mon_Resume(interval);
+                    RefreshStatus();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private t_ProbeCalPack ReadCalPack(int slave)
+        {
+            return ProbeCalPack.Read(Hub.Proto, slave, Hub.State.RegMiss, NewRegOn() ? 1 : 0);
+        }
 
         private bool NeedLink()
         {
@@ -10089,6 +10129,8 @@ namespace Sf6.Wpf
             SaveFileDialog dlg;
             t_ProbeCalPack pack;
             int slave;
+            int hold;
+            hold = 0;
             switch (NeedLink() ? 1 : 0)
             {
                 case 0:
@@ -10098,9 +10140,10 @@ namespace Sf6.Wpf
             }
             slave = ParseInt(TxtSlave.Text, 248);
             Tip("正在读取标定寄存器…");
+            hold = HoldMon();
             try
             {
-                pack = await Task.Run(() => ProbeCalPack.Read(Hub.Proto, slave));
+                pack = await Task.Run(() => ReadCalPack(slave));
                 dlg = new SaveFileDialog
                 {
                     Filter = ProbeCalPack.FileFilter,
@@ -10123,6 +10166,7 @@ namespace Sf6.Wpf
             {
                 Tip("导出失败: " + ex.Message);
             }
+            ReleaseMon(hold);
         }
 
         private async void BtnCalPackImport_Click(object sender, RoutedEventArgs e)
@@ -10217,11 +10261,14 @@ namespace Sf6.Wpf
         private async Task ReadRegsAsync()
         {
             t_RegSnap snap;
+            int hold;
+            hold = 0;
             switch (NeedLink() ? 1 : 0)
             {
                 case 1:
                     BtnRegAll.IsEnabled = false;
                     Tip("正在读取寄存器…");
+                    hold = HoldMon();
                     try
                     {
                         snap = await Task.Run(() => GrabRegs());
@@ -10233,6 +10280,7 @@ namespace Sf6.Wpf
                     {
                         Tip("读寄存器失败: " + ex.Message);
                     }
+                    ReleaseMon(hold);
                     BtnRegAll.IsEnabled = true;
                     break;
                 default:
@@ -10418,9 +10466,7 @@ namespace Sf6.Wpf
             t_RegW row;
             int i;
             int ok;
-            keys = NewRegOn()
-                ? new[] { "filt", "lockin", "adr", "pwm", "zero", "span", "fitt0", "cmodel", "seglow", "zerobias", "ktyr", "ktya", "ktybh", "ktybl" }
-                : new[] { "filt", "lockin", "adr", "pwm", "zero", "span", "fitgain", "fitt0", "cmodel", "seglow", "ctrim", "fitalpha", "zerobias", "ktyr", "ktya", "ktybh", "ktybl" };
+            keys = RegWriteKeys();
             xs = new List<t_RegW>();
             for (i = 0; i < keys.Length; i++)
             {
@@ -10446,21 +10492,10 @@ namespace Sf6.Wpf
                 ModbusRegisterMap.ActTcAHAddr, ModbusRegisterMap.ActTcALAddr, "ACT A");
             AddOptPair(xs, TxtOptActB, ModbusRegisterMap.OptBScale,
                 ModbusRegisterMap.ActTcBHAddr, ModbusRegisterMap.ActTcBLAddr, "ACT B");
+            AddCalCoefWrites(xs);
             switch (NewRegOn() ? 1 : 0)
             {
                 case 1:
-                    AddF32Pair(xs, TxtCalInvSpan, ModbusRegisterMap.CalInvSpanHAddr, "纯反演Span");
-                    AddF32Pair(xs, TxtCalInvB, ModbusRegisterMap.CalInvBHAddr, "纯反演b");
-                    AddF32Pair(xs, TxtCalInvC, ModbusRegisterMap.CalInvCHAddr, "纯反演c");
-                    AddF32Pair(xs, TxtPolyA, ModbusRegisterMap.CalPolyAHAddr, "拟合a");
-                    AddF32Pair(xs, TxtPolyB, ModbusRegisterMap.CalPolyBHAddr, "拟合b");
-                    AddF32Pair(xs, TxtPolyC, ModbusRegisterMap.CalPolyCHAddr, "拟合c");
-                    AddF32Pair(xs, TxtCalHiSpan, ModbusRegisterMap.CalHiSpanHAddr, "高段Span");
-                    AddF32Pair(xs, TxtCalHiB, ModbusRegisterMap.CalHiBHAddr, "高段b");
-                    AddF32Pair(xs, TxtCalHiC, ModbusRegisterMap.CalHiCHAddr, "高段c");
-                    AddF32Pair(xs, TxtCalLoSpan, ModbusRegisterMap.CalLoSpanHAddr, "低段Span");
-                    AddF32Pair(xs, TxtCalLoB, ModbusRegisterMap.CalLoBHAddr, "低段b");
-                    AddF32Pair(xs, TxtCalLoC, ModbusRegisterMap.CalLoCHAddr, "低段c");
                     AddF32Pair(xs, TxtDriftA0, ModbusRegisterMap.Fa2tA0HAddr, "温漂α0");
                     AddF32Pair(xs, TxtDriftA1, ModbusRegisterMap.Fa2tA1HAddr, "温漂α1");
                     AddF32Pair(xs, TxtDriftA2, ModbusRegisterMap.Fa2tA2HAddr, "温漂α2");
@@ -10468,12 +10503,6 @@ namespace Sf6.Wpf
                     AddF32Pair(xs, TxtDriftB1, ModbusRegisterMap.Fa2tB1HAddr, "温漂β1");
                     break;
                 default:
-                    AddOptPair(xs, TxtPolyA, ModbusRegisterMap.ConcTrimScale,
-                        ModbusRegisterMap.PolyAHAddr, ModbusRegisterMap.PolyALAddr, "拟合a");
-                    AddOptPair(xs, TxtPolyB, ModbusRegisterMap.ConcTrimScale,
-                        ModbusRegisterMap.PolyBHAddr, ModbusRegisterMap.PolyBLAddr, "拟合b");
-                    AddOptPair(xs, TxtPolyC, ModbusRegisterMap.ConcTrimScale,
-                        ModbusRegisterMap.PolyCHAddr, ModbusRegisterMap.PolyCLAddr, "拟合c");
                     AddOptPair(xs, TxtDriftA0, ModbusRegisterMap.DriftScale,
                         ModbusRegisterMap.DriftA0HAddr, ModbusRegisterMap.DriftA0LAddr, "温漂α0");
                     AddOptPair(xs, TxtDriftA1, ModbusRegisterMap.DriftScale,
@@ -10487,6 +10516,110 @@ namespace Sf6.Wpf
                     break;
             }
             return xs.ToArray();
+        }
+
+        private int CurProbeModel()
+        {
+            int model;
+            model = (CmbConcModel != null) ? CmbConcModel.SelectedIndex : 0;
+            switch (((model >= 0) && (model <= 3)) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    model = ProbeModelOf(ClampIdx((CmbFaCmode != null) ? CmbFaCmode.SelectedIndex : 0,
+                        MonitorService.FaModeSplit));
+                    break;
+            }
+            return model;
+        }
+
+        private string[] RegWriteKeys()
+        {
+            int model;
+            model = CurProbeModel();
+            switch (NewRegOn() ? 1 : 0)
+            {
+                case 1:
+                    switch (model)
+                    {
+                        case 0:
+                            return new[] { "filt", "lockin", "adr", "pwm", "zero", "span", "fitt0", "cmodel", "zerobias", "ktyr", "ktya", "ktybh", "ktybl" };
+                        case 1:
+                            return new[] { "filt", "lockin", "adr", "pwm", "zero", "fitt0", "cmodel", "zerobias", "ktyr", "ktya", "ktybh", "ktybl" };
+                        default:
+                            return new[] { "filt", "lockin", "adr", "pwm", "zero", "fitt0", "cmodel", "seglow", "zerobias", "ktyr", "ktya", "ktybh", "ktybl" };
+                    }
+                default:
+                    switch (model)
+                    {
+                        case 0:
+                            return new[] { "filt", "lockin", "adr", "pwm", "zero", "span", "fitt0", "cmodel", "ctrim", "zerobias", "ktyr", "ktya", "ktybh", "ktybl" };
+                        case 1:
+                            return new[] { "filt", "lockin", "adr", "pwm", "zero", "fitgain", "fitt0", "cmodel", "fitalpha", "zerobias", "ktyr", "ktya", "ktybh", "ktybl" };
+                        default:
+                            return new[] { "filt", "lockin", "adr", "pwm", "zero", "fitt0", "cmodel", "seglow", "zerobias", "ktyr", "ktya", "ktybh", "ktybl" };
+                    }
+            }
+        }
+
+        private void AddCalCoefWrites(List<t_RegW> xs)
+        {
+            int model;
+            int loCubic;
+            model = CurProbeModel();
+            loCubic = ((Hub.State != null) && (Hub.State.Monitor != null) && (Hub.State.Monitor.SplitLoKind == 0)) ? 1 : 0;
+            switch (NewRegOn() ? 1 : 0)
+            {
+                case 1:
+                    switch (model)
+                    {
+                        case 0:
+                            AddF32Pair(xs, TxtCalInvSpan, ModbusRegisterMap.CalInvSpanHAddr, "纯反演Span");
+                            AddF32Pair(xs, TxtCalInvB, ModbusRegisterMap.CalInvBHAddr, "纯反演b");
+                            AddF32Pair(xs, TxtCalInvC, ModbusRegisterMap.CalInvCHAddr, "纯反演c");
+                            break;
+                        case 1:
+                            AddF32Pair(xs, TxtPolyA, ModbusRegisterMap.CalPolyAHAddr, "拟合a");
+                            AddF32Pair(xs, TxtPolyB, ModbusRegisterMap.CalPolyBHAddr, "拟合b");
+                            AddF32Pair(xs, TxtPolyC, ModbusRegisterMap.CalPolyCHAddr, "拟合c");
+                            break;
+                        default:
+                            AddF32Pair(xs, TxtCalHiSpan, ModbusRegisterMap.CalHiSpanHAddr, "高段Span");
+                            AddF32Pair(xs, TxtCalHiB, ModbusRegisterMap.CalHiBHAddr, "高段b");
+                            AddF32Pair(xs, TxtCalHiC, ModbusRegisterMap.CalHiCHAddr, "高段c");
+                            switch (loCubic)
+                            {
+                                case 1:
+                                    AddF32Pair(xs, TxtPolyA, ModbusRegisterMap.CalPolyAHAddr, "拟合a");
+                                    AddF32Pair(xs, TxtPolyB, ModbusRegisterMap.CalPolyBHAddr, "拟合b");
+                                    AddF32Pair(xs, TxtPolyC, ModbusRegisterMap.CalPolyCHAddr, "拟合c");
+                                    break;
+                                default:
+                                    AddF32Pair(xs, TxtCalLoSpan, ModbusRegisterMap.CalLoSpanHAddr, "低段Span");
+                                    AddF32Pair(xs, TxtCalLoB, ModbusRegisterMap.CalLoBHAddr, "低段b");
+                                    AddF32Pair(xs, TxtCalLoC, ModbusRegisterMap.CalLoCHAddr, "低段c");
+                                    break;
+                            }
+                            break;
+                    }
+                    break;
+                default:
+                    switch (model)
+                    {
+                        case 1:
+                            AddOptPair(xs, TxtPolyA, ModbusRegisterMap.ConcTrimScale,
+                                ModbusRegisterMap.PolyAHAddr, ModbusRegisterMap.PolyALAddr, "拟合a");
+                            AddOptPair(xs, TxtPolyB, ModbusRegisterMap.ConcTrimScale,
+                                ModbusRegisterMap.PolyBHAddr, ModbusRegisterMap.PolyBLAddr, "拟合b");
+                            AddOptPair(xs, TxtPolyC, ModbusRegisterMap.ConcTrimScale,
+                                ModbusRegisterMap.PolyCHAddr, ModbusRegisterMap.PolyCLAddr, "拟合c");
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+            }
         }
 
         private void TxtKtyB32_TextChanged(object sender, TextChangedEventArgs e)
@@ -10843,41 +10976,41 @@ namespace Sf6.Wpf
             {
                 case 1:
                     coef.InvOk = 1;
+                    switch ((TryReadF32(ModbusRegisterMap.CalPolyAHAddr, out coef.PolyA) == 1)
+                        && (TryReadF32(ModbusRegisterMap.CalPolyBHAddr, out coef.PolyB) == 1)
+                        && (TryReadF32(ModbusRegisterMap.CalPolyCHAddr, out coef.PolyC) == 1) ? 1 : 0)
+                    {
+                        case 1:
+                            coef.PolyOk = 1;
+                            break;
+                        default:
+                            break;
+                    }
+                    switch ((TryReadF32(ModbusRegisterMap.CalHiSpanHAddr, out coef.HiSpan) == 1)
+                        && (TryReadF32(ModbusRegisterMap.CalHiBHAddr, out coef.HiB) == 1)
+                        && (TryReadF32(ModbusRegisterMap.CalHiCHAddr, out coef.HiC) == 1) ? 1 : 0)
+                    {
+                        case 1:
+                            coef.HiOk = 1;
+                            break;
+                        default:
+                            break;
+                    }
+                    switch ((TryReadF32(ModbusRegisterMap.CalLoSpanHAddr, out coef.LoSpan) == 1)
+                        && (TryReadF32(ModbusRegisterMap.CalLoBHAddr, out coef.LoB) == 1)
+                        && (TryReadF32(ModbusRegisterMap.CalLoCHAddr, out coef.LoC) == 1) ? 1 : 0)
+                    {
+                        case 1:
+                            coef.LoOk = 1;
+                            break;
+                        default:
+                            break;
+                    }
+                    GrabDriftCoef(coef);
                     break;
                 default:
                     break;
             }
-            switch ((TryReadF32(ModbusRegisterMap.CalPolyAHAddr, out coef.PolyA) == 1)
-                && (TryReadF32(ModbusRegisterMap.CalPolyBHAddr, out coef.PolyB) == 1)
-                && (TryReadF32(ModbusRegisterMap.CalPolyCHAddr, out coef.PolyC) == 1) ? 1 : 0)
-            {
-                case 1:
-                    coef.PolyOk = 1;
-                    break;
-                default:
-                    break;
-            }
-            switch ((TryReadF32(ModbusRegisterMap.CalHiSpanHAddr, out coef.HiSpan) == 1)
-                && (TryReadF32(ModbusRegisterMap.CalHiBHAddr, out coef.HiB) == 1)
-                && (TryReadF32(ModbusRegisterMap.CalHiCHAddr, out coef.HiC) == 1) ? 1 : 0)
-            {
-                case 1:
-                    coef.HiOk = 1;
-                    break;
-                default:
-                    break;
-            }
-            switch ((TryReadF32(ModbusRegisterMap.CalLoSpanHAddr, out coef.LoSpan) == 1)
-                && (TryReadF32(ModbusRegisterMap.CalLoBHAddr, out coef.LoB) == 1)
-                && (TryReadF32(ModbusRegisterMap.CalLoCHAddr, out coef.LoC) == 1) ? 1 : 0)
-            {
-                case 1:
-                    coef.LoOk = 1;
-                    break;
-                default:
-                    break;
-            }
-            GrabDriftCoef(coef);
             switch (TryReadU16(ModbusRegisterMap.FitT0Addr, out raw))
             {
                 case 1:
@@ -11371,26 +11504,170 @@ namespace Sf6.Wpf
 
         private void BtnFaPolyFill_Click(object sender, RoutedEventArgs e)
         {
+            FillCalRegs(1);
+        }
+
+        private int ProbeModelOf(int faMode)
+        {
+            int model;
+            model = 1;
+            switch (faMode)
+            {
+                case MonitorService.FaModePhys:
+                    model = 0;
+                    break;
+                case MonitorService.FaModeSplit:
+                    model = 2;
+                    break;
+                default:
+                    model = 1;
+                    break;
+            }
+            return model;
+        }
+
+        private void FillCalRegs(int tipOn)
+        {
+            t_MonitorBuf m;
+            int mode;
+            int model;
+            string msg;
+            SyncFaParm();
+            m = Hub.State.Monitor;
+            mode = ClampIdx((CmbFaCmode != null) ? CmbFaCmode.SelectedIndex : m.FaCmode, MonitorService.FaModeSplit);
+            model = ProbeModelOf(mode);
+            switch (CmbConcModel != null ? 1 : 0)
+            {
+                case 1:
+                    CmbConcModel.SelectedIndex = model;
+                    break;
+                default:
+                    break;
+            }
+            msg = "";
+            switch (mode)
+            {
+                case MonitorService.FaModePhys:
+                    msg = FillInvRegs(m);
+                    break;
+                case MonitorService.FaModeSplit:
+                    msg = FillSplitRegs(m);
+                    break;
+                default:
+                    msg = FillPolyRegs(m);
+                    break;
+            }
+            switch (tipOn)
+            {
+                case 1:
+                    Tip(msg);
+                    break;
+                default:
+                    break;
+            }
+            Log(msg);
+            Hub.Hub_RecOp("FA", "填入当前标定到寄存器框", CurTab());
+        }
+
+        private string FillPolyRegs(t_MonitorBuf m)
+        {
             double a;
             double b;
             double c;
-            a = ParseDouble(TxtFaFitA.Text, 0);
-            b = ParseDouble(TxtFaFitB.Text, 0);
-            c = ParseDouble(TxtFaFitC.Text, 0);
-            switch (((Math.Abs(a) < 1.0e-18) && (Math.Abs(b) < 1.0e-18) && (Math.Abs(c) < 1.0e-12)) ? 1 : 0)
+            a = ParseDouble((TxtFaFitA != null) ? TxtFaFitA.Text : "0", m.FaFitA);
+            b = ParseDouble((TxtFaFitB != null) ? TxtFaFitB.Text : "0", m.FaFitB);
+            c = ParseDouble((TxtFaFitC != null) ? TxtFaFitC.Text : "0", m.FaK0);
+            TxtPolyA.Text = a.ToString("G7", CultureInfo.InvariantCulture);
+            TxtPolyB.Text = b.ToString("G7", CultureInfo.InvariantCulture);
+            TxtPolyC.Text = c.ToString("G7", CultureInfo.InvariantCulture);
+            switch (NewRegOn() ? 1 : 0)
             {
                 case 1:
-                    Tip("请先拟合或填入 a/b/c");
+                    return "已填三次项 006A=1，系数 0096–009B（未写探头）";
+                default:
+                    switch (TxtFitAlpha != null ? 1 : 0)
+                    {
+                        case 1:
+                            TxtFitAlpha.Text = m.FaAlphaFit.ToString("G7", CultureInfo.InvariantCulture);
+                            break;
+                        default:
+                            break;
+                    }
+                    switch ((TxtFitGain != null) && (m.FaGainFit > 0) ? 1 : 0)
+                    {
+                        case 1:
+                            TxtFitGain.Text = m.FaGainFit.ToString("G7", CultureInfo.InvariantCulture);
+                            break;
+                        default:
+                            break;
+                    }
+                    return "已填三次项 006A=1，系数 006C–0071、0072、0073（未写探头）";
+            }
+        }
+
+        private string FillInvRegs(t_MonitorBuf m)
+        {
+            switch (NewRegOn() ? 1 : 0)
+            {
+                case 1:
+                    SetBoxF32(TxtCalInvSpan, (float)ParseDouble((TxtFaPhysSpan != null) ? TxtFaPhysSpan.Text : "0", m.FaPhysSpan));
+                    SetBoxF32(TxtCalInvB, (float)ParseDouble((TxtFaPhysB != null) ? TxtFaPhysB.Text : "0", m.FaPhysB));
+                    SetBoxF32(TxtCalInvC, (float)ParseDouble((TxtFaPhysC != null) ? TxtFaPhysC.Text : "0", m.FaPhysC));
+                    return "已填指数 006A=0，系数 0090–0095（未写探头）";
+                default:
+                    switch ((TxtRegSpan != null) && (m.FaGainPhys > 0) ? 1 : 0)
+                    {
+                        case 1:
+                            TxtRegSpan.Text = m.FaGainPhys.ToString("G7", CultureInfo.InvariantCulture);
+                            break;
+                        default:
+                            break;
+                    }
+                    switch (TxtConcTrim != null ? 1 : 0)
+                    {
+                        case 1:
+                            TxtConcTrim.Text = m.FaAlphaPhys.ToString("G7", CultureInfo.InvariantCulture);
+                            break;
+                        default:
+                            break;
+                    }
+                    return "已填指数 006A=0，满量程 0054、物理α 006B（未写探头）";
+            }
+        }
+
+        private string FillSplitRegs(t_MonitorBuf m)
+        {
+            double gas;
+            gas = (m.SplitGas > 1.0) ? m.SplitGas : ParseDouble((TxtSplitGas != null) ? TxtSplitGas.Text : "100", 100);
+            switch (TxtSegLoFs != null ? 1 : 0)
+            {
+                case 1:
+                    TxtSegLoFs.Text = gas.ToString("G7", CultureInfo.InvariantCulture);
                     break;
                 default:
-                    TxtPolyA.Text = a.ToString("G7", CultureInfo.InvariantCulture);
-                    TxtPolyB.Text = b.ToString("G7", CultureInfo.InvariantCulture);
-                    TxtPolyC.Text = c.ToString("G7", CultureInfo.InvariantCulture);
-                    Tip("已填入寄存器页拟合 a/b/c（未写探头）");
-                    Log("拟合 a/b/c 已填入寄存器框 a=" + TxtPolyA.Text
-                        + " b=" + TxtPolyB.Text + " c=" + TxtPolyC.Text);
-                    Hub.Hub_RecOp("FA", "填入a/b/c到寄存器框", CurTab());
                     break;
+            }
+            switch (NewRegOn() ? 1 : 0)
+            {
+                case 1:
+                    SetBoxF32(TxtCalHiSpan, (float)m.SplitHiSpan);
+                    SetBoxF32(TxtCalHiB, (float)m.SplitHiB);
+                    SetBoxF32(TxtCalHiC, (float)m.SplitHiC);
+                    switch (m.SplitLoKind == 0 ? 1 : 0)
+                    {
+                        case 1:
+                            TxtPolyA.Text = m.SplitLoPolyA.ToString("G7", CultureInfo.InvariantCulture);
+                            TxtPolyB.Text = m.SplitLoPolyB.ToString("G7", CultureInfo.InvariantCulture);
+                            TxtPolyC.Text = m.SplitLoPolyC.ToString("G7", CultureInfo.InvariantCulture);
+                            return "已填双函数 006A=2，低端三次项 0096–009B，高段 009C–00A1，007A（未写探头）";
+                        default:
+                            SetBoxF32(TxtCalLoSpan, (float)m.SplitLoA);
+                            SetBoxF32(TxtCalLoB, (float)m.SplitLoB);
+                            SetBoxF32(TxtCalLoC, (float)m.SplitLoC);
+                            return "已填双函数 006A=2，低段 00A2–00A7，高段 009C–00A1，007A（未写探头）";
+                    }
+                default:
+                    return "已填双函数 006A=2，低段满量程 007A（未写探头）";
             }
         }
 
@@ -12842,6 +13119,7 @@ namespace Sf6.Wpf
             TxtPolyC.Text = c.ToString("G7", CultureInfo.InvariantCulture);
             CmbFaCmode.SelectedIndex = MonitorService.FaModeFit;
             ShowFaFitPts();
+            FillCalRegs(0);
         }
 
         private void CalFillCh(double t0, double y0, double yk1, double yk2, double x0, double xk1, double xk2)
@@ -16698,12 +16976,23 @@ namespace Sf6.Wpf
         {
             t_RegSnap s;
             string r;
+            int hold;
+            s = null;
             r = "未连接";
+            hold = 0;
             switch (Hub.Proto.IsConnected ? 1 : 0)
             {
                 case 1:
-                    s = GrabRegs();
-                    ApplySnap(s);
+                    hold = HoldMon();
+                    try
+                    {
+                        s = GrabRegs();
+                        ApplySnap(s);
+                    }
+                    finally
+                    {
+                        ReleaseMon(hold);
+                    }
                     r = "FLAGS " + s.FlagHint + " 输出=" + ((s.Filt == 1) ? "滤波" : "原始")
                         + " 版本=" + s.Ver + " SN=" + s.Sn;
                     break;

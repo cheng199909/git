@@ -102,6 +102,41 @@ namespace ModbusASCIIClient.Services
             _log.Log("开始自动监控浓度和温度");
         }
 
+        /* 整包读取前暂停监控，保留缺测记录。返回 1 表示原先在监控。 */
+        public int Mon_Hold()
+        {
+            int was;
+            was = _state.Run.IsMonitoring ? 1 : 0;
+            switch (was)
+            {
+                case 1:
+                    Mon_Stop();
+                    break;
+                default:
+                    break;
+            }
+            return was;
+        }
+
+        public void Mon_Resume(int intervalMs)
+        {
+            ModbusASCIIProtocol proto = _getProtocol();
+            switch ((proto == null) || !proto.IsConnected || _state.Run.IsMonitoring ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            _state.Run.IntervalMs = intervalMs;
+            _state.Run.ErrorCount = 0;
+            _state.Run.IsMonitoring = true;
+            _cts = new CancellationTokenSource();
+            CancellationToken token = _cts.Token;
+            _task = Task.Run(() => Loop(token), token);
+            _log.Log("恢复自动监控浓度和温度");
+        }
+
         public void Mon_Stop()
         {
             _state.Run.IsMonitoring = false;
