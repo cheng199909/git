@@ -6040,7 +6040,7 @@ namespace Sf6.Wpf
                     UiDirty = true;
                     SaveAppCfg();
                     FillCalRegs(0);
-                    Tip(ans.Msg + "  " + FaFitTempLine() + FaFitTempWarn());
+                    Tip(ans.Msg + "  " + FaFitTempLine() + FaFitTempWarn() + "  已填寄存器框，未写探头");
                     break;
                 default:
                     LblFaFitPts.Text = FaFitPtsLine() + "\n" + ans.Msg;
@@ -6133,7 +6133,7 @@ namespace Sf6.Wpf
                     UiDirty = true;
                     SaveAppCfg();
                     FillCalRegs(0);
-                    Tip(LblFaInv.Text + "  " + FaFitTempLine() + FaFitTempWarn());
+                    Tip(LblFaInv.Text + "  " + FaFitTempLine() + FaFitTempWarn() + "  已填寄存器框，未写探头");
                     break;
                 default:
                     LblFaInv.Text = ans.Msg;
@@ -9827,7 +9827,7 @@ namespace Sf6.Wpf
                         }
                     }
                     Hub.Hub_RecOp("写寄存器", "可写项", CurTab());
-                    await ReadRegsAsync();
+                    await ReadWroteRegsAsync(rows);
                     break;
                 default:
                     break;
@@ -10328,6 +10328,82 @@ namespace Sf6.Wpf
                 default:
                     break;
             }
+        }
+
+        private async Task ReadWroteRegsAsync(t_RegW[] wrote)
+        {
+            t_RegBox[] rows;
+            ushort[] vals;
+            int[] oks;
+            int hold;
+            int i;
+            int j;
+            hold = HoldMon();
+            try
+            {
+                vals = new ushort[wrote.Length];
+                oks = new int[wrote.Length];
+                await Task.Run(() =>
+                {
+                    short raw;
+                    int k;
+                    for (k = 0; k < wrote.Length; k++)
+                    {
+                        raw = 0;
+                        switch (Hub.Proto.TryReadOnce(wrote[k].Addr, out raw))
+                        {
+                            case 1:
+                                vals[k] = (ushort)raw;
+                                oks[k] = 1;
+                                break;
+                            default:
+                                oks[k] = 0;
+                                break;
+                        }
+                    }
+                });
+                rows = RegReadList();
+                for (i = 0; i < wrote.Length; i++)
+                {
+                    switch (oks[i])
+                    {
+                        case 1:
+                            for (j = 0; j < rows.Length; j++)
+                            {
+                                switch ((rows[j].Addr == wrote[i].Addr) && (rows[j].Box != null) ? 1 : 0)
+                                {
+                                    case 1:
+                                        rows[j].Box.Text = FmtReg(vals[i], rows[j].Kind);
+                                        break;
+                                    default:
+                                        break;
+                                }
+                            }
+                            break;
+                        default:
+                            break;
+                    }
+                }
+                switch (NewRegOn() ? 1 : 0)
+                {
+                    case 1:
+                        t_CalCoef coef;
+                        coef = new t_CalCoef();
+                        await Task.Run(() => GrabCalCoef(coef));
+                        ApplyCalCoef(coef);
+                        break;
+                    default:
+                        FillPolyFromHl();
+                        FillDriftFromHl();
+                        break;
+                }
+                Tip("已按写入地址回读");
+            }
+            catch (Exception ex)
+            {
+                Tip("回读失败: " + ex.Message);
+            }
+            ReleaseMon(hold);
         }
 
         private t_RegSnap GrabRegs()
@@ -11792,13 +11868,20 @@ namespace Sf6.Wpf
                     SetBoxF32(TxtCalHiSpan, (float)m.SplitHiSpan);
                     SetBoxF32(TxtCalHiB, (float)m.SplitHiB);
                     SetBoxF32(TxtCalHiC, (float)m.SplitHiC);
-                    SetBoxF32(TxtCalLoSpan, (float)m.SplitLoA);
-                    SetBoxF32(TxtCalLoB, (float)m.SplitLoB);
-                    SetBoxF32(TxtCalLoC, (float)m.SplitLoC);
+                    switch (((Math.Abs(m.SplitLoA) > 0.05) ? 1 : 0))
+                    {
+                        case 1:
+                            SetBoxF32(TxtCalLoSpan, (float)m.SplitLoA);
+                            SetBoxF32(TxtCalLoB, (float)m.SplitLoB);
+                            SetBoxF32(TxtCalLoC, (float)m.SplitLoC);
+                            break;
+                        default:
+                            break;
+                    }
                     switch (m.SplitLoKind == 0 ? 1 : 0)
                     {
                         case 1:
-                            return "已填双函数 006A=2，低段 00A2–00A7，高段 009C–00A1，007A。探头分段用低段指数；低端三次项只留在上位机（未写探头）";
+                            return "已填双函数 006A=2，高段 009C–00A1，007A。探头分段用低段指数；低端三次项只留在上位机。写探头前请先拟合低端指数（未写探头）";
                         default:
                             return "已填双函数 006A=2，低段 00A2–00A7，高段 009C–00A1，007A（未写探头）";
                     }
@@ -15839,6 +15922,53 @@ namespace Sf6.Wpf
             return sb.ToString();
         }
 
+        private bool LogNearEnd()
+        {
+            ScrollViewer sv;
+            sv = FindLogScroll(TxtLog);
+            switch (sv == null ? 1 : 0)
+            {
+                case 1:
+                    return true;
+                default:
+                    return (sv.VerticalOffset + sv.ViewportHeight) >= (sv.ExtentHeight - 24.0);
+            }
+        }
+
+        private static ScrollViewer FindLogScroll(DependencyObject root)
+        {
+            int i;
+            int n;
+            ScrollViewer hit;
+            switch (root == null ? 1 : 0)
+            {
+                case 1:
+                    return null;
+                default:
+                    break;
+            }
+            switch (root is ScrollViewer ? 1 : 0)
+            {
+                case 1:
+                    return (ScrollViewer)root;
+                default:
+                    break;
+            }
+            n = VisualTreeHelper.GetChildrenCount(root);
+            for (i = 0; i < n; i++)
+            {
+                hit = FindLogScroll(VisualTreeHelper.GetChild(root, i));
+                switch (hit != null ? 1 : 0)
+                {
+                    case 1:
+                        return hit;
+                    default:
+                        break;
+                }
+            }
+            return null;
+        }
+
         private void FlushLog()
         {
             string chunk;
@@ -15888,7 +16018,14 @@ namespace Sf6.Wpf
                     TxtLog.AppendText(chunk);
                     break;
             }
-            TxtLog.ScrollToEnd();
+            switch (LogNearEnd() ? 1 : 0)
+            {
+                case 1:
+                    TxtLog.ScrollToEnd();
+                    break;
+                default:
+                    break;
+            }
             lock (LogLock)
             {
                 more = ((LogShown >= 0) && (LogShown < LogLines.Count)) ? 1 : 0;

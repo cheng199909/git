@@ -54,6 +54,7 @@ namespace Sf6.Wpf.Views
         }
 
         private t_Ph Ph;
+        private readonly List<ushort> WroteAddr = new List<ushort>();
         private int PauseOn;
         private int GasNeed;
         private int GasAck;
@@ -364,6 +365,79 @@ namespace Sf6.Wpf.Views
             t_RegMiss miss;
             miss = ((Hub != null) && (Hub.State != null)) ? Hub.State.RegMiss : null;
             return ProbeCalPack.Read(Hub.Proto, slave, miss, NewRegOn());
+        }
+
+        private async Task<t_ProbeCalPack> ReadWroteHeld()
+        {
+            t_ProbeCalPack pack;
+            int hold;
+            hold = HoldMon();
+            try
+            {
+                pack = await Task.Run(() => ReadWroteNow());
+            }
+            finally
+            {
+                ReleaseMon(hold);
+            }
+            return pack;
+        }
+
+        private t_ProbeCalPack ReadWroteNow()
+        {
+            t_ProbeCalPack pack;
+            t_ProbeCalReg row;
+            int i;
+            int j;
+            short raw;
+            pack = LastPack;
+            switch (pack == null ? 1 : 0)
+            {
+                case 1:
+                    pack = new t_ProbeCalPack();
+                    pack.Regs = new List<t_ProbeCalReg>();
+                    break;
+                default:
+                    break;
+            }
+            for (i = 0; i < WroteAddr.Count; i++)
+            {
+                raw = 0;
+                row = null;
+                switch (Hub.Proto.TryReadOnce(WroteAddr[i], out raw))
+                {
+                    case 1:
+                        for (j = 0; j < pack.Regs.Count; j++)
+                        {
+                            switch ((pack.Regs[j] != null) && (pack.Regs[j].Addr == WroteAddr[i]) ? 1 : 0)
+                            {
+                                case 1:
+                                    row = pack.Regs[j];
+                                    break;
+                                default:
+                                    break;
+                            }
+                        }
+                        switch (row == null ? 1 : 0)
+                        {
+                            case 1:
+                                row = new t_ProbeCalReg();
+                                row.Addr = WroteAddr[i];
+                                pack.Regs.Add(row);
+                                break;
+                            default:
+                                break;
+                        }
+                        row.Val = (ushort)raw;
+                        row.Def = 0;
+                        row.Hex = "0x" + row.Val.ToString("X4", CultureInfo.InvariantCulture);
+                        break;
+                    default:
+                        break;
+                }
+            }
+            LastPack = pack;
+            return pack;
         }
 
         private async Task<t_ProbeCalPack> ReadPackHeld(int slave)
@@ -3248,7 +3322,6 @@ namespace Sf6.Wpf.Views
                     lo
                 });
                 Note("已写 PTC 00E0–00E3");
-                ReadBackAsync();
             }
             catch (Exception ex)
             {
@@ -3289,6 +3362,22 @@ namespace Sf6.Wpf.Views
             return s;
         }
 
+        private static int LoInvReady(t_MonitorBuf m)
+        {
+            switch (m == null ? 1 : 0)
+            {
+                case 1:
+                    return 0;
+                default:
+                    return ((Math.Abs(m.SplitLoA) > 0.05) && (Math.Abs(m.SplitHiSpan) > 0.05)) ? 1 : 0;
+            }
+        }
+
+        private static bool CalWrOn(CheckBox box)
+        {
+            return (box != null) && (box.IsChecked == true);
+        }
+
         private int ConcReady()
         {
             t_MonitorBuf m;
@@ -3309,8 +3398,7 @@ namespace Sf6.Wpf.Views
                         || (m.FaGainPhys > 0)) ? 1 : 0;
                     break;
                 case MonitorService.FaModeSplit:
-                    ok = ((Math.Abs(m.SplitHiSpan) > 1.0e-12) || (Math.Abs(m.SplitLoA) > 1.0e-12)
-                        || (Math.Abs(m.SplitLoPolyC) > 1.0e-12)) ? 1 : 0;
+                    ok = LoInvReady(m);
                     break;
                 default:
                     ok = ((Math.Abs(m.FaFitA) + Math.Abs(m.FaFitB) + Math.Abs(m.FaK0)) > 0) ? 1 : 0;
@@ -3350,7 +3438,6 @@ namespace Sf6.Wpf.Views
                         break;
                 }
                 WritePack(new ushort[] { ModbusRegisterMap.ConcModelAddr }, new ushort[] { (ushort)model });
-                ReadBackAsync();
             }
             catch (Exception ex)
             {
@@ -3490,6 +3577,23 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
+            switch ((CalWrOn(ChkCalWrCh) || CalWrOn(ChkCalWrPtc) || CalWrOn(ChkCalWrConc)) ? 1 : 0)
+            {
+                case 0:
+                    Tip("请先勾选要写入的组：通道、PTC 或浓度");
+                    return;
+                default:
+                    break;
+            }
+            switch ((CalWrOn(ChkCalWrConc) && (Hub.State.Monitor.FaCmode == MonitorService.FaModeSplit)
+                && (LoInvReady(Hub.State.Monitor) == 0)) ? 1 : 0)
+            {
+                case 1:
+                    Tip("双函数写探头需要先拟合低端指数。低端三次项只留在上位机。");
+                    return;
+                default:
+                    break;
+            }
             switch (T0C > 1.0 ? 1 : 0)
             {
                 case 0:
@@ -3500,7 +3604,7 @@ namespace Sf6.Wpf.Views
             }
             ask = (UseWireless() ? "经无线写入探头？\n" : "写入探头？\n");
             ask = ask + "写入前会先把探头现在的寄存器存成标定包。\n";
-            switch ((Math.Abs(m.Pa0Y0) > 1.0e-6) || (Math.Abs(m.Pa1X0) > 1.0e-6) ? 1 : 0)
+            switch (CalWrOn(ChkCalWrCh) && ((Math.Abs(m.Pa0Y0) > 1.0e-6) || (Math.Abs(m.Pa1X0) > 1.0e-6)) ? 1 : 0)
             {
                 case 1:
                     ask = ask + "通道 T0=" + T0C.ToString("0.00", CultureInfo.InvariantCulture)
@@ -3514,7 +3618,7 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
-            switch (FitAOk)
+            switch (CalWrOn(ChkCalWrPtc) && (FitAOk == 1) ? 1 : 0)
             {
                 case 1:
                     ask = ask + "PTC R25=" + FitR25.ToString("0.0", CultureInfo.InvariantCulture)
@@ -3524,7 +3628,7 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
-            switch (ConcReady())
+            switch (CalWrOn(ChkCalWrConc) && (ConcReady() == 1) ? 1 : 0)
             {
                 case 1:
                     ask = ask + ConcWriteNote(m) + "\n";
@@ -3540,6 +3644,7 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
+            WroteAddr.Clear();
             try
             {
                 Note("写入前的寄存器已存成标定包 " + await SaveBeforePackAsync());
@@ -3550,7 +3655,7 @@ namespace Sf6.Wpf.Views
                 Note("取消写入: " + ex.Message);
                 return;
             }
-            switch ((Math.Abs(m.Pa0Y0) > 1.0e-6) || (Math.Abs(m.Pa1X0) > 1.0e-6) ? 1 : 0)
+            switch (CalWrOn(ChkCalWrCh) && ((Math.Abs(m.Pa0Y0) > 1.0e-6) || (Math.Abs(m.Pa1X0) > 1.0e-6)) ? 1 : 0)
             {
                 case 1:
                     WriteCh(m);
@@ -3558,7 +3663,7 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
-            switch (FitAOk)
+            switch (CalWrOn(ChkCalWrPtc) && (FitAOk == 1) ? 1 : 0)
             {
                 case 1:
                     WritePtc(FitR25, FitAlpha, FitBeta);
@@ -3566,7 +3671,7 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
-            switch (ConcReady())
+            switch (CalWrOn(ChkCalWrConc) && (ConcReady() == 1) ? 1 : 0)
             {
                 case 1:
                     WriteConcByMode();
@@ -3622,7 +3727,6 @@ namespace Sf6.Wpf.Views
         {
             t_ProbeCalPack pack;
             DeviceHostClient link;
-            int slave;
             try
             {
                 link = UseWireless() ? WirelessLink() : null;
@@ -3633,8 +3737,7 @@ namespace Sf6.Wpf.Views
                 }
                 else
                 {
-                    slave = (Hub.Cfg != null) && (Hub.Cfg.Comm != null) ? Hub.Cfg.Comm.SlaveId : 248;
-                    pack = await ReadPackHeld(slave);
+                    pack = await ReadWroteHeld();
                 }
                 ShowRegs(pack);
                 Note("写入后回读 " + ReadText(pack));
@@ -3776,7 +3879,6 @@ namespace Sf6.Wpf.Views
                 WritePack(new ushort[] { ModbusRegisterMap.FitT0Addr },
                     new ushort[] { (ushort)Math.Max(0, Math.Min(65535, (int)Math.Round(T0C * ModbusRegisterMap.FitT0Scale))) });
                 Note("已写通道 00E4–00EF 与 T0@0074");
-                ReadBackAsync();
             }
             catch (Exception ex)
             {
@@ -3833,6 +3935,14 @@ namespace Sf6.Wpf.Views
             for (i = 0; i < addr.Length; i++)
             {
                 Hub.Proto.WriteSingleRegister(addr[i], val[i]);
+                switch (WroteAddr.Contains(addr[i]) ? 1 : 0)
+                {
+                    case 0:
+                        WroteAddr.Add(addr[i]);
+                        break;
+                    default:
+                        break;
+                }
             }
         }
 

@@ -149,8 +149,11 @@ namespace ModbusASCIIClient.Models
         public const int DefaultMaxPoints = 10000;
         public const int UiRefreshMs = 250;
         public const int FlagMs = 2000;
+        public const int SlowMs = 2000;
         public const int MaxRetry = 2;
         public const int OptTimeoutMs = 400;
+        public const int MainTimeoutMs = 800;
+        public const int WriteTimeoutMs = 800;
 
         #endregion
     }

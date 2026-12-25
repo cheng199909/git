@@ -249,6 +249,12 @@
                         Style="{StaticResource NeutralBtn}" Click="BtnReadRegs_Click"/>
                 <Button DockPanel.Dock="Right" Content="写入探头" Margin="0,0,8,0"
                         Style="{StaticResource OkBtn}" Click="BtnWriteFit_Click"/>
+                <CheckBox x:Name="ChkCalWrConc" Content="浓度" IsChecked="True" DockPanel.Dock="Right"
+                          VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <CheckBox x:Name="ChkCalWrPtc" Content="PTC" IsChecked="True" DockPanel.Dock="Right"
+                          VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <CheckBox x:Name="ChkCalWrCh" Content="通道" IsChecked="True" DockPanel.Dock="Right"
+                          VerticalAlignment="Center" Margin="0,0,8,0"/>
                 <Button DockPanel.Dock="Right" Content="保存拟合" Margin="0,0,8,0"
                         Style="{StaticResource NeutralBtn}" Click="BtnSaveFit_Click"
                         ToolTip="把本次拟合的通道系数和 T0 存成标定包。之后用单探头串口「导入并写回」，不经无线。"/>

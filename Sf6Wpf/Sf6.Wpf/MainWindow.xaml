@@ -1020,7 +1020,7 @@
                                                 <Button Content="保存寄存器" Style="{StaticResource NeutralBtn}" Click="BtnRegPackSave_Click"/>
                                                 <Button Content="导入寄存器" Style="{StaticResource NeutralBtn}" Click="BtnRegPackLoad_Click"/>
                                             </WrapPanel>
-                                            <TextBlock Text="先勾选要写的组，再点「写入可写项」。默认只写浓度。可写项右侧「写入」只写该项。零点 0047 写入 1 会触发探头零点校准（与通信页相同）；写入其他值则直接设置 ZERO×10000。"
+                                            <TextBlock Text="默认只勾浓度。要写 PTC、通道、温漂或杂项时先勾上对应组，再点「写入可写项」。可写项右侧「写入」只写该项。零点 0047 写入 1 会触发探头零点校准（与通信页相同）；写入其他值则直接设置 ZERO×10000。"
                                                        TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,6,4,0"/>
                                         </StackPanel>
                                         <StackPanel x:Name="PanConc" Visibility="Collapsed">

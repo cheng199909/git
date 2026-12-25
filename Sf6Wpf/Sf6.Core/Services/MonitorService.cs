@@ -39,6 +39,11 @@ namespace ModbusASCIIClient.Services
         private CancellationTokenSource _cts;
         private Task _task;
         private DateTime NextFlag = DateTime.MinValue;
+        private DateTime NextSlow = DateTime.MinValue;
+        private short? LastPtc;
+        private short? LastSeg;
+        private short? LastFa0;
+        private short? LastFa;
 
         #endregion
 
@@ -235,8 +240,6 @@ namespace ModbusASCIIClient.Services
             short tr;
             short ax;
             short ay;
-            short? fa0r;
-            short? far;
             double ck;
             double tk;
             try
@@ -245,11 +248,21 @@ namespace ModbusASCIIClient.Services
                 tr = proto.ReadRawAt(ModbusRegisterMap.TempAddr);
                 ck = (proto.ConcK > 0) ? proto.ConcK : ModbusRegisterMap.ConcUnit;
                 tk = (proto.TempK > 0) ? proto.TempK : ModbusRegisterMap.TempUnit;
-                PushSample(cr * ck, tr * tk, cr, tr, TryReadPtc(proto), TryReadTec(),
+                switch (DateTime.Now >= NextSlow ? 1 : 0)
+                {
+                    case 1:
+                        LastPtc = TryReadPtc(proto);
+                        LastSeg = TryReadSegSide(proto);
+                        TryReadFwFa(proto, out LastFa0, out LastFa);
+                        NextSlow = DateTime.Now.AddMilliseconds(ModbusRegisterMap.SlowMs);
+                        break;
+                    default:
+                        break;
+                }
+                PushSample(cr * ck, tr * tk, cr, tr, LastPtc, TryReadTec(),
                     TryReadAmp(proto, out ax, out ay), ax, ay);
-                NoteSegSide(TryReadSegSide(proto));
-                TryReadFwFa(proto, out fa0r, out far);
-                NoteFwFa(fa0r, far);
+                NoteSegSide(LastSeg);
+                NoteFwFa(LastFa0, LastFa);
                 PushNoiseHist();
                 PullFlag(proto);
                 ReadCustomChannels(proto);

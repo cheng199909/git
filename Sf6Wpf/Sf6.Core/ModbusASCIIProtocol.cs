@@ -212,7 +212,7 @@ namespace ModbusASCIIClient
                     ClearSerialBuffer();
                     _serialPort.Write(asciiFrame);
                     Thread.Sleep(10);
-                    string response = ReadResponse(sentFrame);
+                    string response = ReadResponse(sentFrame, ModbusRegisterMap.WriteTimeoutMs);
                     switch (string.IsNullOrEmpty(response) ? 1 : 0)
                     {
                         case 1:
@@ -488,7 +488,7 @@ namespace ModbusASCIIClient
                 try
                 {
                     string pdu = $"{_slaveId:X2}03{address:X4}0001";
-                    string response = SendFrame(pdu);
+                    string response = SendFrame(pdu, ModbusRegisterMap.MainTimeoutMs);
                     if (string.IsNullOrEmpty(response))
                     {
                         retry++;
@@ -562,7 +562,7 @@ namespace ModbusASCIIClient
                     ClearSerialBuffer();
                     _serialPort.Write(asciiFrame);
                     Thread.Sleep(10);
-                    string response = ReadResponse(sentFrame);
+                    string response = ReadResponse(sentFrame, ModbusRegisterMap.WriteTimeoutMs);
                     if (string.IsNullOrEmpty(response))
                     {
                         retry++;

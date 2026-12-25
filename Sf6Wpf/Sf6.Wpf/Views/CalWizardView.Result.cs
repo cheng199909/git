@@ -1014,7 +1014,6 @@ namespace Sf6.Wpf.Views
                     {
                         FillPtcRow(rows[i], keys[i]);
                     }
-                    GridPtc.Items.Refresh();
                     return;
                 default:
                     break;
@@ -1130,16 +1129,53 @@ namespace Sf6.Wpf.Views
             DrawCal();
         }
 
-        public sealed class t_PtcPtRow
+        public sealed class t_PtcPtRow : System.ComponentModel.INotifyPropertyChanged
         {
             private bool _use;
             private int _mute;
+            private string _temp;
+            private string _r;
+            private string _fit;
+            private string _err;
+            private int _n;
             public int Key;
-            public string Temp { get; set; }
-            public string R { get; set; }
-            public string Fit { get; set; }
-            public string Err { get; set; }
-            public int N { get; set; }
+            public event System.ComponentModel.PropertyChangedEventHandler PropertyChanged;
+            public string Temp
+            {
+                get { return _temp; }
+                set { SetStr(ref _temp, value, "Temp"); }
+            }
+            public string R
+            {
+                get { return _r; }
+                set { SetStr(ref _r, value, "R"); }
+            }
+            public string Fit
+            {
+                get { return _fit; }
+                set { SetStr(ref _fit, value, "Fit"); }
+            }
+            public string Err
+            {
+                get { return _err; }
+                set { SetStr(ref _err, value, "Err"); }
+            }
+            public int N
+            {
+                get { return _n; }
+                set
+                {
+                    switch (_n == value ? 1 : 0)
+                    {
+                        case 1:
+                            return;
+                        default:
+                            _n = value;
+                            Raise("N");
+                            break;
+                    }
+                }
+            }
             public Action<int, bool> OnUse;
             public bool Use
             {
@@ -1162,6 +1198,32 @@ namespace Sf6.Wpf.Views
                 _mute = 1;
                 _use = v;
                 _mute = 0;
+                Raise("Use");
+            }
+
+            private void SetStr(ref string field, string value, string name)
+            {
+                switch (string.Equals(field, value, StringComparison.Ordinal) ? 1 : 0)
+                {
+                    case 1:
+                        return;
+                    default:
+                        field = value;
+                        Raise(name);
+                        break;
+                }
+            }
+
+            private void Raise(string name)
+            {
+                switch (PropertyChanged != null ? 1 : 0)
+                {
+                    case 1:
+                        PropertyChanged(this, new System.ComponentModel.PropertyChangedEventArgs(name));
+                        break;
+                    default:
+                        break;
+                }
             }
         }
 

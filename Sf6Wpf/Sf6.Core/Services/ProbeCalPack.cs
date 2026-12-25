@@ -484,7 +484,19 @@ namespace ModbusASCIIClient.Services
                 switch (verify ? 1 : 0)
                 {
                     case 1:
-                        got = (ushort)proto.ReadHoldingRegister(row.Addr);
+                        {
+                            short rawGot;
+                            rawGot = 0;
+                            switch (proto.TryReadOnce(row.Addr, out rawGot))
+                            {
+                                case 1:
+                                    got = (ushort)rawGot;
+                                    break;
+                                default:
+                                    got = (ushort)(row.Val + 1);
+                                    break;
+                            }
+                        }
                         switch (got == row.Val ? 1 : 0)
                         {
                             case 1:
