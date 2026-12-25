@@ -92,6 +92,40 @@ namespace ModbusASCIIClient.Services
             new t_Item { Addr = ModbusRegisterMap.ActTcALAddr, Name = "测量a低", Group = "C通道" },
             new t_Item { Addr = ModbusRegisterMap.ActTcBHAddr, Name = "测量b高", Group = "C通道" },
             new t_Item { Addr = ModbusRegisterMap.ActTcBLAddr, Name = "测量b低", Group = "C通道" },
+            new t_Item { Addr = ModbusRegisterMap.CalInvSpanHAddr, Name = "纯反演Span高", Group = "B浓度" },
+            new t_Item { Addr = (ushort)(ModbusRegisterMap.CalInvSpanHAddr + 1), Name = "纯反演Span低", Group = "B浓度" },
+            new t_Item { Addr = ModbusRegisterMap.CalInvBHAddr, Name = "纯反演b高", Group = "B浓度" },
+            new t_Item { Addr = (ushort)(ModbusRegisterMap.CalInvBHAddr + 1), Name = "纯反演b低", Group = "B浓度" },
+            new t_Item { Addr = ModbusRegisterMap.CalInvCHAddr, Name = "纯反演c高", Group = "B浓度" },
+            new t_Item { Addr = (ushort)(ModbusRegisterMap.CalInvCHAddr + 1), Name = "纯反演c低", Group = "B浓度" },
+            new t_Item { Addr = ModbusRegisterMap.CalPolyAHAddr, Name = "新拟合a高", Group = "B浓度" },
+            new t_Item { Addr = (ushort)(ModbusRegisterMap.CalPolyAHAddr + 1), Name = "新拟合a低", Group = "B浓度" },
+            new t_Item { Addr = ModbusRegisterMap.CalPolyBHAddr, Name = "新拟合b高", Group = "B浓度" },
+            new t_Item { Addr = (ushort)(ModbusRegisterMap.CalPolyBHAddr + 1), Name = "新拟合b低", Group = "B浓度" },
+            new t_Item { Addr = ModbusRegisterMap.CalPolyCHAddr, Name = "新拟合c高", Group = "B浓度" },
+            new t_Item { Addr = (ushort)(ModbusRegisterMap.CalPolyCHAddr + 1), Name = "新拟合c低", Group = "B浓度" },
+            new t_Item { Addr = ModbusRegisterMap.CalHiSpanHAddr, Name = "高段Span高", Group = "B浓度" },
+            new t_Item { Addr = (ushort)(ModbusRegisterMap.CalHiSpanHAddr + 1), Name = "高段Span低", Group = "B浓度" },
+            new t_Item { Addr = ModbusRegisterMap.CalHiBHAddr, Name = "高段b高", Group = "B浓度" },
+            new t_Item { Addr = (ushort)(ModbusRegisterMap.CalHiBHAddr + 1), Name = "高段b低", Group = "B浓度" },
+            new t_Item { Addr = ModbusRegisterMap.CalHiCHAddr, Name = "高段c高", Group = "B浓度" },
+            new t_Item { Addr = (ushort)(ModbusRegisterMap.CalHiCHAddr + 1), Name = "高段c低", Group = "B浓度" },
+            new t_Item { Addr = ModbusRegisterMap.CalLoSpanHAddr, Name = "低段Span高", Group = "B浓度" },
+            new t_Item { Addr = (ushort)(ModbusRegisterMap.CalLoSpanHAddr + 1), Name = "低段Span低", Group = "B浓度" },
+            new t_Item { Addr = ModbusRegisterMap.CalLoBHAddr, Name = "低段b高", Group = "B浓度" },
+            new t_Item { Addr = (ushort)(ModbusRegisterMap.CalLoBHAddr + 1), Name = "低段b低", Group = "B浓度" },
+            new t_Item { Addr = ModbusRegisterMap.CalLoCHAddr, Name = "低段c高", Group = "B浓度" },
+            new t_Item { Addr = (ushort)(ModbusRegisterMap.CalLoCHAddr + 1), Name = "低段c低", Group = "B浓度" },
+            new t_Item { Addr = ModbusRegisterMap.Fa2tA0HAddr, Name = "温漂α0高", Group = "B浓度" },
+            new t_Item { Addr = (ushort)(ModbusRegisterMap.Fa2tA0HAddr + 1), Name = "温漂α0低", Group = "B浓度" },
+            new t_Item { Addr = ModbusRegisterMap.Fa2tA1HAddr, Name = "温漂α1高", Group = "B浓度" },
+            new t_Item { Addr = (ushort)(ModbusRegisterMap.Fa2tA1HAddr + 1), Name = "温漂α1低", Group = "B浓度" },
+            new t_Item { Addr = ModbusRegisterMap.Fa2tA2HAddr, Name = "温漂α2高", Group = "B浓度" },
+            new t_Item { Addr = (ushort)(ModbusRegisterMap.Fa2tA2HAddr + 1), Name = "温漂α2低", Group = "B浓度" },
+            new t_Item { Addr = ModbusRegisterMap.Fa2tB0HAddr, Name = "温漂β0高", Group = "B浓度" },
+            new t_Item { Addr = (ushort)(ModbusRegisterMap.Fa2tB0HAddr + 1), Name = "温漂β0低", Group = "B浓度" },
+            new t_Item { Addr = ModbusRegisterMap.Fa2tB1HAddr, Name = "温漂β1高", Group = "B浓度" },
+            new t_Item { Addr = (ushort)(ModbusRegisterMap.Fa2tB1HAddr + 1), Name = "温漂β1低", Group = "B浓度" },
             /* 地址必须最后写：写完后从机号变了，后面的命令要用新地址 */
             new t_Item { Addr = ModbusRegisterMap.AdrAddr, Name = "地址", Group = "地址" }
         };
@@ -109,7 +143,7 @@ namespace ModbusASCIIClient.Services
             pack = new t_ProbeCalPack();
             pack.At = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
             pack.SlaveId = slaveId;
-            pack.Note = "含 PTC、浓度公式/a/b/c/α/增益/T0、通道温补、零偏d、锁相、输出模式、PWM、地址。不含 0047 光强零点与触发寄存器。旧固件无的寄存器读失败时记为 0。";
+            pack.Note = "含 PTC、浓度公式/a/b/c/α/增益/T0、0090–00B1 新系数、通道温补、零偏d、锁相、输出模式、PWM、地址。不含 0047 光强零点与触发寄存器。旧固件无的寄存器读失败时记为 0。";
             pack.Regs = new List<t_ProbeCalReg>(Items.Length);
             pack.Miss = new List<string>();
             for (i = 0; i < Items.Length; i++)

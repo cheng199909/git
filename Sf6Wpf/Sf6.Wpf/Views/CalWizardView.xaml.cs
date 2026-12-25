@@ -447,6 +447,14 @@ namespace Sf6.Wpf.Views
                 Tip("请先连接探头串口");
                 return;
             }
+            switch (ConfirmPackSensor(pack))
+            {
+                case 0:
+                    Tip("已放弃导入标定包");
+                    return;
+                default:
+                    break;
+            }
             go = MessageBox.Show(
                 ((fitPack)
                     ? "将用单探头串口写回拟合系数（回读校验）：\n"
@@ -585,12 +593,38 @@ namespace Sf6.Wpf.Views
 
         private void BtnDropStep_Click(object sender, RoutedEventArgs e)
         {
+            switch (InASweep() || (ViewKind() == "A") ? 1 : 0)
+            {
+                case 1:
+                    DropAStep();
+                    return;
+                default:
+                    break;
+            }
             DropCStep();
         }
 
         private void BtnDropFirst_Click(object sender, RoutedEventArgs e)
         {
+            switch (InASweep() || (ViewKind() == "A") ? 1 : 0)
+            {
+                case 1:
+                    DropPtcFirst();
+                    return;
+                default:
+                    break;
+            }
             DropFirstSaved();
+        }
+
+        private void BtnPtAll_Click(object sender, RoutedEventArgs e)
+        {
+            SetPtUseAll(true);
+        }
+
+        private void BtnPtNone_Click(object sender, RoutedEventArgs e)
+        {
+            SetPtUseAll(false);
         }
 
         private void BtnFitNow_Click(object sender, RoutedEventArgs e)
@@ -2925,7 +2959,7 @@ namespace Sf6.Wpf.Views
                     b.N++;
                     b.SumR += (ushort)m.PendingPtcRaw;
                     b.SumT += m.PendingTecTemp;
-                    switch (b.N == BinNeedA ? 1 : 0)
+                    switch (b.N >= BinNeedA ? 1 : 0)
                     {
                         case 1:
                             ShowPtcGrid();
@@ -3870,6 +3904,63 @@ namespace Sf6.Wpf.Views
             return (Ph == t_Ph.C_Wait) || (Ph == t_Ph.C_Next) || (Ph == t_Ph.C_Fall);
         }
 
+        private bool InASweep()
+        {
+            return (Ph == t_Ph.A_Wait) || (Ph == t_Ph.A_Next) || (Ph == t_Ph.A_Fit);
+        }
+
+        private void DropAStep()
+        {
+            double binT;
+            List<int> keys;
+            switch (InASweep() && (TempsA != null) && (Idx >= 0) && (Idx < TempsA.Length) ? 1 : 0)
+            {
+                case 1:
+                    binT = TempsA[Idx];
+                    HoldUntil = DateTime.MinValue;
+                    StripBinsNear(binT);
+                    Idx++;
+                    Ph = t_Ph.A_Next;
+                    ShowPtcGrid();
+                    RefreshCalUi(1);
+                    Note("PTC 本档不记入，去下一档 " + binT.ToString("0.##", CultureInfo.InvariantCulture));
+                    return;
+                default:
+                    break;
+            }
+            keys = ReadyPtcKeys();
+            switch (keys.Count < 1 ? 1 : 0)
+            {
+                case 1:
+                    Note("还没有可丢掉的 PTC 温段");
+                    return;
+                default:
+                    break;
+            }
+            Bins.Remove(keys[keys.Count - 1]);
+            ShowPtcGrid();
+            RefitPtcKept();
+            Note("已丢掉最后一档 PTC 温段");
+        }
+
+        private void DropPtcFirst()
+        {
+            List<int> keys;
+            keys = ReadyPtcKeys();
+            switch (keys.Count < 1 ? 1 : 0)
+            {
+                case 1:
+                    Note("还没有可丢掉的 PTC 温段");
+                    return;
+                default:
+                    break;
+            }
+            Bins.Remove(keys[0]);
+            ShowPtcGrid();
+            RefitPtcKept();
+            Note("已丢掉最早一档 PTC 温段");
+        }
+
         public static bool Cal_IsRunning()
         {
             CalWizardView w;
@@ -4081,6 +4172,183 @@ namespace Sf6.Wpf.Views
             FitIrTec();
             Note("已用参加拟合的 " + kept.ToString(CultureInfo.InvariantCulture) + " 档重新拟合。");
             StepCFit();
+        }
+
+        private int ConfirmPackSensor(t_ProbeCalPack pack)
+        {
+            double t;
+            double y;
+            double x;
+            double yHat;
+            double xHat;
+            double t0;
+            double y25;
+            double m;
+            double n;
+            double x25;
+            double a;
+            double b;
+            ushort rawT0;
+            int liveOk;
+            int predOk;
+            string msg;
+            t_MonitorBuf mon;
+            t = double.NaN;
+            y = double.NaN;
+            x = double.NaN;
+            yHat = double.NaN;
+            xHat = double.NaN;
+            t0 = 25.0;
+            y25 = 0.0;
+            m = 0.0;
+            n = 0.0;
+            x25 = 0.0;
+            a = 0.0;
+            b = 0.0;
+            rawT0 = 0;
+            liveOk = 0;
+            mon = Hub.State.Monitor;
+            lock (Hub.State.DataLock)
+            {
+                switch ((!double.IsNaN(mon.PendingPa0) && !double.IsNaN(mon.PendingPa1)
+                    && !double.IsNaN(mon.PendingTemp)) ? 1 : 0)
+                {
+                    case 1:
+                        t = mon.PendingTemp;
+                        y = mon.PendingPa0;
+                        x = mon.PendingPa1;
+                        liveOk = 1;
+                        break;
+                    default:
+                        break;
+                }
+            }
+            switch (PackU16(pack, ModbusRegisterMap.FitT0Addr, out rawT0) == 1 ? 1 : 0)
+            {
+                case 1:
+                    t0 = rawT0 / ModbusRegisterMap.FitT0Scale;
+                    t0 = (t0 > 0.0) ? t0 : 25.0;
+                    break;
+                default:
+                    break;
+            }
+            predOk = ((PackOpt(pack, ModbusRegisterMap.RefTcAmpHAddr, ModbusRegisterMap.OptAmpScale, out y25) == 1)
+                && (PackOpt(pack, ModbusRegisterMap.RefTcAHAddr, ModbusRegisterMap.OptAScale, out m) == 1)
+                && (PackOpt(pack, ModbusRegisterMap.RefTcBHAddr, ModbusRegisterMap.OptBScale, out n) == 1)
+                && (PackOpt(pack, ModbusRegisterMap.ActTcAmpHAddr, ModbusRegisterMap.OptAmpScale, out x25) == 1)
+                && (PackOpt(pack, ModbusRegisterMap.ActTcAHAddr, ModbusRegisterMap.OptAScale, out a) == 1)
+                && (PackOpt(pack, ModbusRegisterMap.ActTcBHAddr, ModbusRegisterMap.OptBScale, out b) == 1)) ? 1 : 0;
+            switch (predOk)
+            {
+                case 1:
+                    {
+                        double starY;
+                        double starX;
+                        TempCorr.AmpEval(TempCorr.ModeRat, 0.0, t, t0, y25, m, n, out yHat, out starY);
+                        TempCorr.AmpEval(TempCorr.ModeRat, 0.0, t, t0, x25, a, b, out xHat, out starX);
+                    }
+                    break;
+                default:
+                    break;
+            }
+            switch ((liveOk == 0) || (predOk == 0) ? 1 : 0)
+            {
+                case 1:
+                    msg = (liveOk == 0)
+                        ? "读不到当前温度或参考/测量，无法判断是否同一支传感器。仍要导入？"
+                        : "文件里没有通道系数，无法按当前温度推算参考/测量。仍要导入？";
+                    return (MessageBox.Show(msg, "导入标定包", MessageBoxButton.YesNo) == MessageBoxResult.Yes) ? 1 : 0;
+                default:
+                    break;
+            }
+            switch (AmpCloseWiz(y, yHat) == 1 ? 1 : 0)
+            {
+                case 1:
+                    switch (AmpCloseWiz(x, xHat) == 1 ? 1 : 0)
+                    {
+                        case 0:
+                            Note("参考相近，测量与推算差 "
+                                + (x - xHat).ToString("F1", CultureInfo.InvariantCulture)
+                                + "，测量受气体影响，仅提示");
+                            break;
+                        default:
+                            break;
+                    }
+                    return 1;
+                default:
+                    break;
+            }
+            msg = "当前温度 " + t.ToString("F2", CultureInfo.InvariantCulture) + "℃\n"
+                + "按文件通道公式推算后，参考与当前探头不一致。\n\n"
+                + "参考  当前 " + y.ToString("F0", CultureInfo.InvariantCulture)
+                + "    推算 " + yHat.ToString("F1", CultureInfo.InvariantCulture)
+                + "    差 " + (y - yHat).ToString("F1", CultureInfo.InvariantCulture) + "\n"
+                + "测量  当前 " + x.ToString("F0", CultureInfo.InvariantCulture)
+                + "    推算 " + xHat.ToString("F1", CultureInfo.InvariantCulture)
+                + "    差 " + (x - xHat).ToString("F1", CultureInfo.InvariantCulture) + "\n\n"
+                + "仍要导入？";
+            return (MessageBox.Show(msg, "导入标定包", MessageBoxButton.YesNo) == MessageBoxResult.Yes) ? 1 : 0;
+        }
+
+        private static int PackU16(t_ProbeCalPack pack, ushort addr, out ushort val)
+        {
+            int i;
+            val = 0;
+            switch ((pack == null) || (pack.Regs == null) ? 1 : 0)
+            {
+                case 1:
+                    return 0;
+                default:
+                    break;
+            }
+            for (i = 0; i < pack.Regs.Count; i++)
+            {
+                switch ((pack.Regs[i] != null) && (pack.Regs[i].Addr == addr) ? 1 : 0)
+                {
+                    case 1:
+                        val = pack.Regs[i].Val;
+                        return 1;
+                    default:
+                        break;
+                }
+            }
+            return 0;
+        }
+
+        private static int PackOpt(t_ProbeCalPack pack, ushort hiAddr, double scale, out double v)
+        {
+            ushort hi;
+            ushort lo;
+            int raw;
+            v = 0.0;
+            hi = 0;
+            lo = 0;
+            switch ((PackU16(pack, hiAddr, out hi) == 1)
+                && (PackU16(pack, (ushort)(hiAddr + 1), out lo) == 1) ? 1 : 0)
+            {
+                case 1:
+                    raw = TempCorr.PtcJoinI32(hi, lo);
+                    v = TempCorr.OptUnpack(raw, scale);
+                    return 1;
+                default:
+                    return 0;
+            }
+        }
+
+        private static int AmpCloseWiz(double live, double pred)
+        {
+            double tol;
+            double d;
+            switch ((double.IsNaN(live) || double.IsNaN(pred)) ? 1 : 0)
+            {
+                case 1:
+                    return 0;
+                default:
+                    d = Math.Abs(live - pred);
+                    tol = 0.015 * Math.Abs(pred);
+                    tol = (tol < 80.0) ? 80.0 : tol;
+                    return (d <= tol) ? 1 : 0;
+            }
         }
 
         private static void Tip(string s)

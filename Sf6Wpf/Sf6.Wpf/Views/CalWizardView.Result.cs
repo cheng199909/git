@@ -518,6 +518,7 @@ namespace Sf6.Wpf.Views
             pack.Note = "拟合结果。用单探头串口导入写回，不要经无线。只含已拟合的系数。";
             pack.Regs = new List<t_ProbeCalReg>();
             pack.Miss = new List<string>();
+            FillFitPackHead(pack);
             if (yOk == 1)
             {
                 AddFitI32(pack, ModbusRegisterMap.RefTcAmpHAddr, ModbusRegisterMap.RefTcAmpLAddr, "参考Y25", y0, ModbusRegisterMap.OptAmpScale);
@@ -554,6 +555,42 @@ namespace Sf6.Wpf.Views
             return pack;
         }
 
+        private void FillFitPackHead(t_ProbeCalPack pack)
+        {
+            ushort ym;
+            ushort day;
+            ushort hi;
+            ushort lo;
+            switch ((Hub == null) || (Hub.Proto == null) || !Hub.Proto.IsConnected ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            try
+            {
+                ym = (ushort)Hub.Proto.ReadHoldingRegister(ModbusRegisterMap.SnYmAddr);
+                day = (ushort)Hub.Proto.ReadHoldingRegister(ModbusRegisterMap.SnDayAddr);
+                hi = (ushort)Hub.Proto.ReadHoldingRegister(ModbusRegisterMap.SnHiAddr);
+                lo = (ushort)Hub.Proto.ReadHoldingRegister(ModbusRegisterMap.SnLoAddr);
+                pack.Sn = ProbeReg.Pr_Sn(ym, day, hi, lo);
+            }
+            catch
+            {
+                pack.Sn = "";
+            }
+            try
+            {
+                pack.ProbeVer = Hub.Proto.ReadHoldingRegister(ModbusRegisterMap.VerAddr).ToString(CultureInfo.InvariantCulture)
+                    + "." + Hub.Proto.ReadHoldingRegister(ModbusRegisterMap.Ver2Addr).ToString(CultureInfo.InvariantCulture);
+            }
+            catch
+            {
+                pack.ProbeVer = "";
+            }
+        }
+
         private static void AddFitU16(t_ProbeCalPack pack, ushort addr, string name, string group, ushort val)
         {
             t_ProbeCalReg row;
@@ -584,6 +621,14 @@ namespace Sf6.Wpf.Views
         {
             FollowView();
             PaintLive();
+            switch (ViewKind() == "A" ? 1 : 0)
+            {
+                case 1:
+                    ShowPtcGrid();
+                    break;
+                default:
+                    break;
+            }
             if ((force == 0) && (DateTime.Now < NextDraw))
             {
                 return;
@@ -699,6 +744,81 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
+            switch (GridPtc != null ? 1 : 0)
+            {
+                case 1:
+                    Grid.SetRowSpan(GridPtc, (kind == "A") ? 2 : 1);
+                    break;
+                default:
+                    break;
+            }
+            switch (GridPts != null ? 1 : 0)
+            {
+                case 1:
+                    Grid.SetRowSpan(GridPts, (kind == "C") ? 2 : 1);
+                    break;
+                default:
+                    break;
+            }
+            switch (GridDrift != null ? 1 : 0)
+            {
+                case 1:
+                    GridDrift.Visibility = (kind == "D") ? Visibility.Visible : Visibility.Collapsed;
+                    break;
+                default:
+                    break;
+            }
+            switch (BtnPtAll != null ? 1 : 0)
+            {
+                case 1:
+                    BtnPtAll.Visibility = ((kind == "A") || (kind == "C")) ? Visibility.Visible : Visibility.Collapsed;
+                    break;
+                default:
+                    break;
+            }
+            switch (BtnPtNone != null ? 1 : 0)
+            {
+                case 1:
+                    BtnPtNone.Visibility = ((kind == "A") || (kind == "C")) ? Visibility.Visible : Visibility.Collapsed;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void SetPtUseAll(bool use)
+        {
+            List<int> keys;
+            int i;
+            string kind;
+            kind = ViewKind();
+            switch (kind == "A" ? 1 : 0)
+            {
+                case 1:
+                    keys = ReadyPtcKeys();
+                    for (i = 0; i < keys.Count; i++)
+                    {
+                        Bins[keys[i]].Use = use;
+                    }
+                    ShowPtcGrid();
+                    RefitPtcKept();
+                    return;
+                default:
+                    break;
+            }
+            switch (kind == "C" ? 1 : 0)
+            {
+                case 1:
+                    for (i = 0; i < ChPts.Count; i++)
+                    {
+                        ChPts[i].Use = use;
+                    }
+                    ShowPtGrid();
+                    RefitKept();
+                    break;
+                default:
+                    break;
+            }
         }
 
         private List<int> ReadyPtcKeys()
@@ -747,12 +867,25 @@ namespace Sf6.Wpf.Views
             rows = new List<t_PtcPtRow>();
             for (i = 0; i < keys.Count; i++)
             {
+                double pred;
                 b = Bins[keys[i]];
                 row = new t_PtcPtRow();
                 row.Key = keys[i];
                 row.Temp = b.T.ToString("0.00", CultureInfo.InvariantCulture);
                 row.R = b.R.ToString("0.0", CultureInfo.InvariantCulture);
                 row.N = b.N;
+                switch (FitAOk == 1 ? 1 : 0)
+                {
+                    case 1:
+                        pred = TempCorr.PtcR(FitR25, FitAlpha, FitBeta, b.T);
+                        row.Fit = pred.ToString("0.0", CultureInfo.InvariantCulture);
+                        row.Err = (b.R - pred).ToString("0.0", CultureInfo.InvariantCulture);
+                        break;
+                    default:
+                        row.Fit = "—";
+                        row.Err = "—";
+                        break;
+                }
                 row.OnUse = OnPtcUse;
                 row.SetUse(b.Use);
                 rows.Add(row);
@@ -827,6 +960,8 @@ namespace Sf6.Wpf.Views
             public int Key;
             public string Temp { get; set; }
             public string R { get; set; }
+            public string Fit { get; set; }
+            public string Err { get; set; }
             public int N { get; set; }
             public Action<int, bool> OnUse;
             public bool Use

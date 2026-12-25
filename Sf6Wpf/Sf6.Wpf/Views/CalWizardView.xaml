@@ -234,7 +234,7 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="2*"/>
-                <RowDefinition Height="250"/>
+                <RowDefinition Height="280"/>
                 <RowDefinition Height="1.2*"/>
                 <RowDefinition Height="110"/>
             </Grid.RowDefinitions>
@@ -279,20 +279,27 @@
             <scott:WpfPlot x:Name="PlotCal" Grid.Row="2"/>
             <Grid Grid.Row="3" Margin="0,6,0,0">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="108"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
-            <DataGrid x:Name="GridPtc" Grid.Row="0"
+            <WrapPanel Grid.Row="0" Margin="0,0,0,4">
+                <Button x:Name="BtnPtAll" Content="全选" Style="{StaticResource NeutralBtn}" Click="BtnPtAll_Click" Margin="0,0,6,0"/>
+                <Button x:Name="BtnPtNone" Content="全不选" Style="{StaticResource NeutralBtn}" Click="BtnPtNone_Click"/>
+            </WrapPanel>
+            <DataGrid x:Name="GridPtc" Grid.Row="1"
                       AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column"
                       ToolTip="勾选参加 PTC 拟合的稳定温段。取消勾选后按剩下的点重新拟合。">
                 <DataGrid.Columns>
                     <DataGridCheckBoxColumn Header="参加" Binding="{Binding Use, UpdateSourceTrigger=PropertyChanged}" Width="52"/>
                     <DataGridTextColumn Header="TEC℃" Binding="{Binding Temp}" Width="70" IsReadOnly="True"/>
                     <DataGridTextColumn Header="PTC" Binding="{Binding R}" Width="*" IsReadOnly="True"/>
+                    <DataGridTextColumn Header="拟合" Binding="{Binding Fit}" Width="*" IsReadOnly="True"/>
+                    <DataGridTextColumn Header="差" Binding="{Binding Err}" Width="70" IsReadOnly="True"/>
                     <DataGridTextColumn Header="点数" Binding="{Binding N}" Width="52" IsReadOnly="True"/>
                 </DataGrid.Columns>
             </DataGrid>
-            <DataGrid x:Name="GridPts" Grid.Row="0" Visibility="Collapsed"
+            <DataGrid x:Name="GridPts" Grid.Row="1" Visibility="Collapsed"
                       AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column"
                       ToolTip="勾选参加拟合。只有 1 个点的档默认不勾，需要时再勾上。">
                 <DataGrid.Columns>
@@ -304,7 +311,7 @@
                     <DataGridTextColumn Header="浓度" Binding="{Binding Conc}" Width="*" IsReadOnly="True"/>
                 </DataGrid.Columns>
             </DataGrid>
-                <DataGrid x:Name="GridDrift" Grid.Row="1" Margin="0,4,0,0"
+                <DataGrid x:Name="GridDrift" Grid.Row="2" Margin="0,4,0,0" Visibility="Collapsed"
                           AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column" IsReadOnly="True"
                           ToolTip="原始 FA 用来拟合。两瓶以上拟合 z=b+K·FA₀ 后，FA′=(FA−b·ΔT)/(1+K·ΔT)。未拟合前，FA′ 先用该瓶自己的 z 拉回 T0。">
                     <DataGrid.Columns>

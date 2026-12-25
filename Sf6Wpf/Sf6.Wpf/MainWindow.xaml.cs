@@ -5227,27 +5227,39 @@ namespace Sf6.Wpf
                 default:
                     break;
             }
-            switch ((AmpClose(yLive, yHat) == 1) && (AmpClose(xLive, xHat) == 1) ? 1 : 0)
+            switch (AmpClose(yLive, yHat) == 1 ? 1 : 0)
             {
                 case 1:
-                    Log(title + " 参考/测量相近，直接导入  T="
-                        + t.ToString("F1", CultureInfo.InvariantCulture)
-                        + " 参考 " + yLive.ToString("F0", CultureInfo.InvariantCulture)
-                        + "/" + yHat.ToString("F0", CultureInfo.InvariantCulture)
-                        + " 测量 " + xLive.ToString("F0", CultureInfo.InvariantCulture)
-                        + "/" + xHat.ToString("F0", CultureInfo.InvariantCulture));
+                    switch (AmpClose(xLive, xHat) == 1 ? 1 : 0)
+                    {
+                        case 0:
+                            Log(title + " 参考相近，测量差 "
+                                + (xLive - xHat).ToString("F1", CultureInfo.InvariantCulture)
+                                + "，测量受气体影响，仅提示");
+                            Tip("参考相近，已按同一支传感器导入。测量与推算不一致，多半是气体不同。");
+                            break;
+                        default:
+                            Log(title + " 参考/测量相近，直接导入  T="
+                                + t.ToString("F1", CultureInfo.InvariantCulture)
+                                + " 参考 " + yLive.ToString("F0", CultureInfo.InvariantCulture)
+                                + "/" + yHat.ToString("F0", CultureInfo.InvariantCulture)
+                                + " 测量 " + xLive.ToString("F0", CultureInfo.InvariantCulture)
+                                + "/" + xHat.ToString("F0", CultureInfo.InvariantCulture));
+                            break;
+                    }
                     return 1;
                 default:
                     break;
             }
             msg = "当前温度 " + t.ToString("F2", CultureInfo.InvariantCulture) + "℃\n"
-                + "按文件通道公式推算后，参考/测量与当前探头不一致。\n\n"
+                + "按文件通道公式推算后，参考与当前探头不一致。\n\n"
                 + "参考  当前 " + yLive.ToString("F0", CultureInfo.InvariantCulture)
                 + "    推算 " + yHat.ToString("F1", CultureInfo.InvariantCulture)
                 + "    差 " + (yLive - yHat).ToString("F1", CultureInfo.InvariantCulture) + "\n"
                 + "测量  当前 " + xLive.ToString("F0", CultureInfo.InvariantCulture)
                 + "    推算 " + xHat.ToString("F1", CultureInfo.InvariantCulture)
-                + "    差 " + (xLive - xHat).ToString("F1", CultureInfo.InvariantCulture) + "\n\n"
+                + "    差 " + (xLive - xHat).ToString("F1", CultureInfo.InvariantCulture)
+                + "（测量受气体影响，仅供参考）\n\n"
                 + "仍要导入？";
             go = (MessageBox.Show(msg, title, MessageBoxButton.YesNo) == MessageBoxResult.Yes) ? 1 : 0;
             return go;
@@ -5379,6 +5391,102 @@ namespace Sf6.Wpf
                 && (PredAmp(TempCorr.ModeRat, t, t0, y25, m, n, out yHat) == 1)
                 && (PredAmp(TempCorr.ModeRat, t, t0, x25, a, b, out xHat) == 1)) ? 1 : 0;
             return AskAmpMatch("导入寄存器", liveOk, predOk, t, y, x, yHat, xHat);
+        }
+
+        private int ConfirmPackSensor(t_ProbeCalPack pack)
+        {
+            double t;
+            double y;
+            double x;
+            double yHat;
+            double xHat;
+            double t0;
+            double y25;
+            double m;
+            double n;
+            double x25;
+            double a;
+            double b;
+            ushort rawT0;
+            int liveOk;
+            int predOk;
+            t = double.NaN;
+            y = double.NaN;
+            x = double.NaN;
+            yHat = double.NaN;
+            xHat = double.NaN;
+            t0 = 25.0;
+            y25 = 0.0;
+            m = 0.0;
+            n = 0.0;
+            x25 = 0.0;
+            a = 0.0;
+            b = 0.0;
+            rawT0 = 0;
+            liveOk = ReadLiveYxt(out t, out y, out x);
+            switch (FindPackVal(pack, ModbusRegisterMap.FitT0Addr, out rawT0) == 1 ? 1 : 0)
+            {
+                case 1:
+                    t0 = rawT0 / ModbusRegisterMap.FitT0Scale;
+                    t0 = (t0 > 0.0) ? t0 : 25.0;
+                    break;
+                default:
+                    break;
+            }
+            predOk = ((JoinPackOpt(pack, ModbusRegisterMap.RefTcAmpHAddr, ModbusRegisterMap.OptAmpScale, out y25) == 1)
+                && (JoinPackOpt(pack, ModbusRegisterMap.RefTcAHAddr, ModbusRegisterMap.OptAScale, out m) == 1)
+                && (JoinPackOpt(pack, ModbusRegisterMap.RefTcBHAddr, ModbusRegisterMap.OptBScale, out n) == 1)
+                && (JoinPackOpt(pack, ModbusRegisterMap.ActTcAmpHAddr, ModbusRegisterMap.OptAmpScale, out x25) == 1)
+                && (JoinPackOpt(pack, ModbusRegisterMap.ActTcAHAddr, ModbusRegisterMap.OptAScale, out a) == 1)
+                && (JoinPackOpt(pack, ModbusRegisterMap.ActTcBHAddr, ModbusRegisterMap.OptBScale, out b) == 1)
+                && (PredAmp(TempCorr.ModeRat, t, t0, y25, m, n, out yHat) == 1)
+                && (PredAmp(TempCorr.ModeRat, t, t0, x25, a, b, out xHat) == 1)) ? 1 : 0;
+            return AskAmpMatch("导入标定包", liveOk, predOk, t, y, x, yHat, xHat);
+        }
+
+        private static int FindPackVal(t_ProbeCalPack pack, ushort addr, out ushort val)
+        {
+            int i;
+            val = 0;
+            switch ((pack == null) || (pack.Regs == null) ? 1 : 0)
+            {
+                case 1:
+                    return 0;
+                default:
+                    break;
+            }
+            for (i = 0; i < pack.Regs.Count; i++)
+            {
+                switch ((pack.Regs[i] != null) && (pack.Regs[i].Addr == addr) ? 1 : 0)
+                {
+                    case 1:
+                        val = pack.Regs[i].Val;
+                        return 1;
+                    default:
+                        break;
+                }
+            }
+            return 0;
+        }
+
+        private static int JoinPackOpt(t_ProbeCalPack pack, ushort hiAddr, double scale, out double v)
+        {
+            ushort hi;
+            ushort lo;
+            int raw;
+            v = 0.0;
+            hi = 0;
+            lo = 0;
+            switch ((FindPackVal(pack, hiAddr, out hi) == 1)
+                && (FindPackVal(pack, (ushort)(hiAddr + 1), out lo) == 1) ? 1 : 0)
+            {
+                case 1:
+                    raw = TempCorr.PtcJoinI32(hi, lo);
+                    v = TempCorr.OptUnpack(raw, scale);
+                    return 1;
+                default:
+                    return 0;
+            }
         }
 
         private void ApplyRegPtcFromFile(t_RegFile file)
@@ -10049,6 +10157,14 @@ namespace Sf6.Wpf
                 Tip("打开标定包失败: " + ex.Message);
                 return;
             }
+            switch (ConfirmPackSensor(pack))
+            {
+                case 0:
+                    Tip("已放弃导入标定包");
+                    return;
+                default:
+                    break;
+            }
             go = MessageBox.Show(
                 "将把下列标定写回当前探头（回读校验）：\n"
                 + ProbeCalPack.Summary(pack) + "\n\n"
@@ -10303,8 +10419,8 @@ namespace Sf6.Wpf
             int i;
             int ok;
             keys = NewRegOn()
-                ? new[] { "filt", "lockin", "adr", "pwm", "zero", "span", "fitt0", "cmodel", "zerobias", "ktyr", "ktya", "ktybh", "ktybl" }
-                : new[] { "filt", "lockin", "adr", "pwm", "zero", "span", "fitgain", "fitt0", "cmodel", "ctrim", "fitalpha", "zerobias", "ktyr", "ktya", "ktybh", "ktybl" };
+                ? new[] { "filt", "lockin", "adr", "pwm", "zero", "span", "fitt0", "cmodel", "seglow", "zerobias", "ktyr", "ktya", "ktybh", "ktybl" }
+                : new[] { "filt", "lockin", "adr", "pwm", "zero", "span", "fitgain", "fitt0", "cmodel", "seglow", "ctrim", "fitalpha", "zerobias", "ktyr", "ktya", "ktybh", "ktybl" };
             xs = new List<t_RegW>();
             for (i = 0; i < keys.Length; i++)
             {
