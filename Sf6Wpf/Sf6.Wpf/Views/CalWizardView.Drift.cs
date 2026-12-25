@@ -48,10 +48,37 @@ namespace Sf6.Wpf.Views
             public int N;
             public double Z;
             public double Fa0;
+            public bool Use = true;
         }
 
         public sealed class t_DriftShow
         {
+            private bool _use;
+            private int _mute;
+            public int Index;
+            public Action<int, bool> OnUse;
+            public bool Use
+            {
+                get { return _use; }
+                set
+                {
+                    if (_use == value)
+                    {
+                        return;
+                    }
+                    _use = value;
+                    if ((_mute == 0) && (OnUse != null))
+                    {
+                        OnUse(Index, value);
+                    }
+                }
+            }
+            public void SetUse(bool v)
+            {
+                _mute = 1;
+                _use = v;
+                _mute = 0;
+            }
             public string Gas { get; set; }
             public string Target { get; set; }
             public string Temp { get; set; }
@@ -604,7 +631,7 @@ namespace Sf6.Wpf.Views
             tMax = 0.0;
             for (i = 0; i < DriftPts.Count; i++)
             {
-                switch (SameGas(DriftPts[i].Gas, gas) && !double.IsNaN(DriftPts[i].Fa) && !double.IsNaN(DriftPts[i].T) ? 1 : 0)
+                switch (DriftPts[i].Use && SameGas(DriftPts[i].Gas, gas) && !double.IsNaN(DriftPts[i].Fa) && !double.IsNaN(DriftPts[i].T) ? 1 : 0)
                 {
                     case 1:
                         ts[m] = DriftPts[i].T;
@@ -806,6 +833,9 @@ namespace Sf6.Wpf.Views
             {
                 pt = DriftPts[i];
                 row = new t_DriftShow();
+                row.Index = i;
+                row.OnUse = OnDriftUse;
+                row.SetUse(pt.Use);
                 row.Gas = GasLabel(pt.Gas);
                 row.Target = pt.Target.ToString("0.##", CultureInfo.InvariantCulture);
                 row.Temp = FmtNum(pt.T, "0.00");
@@ -830,6 +860,22 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
+        }
+
+        private void OnDriftUse(int index, bool use)
+        {
+            switch ((index < 0) || (index >= DriftPts.Count) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    break;
+            }
+            DriftPts[index].Use = use;
+            Note(GasLabel(DriftPts[index].Gas) + " "
+                + DriftPts[index].T.ToString("0.00", CultureInfo.InvariantCulture)
+                + "℃ " + (use ? "参加拟合" : "不参加拟合"));
+            FitDriftClose(0);
         }
 
         private void DrawDrift(Plot plot)
@@ -863,7 +909,7 @@ namespace Sf6.Wpf.Views
                 fa = new List<double>();
                 for (i = 0; i < DriftPts.Count; i++)
                 {
-                    switch (SameGas(DriftPts[i].Gas, seen[g]) && !double.IsNaN(DriftPts[i].T) && !double.IsNaN(DriftPts[i].Fa) ? 1 : 0)
+                    switch (DriftPts[i].Use && SameGas(DriftPts[i].Gas, seen[g]) && !double.IsNaN(DriftPts[i].T) && !double.IsNaN(DriftPts[i].Fa) ? 1 : 0)
                     {
                         case 1:
                             tx.Add(DriftPts[i].T);
@@ -1057,7 +1103,7 @@ namespace Sf6.Wpf.Views
             n = 0;
             for (i = 0; i < DriftPts.Count; i++)
             {
-                switch (SameGas(DriftPts[i].Gas, gas) ? 1 : 0)
+                switch (DriftPts[i].Use && SameGas(DriftPts[i].Gas, gas) ? 1 : 0)
                 {
                     case 1:
                         n++;
@@ -1074,7 +1120,7 @@ namespace Sf6.Wpf.Views
             int i;
             for (i = 0; i < DriftPts.Count; i++)
             {
-                switch (SameGas(DriftPts[i].Gas, gas) && !double.IsNaN(DriftPts[i].Z) ? 1 : 0)
+                switch (DriftPts[i].Use && SameGas(DriftPts[i].Gas, gas) && !double.IsNaN(DriftPts[i].Z) ? 1 : 0)
                 {
                     case 1:
                         return i;

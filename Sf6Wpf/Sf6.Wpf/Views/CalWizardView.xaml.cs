@@ -593,7 +593,23 @@ namespace Sf6.Wpf.Views
 
         private void BtnDropStep_Click(object sender, RoutedEventArgs e)
         {
-            switch (InASweep() || (ViewKind() == "A") ? 1 : 0)
+            switch (InASweep() ? 1 : 0)
+            {
+                case 1:
+                    DropAStep();
+                    return;
+                default:
+                    break;
+            }
+            switch ((InCSweep() || InDSweep()) ? 1 : 0)
+            {
+                case 1:
+                    DropCStep();
+                    return;
+                default:
+                    break;
+            }
+            switch (ViewKind() == "A" ? 1 : 0)
             {
                 case 1:
                     DropAStep();
@@ -606,7 +622,23 @@ namespace Sf6.Wpf.Views
 
         private void BtnDropFirst_Click(object sender, RoutedEventArgs e)
         {
-            switch (InASweep() || (ViewKind() == "A") ? 1 : 0)
+            switch (InASweep() ? 1 : 0)
+            {
+                case 1:
+                    DropPtcFirst();
+                    return;
+                default:
+                    break;
+            }
+            switch ((InCSweep() || InDSweep()) ? 1 : 0)
+            {
+                case 1:
+                    DropFirstSaved();
+                    return;
+                default:
+                    break;
+            }
+            switch (ViewKind() == "A" ? 1 : 0)
             {
                 case 1:
                     DropPtcFirst();
@@ -1190,6 +1222,22 @@ namespace Sf6.Wpf.Views
             Tick.Stop();
             AskGas(0, "");
             SetPhase("全部完成。手动页仍可复查；写探头请确认寄存器。");
+            switch (((FitYOk == 1) || (FitXOk == 1)) && (FitBOk == 0) ? 1 : 0)
+            {
+                case 1:
+                    Note("通道已拟合。下一步：左侧浓度区先抓零点，再采标气，再拟合 a/b/c。");
+                    switch (LblPrompt != null ? 1 : 0)
+                    {
+                        case 1:
+                            LblPrompt.Text = "通道已拟合。请到左侧「浓度（手动）」抓零点、采点、拟合 a/b/c。";
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                default:
+                    break;
+            }
             Note("=== 标定流程结束 ===");
             SyncCal();
         }
@@ -3234,7 +3282,11 @@ namespace Sf6.Wpf.Views
                 case 1:
                     ask = ask + "通道 T0=" + T0C.ToString("0.00", CultureInfo.InvariantCulture)
                         + "℃  Y25=" + m.Pa0Y0.ToString("0.0", CultureInfo.InvariantCulture)
-                        + "  X25=" + m.Pa1X0.ToString("0.0", CultureInfo.InvariantCulture) + "\n";
+                        + "  m=" + m.Pa0K1.ToString("G6", CultureInfo.InvariantCulture)
+                        + "  n=" + m.Pa0K2.ToString("G6", CultureInfo.InvariantCulture)
+                        + "  X25=" + m.Pa1X0.ToString("0.0", CultureInfo.InvariantCulture)
+                        + "  a=" + m.Pa1K1.ToString("G6", CultureInfo.InvariantCulture)
+                        + "  b=" + m.Pa1K2.ToString("G6", CultureInfo.InvariantCulture) + "\n";
                     break;
                 default:
                     break;
@@ -3259,6 +3311,7 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
+            ask = ask + WriteDiffNote();
             switch (MessageBox.Show(ask, "写入探头", MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK ? 1 : 0)
             {
                 case 0:

@@ -211,6 +211,9 @@ namespace Sf6.Wpf.Views
             rows = new List<t_CalPtRow>();
             for (i = 0; i < ChPts.Count; i++)
             {
+                double yHat;
+                double xHat;
+                double star;
                 row = new t_CalPtRow();
                 row.Index = i;
                 row.Temp = ChPts[i].T.ToString("0.00", CultureInfo.InvariantCulture);
@@ -218,6 +221,37 @@ namespace Sf6.Wpf.Views
                 row.Ref = ChPts[i].Y.ToString("0", CultureInfo.InvariantCulture);
                 row.Act = ChPts[i].X.ToString("0", CultureInfo.InvariantCulture);
                 row.Conc = double.IsNaN(ChPts[i].C) ? "—" : ChPts[i].C.ToString("0.00", CultureInfo.InvariantCulture);
+                yHat = double.NaN;
+                xHat = double.NaN;
+                switch (FitYOk == 1 ? 1 : 0)
+                {
+                    case 1:
+                        TempCorr.AmpEval(TempCorr.ModeRat, ChPts[i].Y, ChPts[i].T, T0C, FitY0, FitY1, FitY2, out yHat, out star);
+                        break;
+                    default:
+                        break;
+                }
+                switch (FitXOk == 1 ? 1 : 0)
+                {
+                    case 1:
+                        TempCorr.AmpEval(TempCorr.ModeRat, ChPts[i].X, ChPts[i].T, T0C, FitX0, FitX1, FitX2, out xHat, out star);
+                        break;
+                    default:
+                        break;
+                }
+                row.YFit = double.IsNaN(yHat) ? "—" : yHat.ToString("0.0", CultureInfo.InvariantCulture);
+                row.YErr = double.IsNaN(yHat) ? "—" : (ChPts[i].Y - yHat).ToString("0.0", CultureInfo.InvariantCulture);
+                row.XFit = double.IsNaN(xHat) ? "—" : xHat.ToString("0.0", CultureInfo.InvariantCulture);
+                row.XErr = double.IsNaN(xHat) ? "—" : (ChPts[i].X - xHat).ToString("0.0", CultureInfo.InvariantCulture);
+                switch (ChPts[i].N < 2 ? 1 : 0)
+                {
+                    case 1:
+                        row.State = ChPts[i].Use ? "单点已参加" : "单点未参加";
+                        break;
+                    default:
+                        row.State = ChPts[i].Use ? "已参加" : "未参加";
+                        break;
+                }
                 row.OnUse = OnPtUse;
                 row.SetUse(ChPts[i].Use);
                 rows.Add(row);
@@ -248,6 +282,11 @@ namespace Sf6.Wpf.Views
             public string Ref { get; set; }
             public string Act { get; set; }
             public string Conc { get; set; }
+            public string YFit { get; set; }
+            public string YErr { get; set; }
+            public string XFit { get; set; }
+            public string XErr { get; set; }
+            public string State { get; set; }
             public Action<int, bool> OnUse;
             public bool Use
             {
@@ -771,7 +810,7 @@ namespace Sf6.Wpf.Views
             switch (BtnPtAll != null ? 1 : 0)
             {
                 case 1:
-                    BtnPtAll.Visibility = ((kind == "A") || (kind == "C")) ? Visibility.Visible : Visibility.Collapsed;
+                    BtnPtAll.Visibility = ((kind == "A") || (kind == "C") || (kind == "D")) ? Visibility.Visible : Visibility.Collapsed;
                     break;
                 default:
                     break;
@@ -779,7 +818,7 @@ namespace Sf6.Wpf.Views
             switch (BtnPtNone != null ? 1 : 0)
             {
                 case 1:
-                    BtnPtNone.Visibility = ((kind == "A") || (kind == "C")) ? Visibility.Visible : Visibility.Collapsed;
+                    BtnPtNone.Visibility = ((kind == "A") || (kind == "C") || (kind == "D")) ? Visibility.Visible : Visibility.Collapsed;
                     break;
                 default:
                     break;
@@ -819,6 +858,19 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
+            switch (kind == "D" ? 1 : 0)
+            {
+                case 1:
+                    for (i = 0; i < DriftPts.Count; i++)
+                    {
+                        DriftPts[i].Use = use;
+                    }
+                    ShowDrift();
+                    FitDriftClose(0);
+                    break;
+                default:
+                    break;
+            }
         }
 
         private List<int> ReadyPtcKeys()
@@ -854,7 +906,6 @@ namespace Sf6.Wpf.Views
             List<t_PtcPtRow> rows;
             List<int> keys;
             t_PtcPtRow row;
-            t_Bin b;
             int i;
             switch (GridPtc != null ? 1 : 0)
             {
@@ -864,33 +915,68 @@ namespace Sf6.Wpf.Views
                     break;
             }
             keys = ReadyPtcKeys();
+            rows = GridPtc.ItemsSource as List<t_PtcPtRow>;
+            switch ((rows != null) && (rows.Count == keys.Count) && (PtcKeysSame(rows, keys) == 1) ? 1 : 0)
+            {
+                case 1:
+                    for (i = 0; i < keys.Count; i++)
+                    {
+                        FillPtcRow(rows[i], keys[i]);
+                    }
+                    GridPtc.Items.Refresh();
+                    return;
+                default:
+                    break;
+            }
             rows = new List<t_PtcPtRow>();
             for (i = 0; i < keys.Count; i++)
             {
-                double pred;
-                b = Bins[keys[i]];
                 row = new t_PtcPtRow();
-                row.Key = keys[i];
-                row.Temp = b.T.ToString("0.00", CultureInfo.InvariantCulture);
-                row.R = b.R.ToString("0.0", CultureInfo.InvariantCulture);
-                row.N = b.N;
-                switch (FitAOk == 1 ? 1 : 0)
-                {
-                    case 1:
-                        pred = TempCorr.PtcR(FitR25, FitAlpha, FitBeta, b.T);
-                        row.Fit = pred.ToString("0.0", CultureInfo.InvariantCulture);
-                        row.Err = (b.R - pred).ToString("0.0", CultureInfo.InvariantCulture);
-                        break;
-                    default:
-                        row.Fit = "—";
-                        row.Err = "—";
-                        break;
-                }
-                row.OnUse = OnPtcUse;
-                row.SetUse(b.Use);
+                FillPtcRow(row, keys[i]);
                 rows.Add(row);
             }
             GridPtc.ItemsSource = rows;
+        }
+
+        private static int PtcKeysSame(List<t_PtcPtRow> rows, List<int> keys)
+        {
+            int i;
+            for (i = 0; i < keys.Count; i++)
+            {
+                switch (rows[i].Key == keys[i] ? 1 : 0)
+                {
+                    case 0:
+                        return 0;
+                    default:
+                        break;
+                }
+            }
+            return 1;
+        }
+
+        private void FillPtcRow(t_PtcPtRow row, int key)
+        {
+            t_Bin b;
+            double pred;
+            b = Bins[key];
+            row.Key = key;
+            row.Temp = b.T.ToString("0.00", CultureInfo.InvariantCulture);
+            row.R = b.R.ToString("0.0", CultureInfo.InvariantCulture);
+            row.N = b.N;
+            switch (FitAOk == 1 ? 1 : 0)
+            {
+                case 1:
+                    pred = TempCorr.PtcR(FitR25, FitAlpha, FitBeta, b.T);
+                    row.Fit = pred.ToString("0.0", CultureInfo.InvariantCulture);
+                    row.Err = (b.R - pred).ToString("0.0", CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    row.Fit = "—";
+                    row.Err = "—";
+                    break;
+            }
+            row.OnUse = OnPtcUse;
+            row.SetUse(b.Use);
         }
 
         private void OnPtcUse(int key, bool use)
@@ -1070,19 +1156,43 @@ namespace Sf6.Wpf.Views
             rs = new double[n];
             kc = 0;
             kr = 0;
-            sb.Append("档  红外℃  参考  测量  比值  浓度  点数\r\n");
+            sb.Append("档  红外℃  参考  测量  比值  浓度  点数  参考差  测量差  参加\r\n");
             for (i = 0; i < n; i++)
             {
+                double yHat;
+                double xHat;
+                double star;
                 ys[i] = ChPts[i].Y;
                 xs[i] = ChPts[i].X;
                 ratio = (Math.Abs(ChPts[i].Y) < 1.0e-6) ? double.NaN : (ChPts[i].X / ChPts[i].Y);
+                yHat = double.NaN;
+                xHat = double.NaN;
+                switch (FitYOk == 1 ? 1 : 0)
+                {
+                    case 1:
+                        TempCorr.AmpEval(TempCorr.ModeRat, ChPts[i].Y, ChPts[i].T, T0C, FitY0, FitY1, FitY2, out yHat, out star);
+                        break;
+                    default:
+                        break;
+                }
+                switch (FitXOk == 1 ? 1 : 0)
+                {
+                    case 1:
+                        TempCorr.AmpEval(TempCorr.ModeRat, ChPts[i].X, ChPts[i].T, T0C, FitX0, FitX1, FitX2, out xHat, out star);
+                        break;
+                    default:
+                        break;
+                }
                 sb.Append((i + 1).ToString(CultureInfo.InvariantCulture)).Append("  ");
                 sb.Append(ChPts[i].T.ToString("0.00", CultureInfo.InvariantCulture)).Append("  ");
                 sb.Append(ChPts[i].Y.ToString("0", CultureInfo.InvariantCulture)).Append("  ");
                 sb.Append(ChPts[i].X.ToString("0", CultureInfo.InvariantCulture)).Append("  ");
                 sb.Append(double.IsNaN(ratio) ? "—" : ratio.ToString("0.0000", CultureInfo.InvariantCulture)).Append("  ");
                 sb.Append(double.IsNaN(ChPts[i].C) ? "—" : ChPts[i].C.ToString("0.00", CultureInfo.InvariantCulture)).Append("  ");
-                sb.Append(ChPts[i].N.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+                sb.Append(ChPts[i].N.ToString(CultureInfo.InvariantCulture)).Append("  ");
+                sb.Append(double.IsNaN(yHat) ? "—" : (ChPts[i].Y - yHat).ToString("0.0", CultureInfo.InvariantCulture)).Append("  ");
+                sb.Append(double.IsNaN(xHat) ? "—" : (ChPts[i].X - xHat).ToString("0.0", CultureInfo.InvariantCulture)).Append("  ");
+                sb.Append(ChPts[i].Use ? "是" : "否").Append("\r\n");
                 if (!double.IsNaN(ChPts[i].C))
                 {
                     cs[kc] = ChPts[i].C;
@@ -1208,14 +1318,26 @@ namespace Sf6.Wpf.Views
             }
             r = new double[n];
             t = new double[n];
-            sb.Append("档  TEC℃  PTC  点数  参加\r\n");
+            sb.Append("档  TEC℃  PTC  拟合  差  点数  参加\r\n");
             for (i = 0; i < n; i++)
             {
+                double pred;
                 t[i] = rows[i].T;
                 r[i] = rows[i].R;
                 sb.Append((i + 1).ToString(CultureInfo.InvariantCulture)).Append("  ");
                 sb.Append(rows[i].T.ToString("0.00", CultureInfo.InvariantCulture)).Append("  ");
                 sb.Append(rows[i].R.ToString("0.0", CultureInfo.InvariantCulture)).Append("  ");
+                switch (FitAOk == 1 ? 1 : 0)
+                {
+                    case 1:
+                        pred = TempCorr.PtcR(FitR25, FitAlpha, FitBeta, rows[i].T);
+                        sb.Append(pred.ToString("0.0", CultureInfo.InvariantCulture)).Append("  ");
+                        sb.Append((rows[i].R - pred).ToString("0.0", CultureInfo.InvariantCulture)).Append("  ");
+                        break;
+                    default:
+                        sb.Append("—  —  ");
+                        break;
+                }
                 sb.Append(rows[i].N.ToString(CultureInfo.InvariantCulture)).Append("  ");
                 sb.Append(rows[i].Use ? "是" : "否").Append("\r\n");
             }
@@ -2121,6 +2243,55 @@ namespace Sf6.Wpf.Views
             {
                 Hub.Cfg.IrFixHist.RemoveAt(Hub.Cfg.IrFixHist.Count - 1);
             }
+        }
+
+        private string WriteDiffNote()
+        {
+            StringBuilder sb;
+            int i;
+            int n;
+            ShowRegs(LastPack);
+            sb = new StringBuilder();
+            n = 0;
+            for (i = 0; i < RegRows.Count; i++)
+            {
+                switch ((RegRows[i] != null) && (RegRows[i].Bad == 1)
+                    && !string.IsNullOrEmpty(RegRows[i].Fit) ? 1 : 0)
+                {
+                    case 1:
+                        switch (n == 0 ? 1 : 0)
+                        {
+                            case 1:
+                                sb.Append("与探头当前值不同：\n");
+                                break;
+                            default:
+                                break;
+                        }
+                        sb.Append(RegRows[i].Name).Append(" 拟合 ").Append(RegRows[i].Fit);
+                        switch (string.IsNullOrEmpty(RegRows[i].Read) ? 1 : 0)
+                        {
+                            case 0:
+                                sb.Append("  探头 ").Append(RegRows[i].Read);
+                                break;
+                            default:
+                                break;
+                        }
+                        sb.Append("\n");
+                        n++;
+                        break;
+                    default:
+                        break;
+                }
+            }
+            switch (n == 0 ? 1 : 0)
+            {
+                case 1:
+                    sb.Append("已读到的探头值与本次拟合一致，或尚未读取寄存器。\n");
+                    break;
+                default:
+                    break;
+            }
+            return sb.ToString();
         }
 
         private void ShowRegs(t_ProbeCalPack pack)

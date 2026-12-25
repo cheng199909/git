@@ -80,6 +80,8 @@
                                     <Label Content="台阶数" Width="100"/>
                                     <TextBox x:Name="TxtASteps" Text="11"/>
                                 </DockPanel>
+                                <Expander Header="高级" Margin="0,4,0,0">
+                                    <StackPanel>
                                 <DockPanel>
                                     <Label Content="停留秒" Width="100"/>
                                     <TextBox x:Name="TxtAHold" Text="240"/>
@@ -92,6 +94,8 @@
                                     <Label Content="温段最少点" Width="100"/>
                                     <TextBox x:Name="TxtABin" Text="40"/>
                                 </DockPanel>
+                                    </StackPanel>
+                                </Expander>
                             </StackPanel>
                         </GroupBox>
 
@@ -142,6 +146,8 @@
                                     <Label Content="台阶数" Width="100"/>
                                     <TextBox x:Name="TxtCSteps" Text="11"/>
                                 </DockPanel>
+                                <Expander Header="高级" Margin="0,4,0,0">
+                                    <StackPanel>
                                 <DockPanel>
                                     <Label Content="停留秒" Width="100"/>
                                     <TextBox x:Name="TxtCHold" Text="240"/>
@@ -160,6 +166,8 @@
                                     <TextBox x:Name="TxtCOver" Text="0.8"
                                              ToolTip="TEC 温度达到目标加此值才关闭。小于 0.5 时按 0.5 处理，避免一到目标就关。"/>
                                 </DockPanel>
+                                    </StackPanel>
+                                </Expander>
                             </StackPanel>
                         </GroupBox>
 
@@ -187,6 +195,8 @@
                                     <Label Content="台阶数" Width="100"/>
                                     <TextBox x:Name="TxtDSteps" Text="4"/>
                                 </DockPanel>
+                                <Expander Header="高级" Margin="0,4,0,0">
+                                    <StackPanel>
                                 <DockPanel>
                                     <Label Content="停留秒" Width="100"/>
                                     <TextBox x:Name="TxtDHold" Text="240"/>
@@ -203,6 +213,8 @@
                                     <Label Content="回开 ℃" Width="100"/>
                                     <TextBox x:Name="TxtDBack" Text="0.5" ToolTip="关掉之后，TEC 温度低于目标减去此值再打开，并继续按目标控温。"/>
                                 </DockPanel>
+                                    </StackPanel>
+                                </Expander>
                                 <WrapPanel Margin="0,4,0,0">
                                     <Button Content="保存温漂 CSV" Style="{StaticResource NeutralBtn}" Click="BtnSaveDrift_Click"/>
                                 </WrapPanel>
@@ -234,9 +246,9 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="2*"/>
-                <RowDefinition Height="280"/>
-                <RowDefinition Height="1.2*"/>
-                <RowDefinition Height="110"/>
+                <RowDefinition Height="300"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <DockPanel Grid.Row="0" Margin="0,0,0,6">
                 <ComboBox x:Name="CmbView" Width="180" DockPanel.Dock="Right" SelectionChanged="CmbView_Changed">
@@ -307,32 +319,37 @@
                     <DataGridTextColumn Header="温度℃" Binding="{Binding Temp}" Width="70" IsReadOnly="True"/>
                     <DataGridTextColumn Header="点数" Binding="{Binding N}" Width="52" IsReadOnly="True"/>
                     <DataGridTextColumn Header="参考" Binding="{Binding Ref}" Width="*" IsReadOnly="True"/>
+                    <DataGridTextColumn Header="参考差" Binding="{Binding YErr}" Width="64" IsReadOnly="True"/>
                     <DataGridTextColumn Header="测量" Binding="{Binding Act}" Width="*" IsReadOnly="True"/>
+                    <DataGridTextColumn Header="测量差" Binding="{Binding XErr}" Width="64" IsReadOnly="True"/>
                     <DataGridTextColumn Header="浓度" Binding="{Binding Conc}" Width="*" IsReadOnly="True"/>
+                    <DataGridTextColumn Header="状态" Binding="{Binding State}" Width="80" IsReadOnly="True"/>
                 </DataGrid.Columns>
             </DataGrid>
                 <DataGrid x:Name="GridDrift" Grid.Row="2" Margin="0,4,0,0" Visibility="Collapsed"
-                          AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column" IsReadOnly="True"
-                          ToolTip="原始 FA 用来拟合。两瓶以上拟合 z=b+K·FA₀ 后，FA′=(FA−b·ΔT)/(1+K·ΔT)。未拟合前，FA′ 先用该瓶自己的 z 拉回 T0。">
+                          AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column"
+                          ToolTip="勾选参加温漂拟合。原始 FA 用来拟合。两瓶以上拟合 z=b+K·FA₀ 后，FA′=(FA−b·ΔT)/(1+K·ΔT)。未拟合前，FA′ 先用该瓶自己的 z 拉回 T0。">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="标气" Binding="{Binding Gas}" Width="64"/>
-                        <DataGridTextColumn Header="目标℃" Binding="{Binding Target}" Width="64"/>
-                        <DataGridTextColumn Header="探头℃" Binding="{Binding Temp}" Width="64"/>
-                        <DataGridTextColumn Header="TEC℃" Binding="{Binding Tec}" Width="64"/>
-                        <DataGridTextColumn Header="参考" Binding="{Binding Ref}" Width="72"/>
-                        <DataGridTextColumn Header="测量" Binding="{Binding Act}" Width="72"/>
-                        <DataGridTextColumn Header="比值" Binding="{Binding Ratio}" Width="72"/>
-                        <DataGridTextColumn Header="FA" Binding="{Binding Fa}" Width="80"/>
-                        <DataGridTextColumn Header="归一FA" Binding="{Binding FaN}" Width="80"/>
-                        <DataGridTextColumn Header="FA′" Binding="{Binding FaP}" Width="80"/>
-                        <DataGridTextColumn Header="浓度" Binding="{Binding Conc}" Width="64"/>
-                        <DataGridTextColumn Header="点数" Binding="{Binding N}" Width="48"/>
-                        <DataGridTextColumn Header="z" Binding="{Binding Z}" Width="80"/>
-                        <DataGridTextColumn Header="FA0" Binding="{Binding Fa0}" Width="80"/>
+                        <DataGridCheckBoxColumn Header="参加" Binding="{Binding Use, UpdateSourceTrigger=PropertyChanged}" Width="52"/>
+                        <DataGridTextColumn Header="标气" Binding="{Binding Gas}" Width="64" IsReadOnly="True"/>
+                        <DataGridTextColumn Header="目标℃" Binding="{Binding Target}" Width="64" IsReadOnly="True"/>
+                        <DataGridTextColumn Header="探头℃" Binding="{Binding Temp}" Width="64" IsReadOnly="True"/>
+                        <DataGridTextColumn Header="TEC℃" Binding="{Binding Tec}" Width="64" IsReadOnly="True"/>
+                        <DataGridTextColumn Header="参考" Binding="{Binding Ref}" Width="72" IsReadOnly="True"/>
+                        <DataGridTextColumn Header="测量" Binding="{Binding Act}" Width="72" IsReadOnly="True"/>
+                        <DataGridTextColumn Header="比值" Binding="{Binding Ratio}" Width="72" IsReadOnly="True"/>
+                        <DataGridTextColumn Header="FA" Binding="{Binding Fa}" Width="80" IsReadOnly="True"/>
+                        <DataGridTextColumn Header="归一FA" Binding="{Binding FaN}" Width="80" IsReadOnly="True"/>
+                        <DataGridTextColumn Header="FA′" Binding="{Binding FaP}" Width="80" IsReadOnly="True"/>
+                        <DataGridTextColumn Header="浓度" Binding="{Binding Conc}" Width="64" IsReadOnly="True"/>
+                        <DataGridTextColumn Header="点数" Binding="{Binding N}" Width="48" IsReadOnly="True"/>
+                        <DataGridTextColumn Header="z" Binding="{Binding Z}" Width="80" IsReadOnly="True"/>
+                        <DataGridTextColumn Header="FA0" Binding="{Binding Fa0}" Width="80" IsReadOnly="True"/>
                     </DataGrid.Columns>
                 </DataGrid>
             </Grid>
-            <DataGrid x:Name="GridReg" Grid.Row="4" Margin="0,8,0,0" AutoGenerateColumns="False"
+            <Expander Grid.Row="4" Header="寄存器对照" IsExpanded="True" Margin="0,8,0,0">
+            <DataGrid x:Name="GridReg" MaxHeight="180" AutoGenerateColumns="False"
                       IsReadOnly="True" CanUserAddRows="False" HeadersVisibility="Column">
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="组" Binding="{Binding Group}" Width="70"/>
@@ -353,9 +370,12 @@
                     </Style>
                 </DataGrid.RowStyle>
             </DataGrid>
-            <TextBox x:Name="TxtLog" Grid.Row="5" Margin="0,8,0,0" IsReadOnly="True" TextWrapping="Wrap"
+            </Expander>
+            <Expander Grid.Row="5" Header="日志" IsExpanded="True" Margin="0,8,0,0">
+            <TextBox x:Name="TxtLog" Height="110" IsReadOnly="True" TextWrapping="Wrap"
                      AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
                      FontFamily="Consolas" FontSize="12"/>
+            </Expander>
         </Grid>
     </Grid>
 </UserControl>
