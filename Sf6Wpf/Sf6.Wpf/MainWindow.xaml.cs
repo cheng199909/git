@@ -13696,25 +13696,13 @@ namespace Sf6.Wpf
 
         private static void ShowRead(FrameworkElement box, CheckBox chk)
         {
-            Visibility vis;
-            Border card;
             switch (box == null ? 1 : 0)
             {
                 case 1:
                     return;
                 default:
-                    vis = ((chk != null) && (chk.IsChecked == true))
+                    box.Visibility = ((chk != null) && (chk.IsChecked == true))
                         ? Visibility.Visible : Visibility.Collapsed;
-                    box.Visibility = vis;
-                    card = box.Parent as Border;
-                    switch (card != null ? 1 : 0)
-                    {
-                        case 1:
-                            card.Visibility = vis;
-                            break;
-                        default:
-                            break;
-                    }
                     break;
             }
         }
