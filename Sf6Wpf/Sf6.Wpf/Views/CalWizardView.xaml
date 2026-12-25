@@ -219,7 +219,8 @@
                             <Button x:Name="BtnAbort" Content="中止" Style="{StaticResource DangerBtn}" Click="BtnAbort_Click"/>
                             <Button x:Name="BtnDropStep" Content="丢掉本档" Style="{StaticResource NeutralBtn}" Click="BtnDropStep_Click"/>
                             <Button x:Name="BtnDropFirst" Content="丢掉最早一档" Style="{StaticResource NeutralBtn}" Click="BtnDropFirst_Click"/>
-                            <Button x:Name="BtnFitNow" Content="用已有点拟合" Style="{StaticResource OkBtn}" Click="BtnFitNow_Click"/>
+                            <Button x:Name="BtnFitNow" Content="用已有点拟合" Style="{StaticResource OkBtn}" Click="BtnFitNow_Click"
+                                    ToolTip="用当前已稳住的档先拟合看看。扫温还在进行时只预览，后面的档继续采。"/>
                         </WrapPanel>
                         <ProgressBar x:Name="Bar" Height="8" Margin="4,10,4,4" Minimum="0" Maximum="100" Value="0"/>
                         <TextBlock x:Name="LblProg" Text="" Foreground="{StaticResource Muted}" Margin="4,0,4,0"/>

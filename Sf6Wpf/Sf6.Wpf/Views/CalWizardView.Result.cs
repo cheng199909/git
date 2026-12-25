@@ -1114,7 +1114,8 @@ namespace Sf6.Wpf.Views
                     RefreshCalUi(1);
                     break;
                 default:
-                    Note("已按勾选重新拟合 PTC，参加 " + n.ToString(CultureInfo.InvariantCulture) + " 档");
+                    Note("已按勾选重新拟合 PTC，参加 " + n.ToString(CultureInfo.InvariantCulture) + " 档"
+                        + (InASweep() ? "。扫温继续。" : ""));
                     KeepFitA(ans);
                     switch (FillPtcUi != null ? 1 : 0)
                     {

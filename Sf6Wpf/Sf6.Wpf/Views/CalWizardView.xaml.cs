@@ -4499,17 +4499,6 @@ namespace Sf6.Wpf.Views
                 Note("还没有档");
                 return;
             }
-            if (live)
-            {
-                if ((ChTs.Count >= PlateauNeed()) || (HoldIr.Count >= PlateauNeed()))
-                {
-                    FlushPlateau(Hub.State.Monitor.PendingTecTemp);
-                }
-                else
-                {
-                    ChReset();
-                }
-            }
             int kept;
             kept = 0;
             for (i = 0; i < ChPts.Count; i++)
@@ -4550,7 +4539,20 @@ namespace Sf6.Wpf.Views
             }
             if (live)
             {
-                EndCSweep("已用参加拟合的 " + kept.ToString(CultureInfo.InvariantCulture) + " 档提前拟合，不再升后面的温度。");
+                switch (Joint)
+                {
+                    case 1:
+                        RefitPtcKept();
+                        break;
+                    default:
+                        break;
+                }
+                FitIrTec();
+                RefitKept();
+                ShowPtGrid();
+                DrawCal();
+                Note("已用参加拟合的 " + kept.ToString(CultureInfo.InvariantCulture)
+                    + " 档预览拟合，后面的温度档继续走。当前未走完的档不记入。");
                 return;
             }
             FitIrTec();
