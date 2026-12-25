@@ -231,9 +231,11 @@
                                 <Button Content="温度补偿" Style="{StaticResource NeutralBtn}" Click="BtnSetCorr_Click" Margin="2,1" Padding="8,2" MinHeight="26"/>
                                 <Button Content="图表设置" Style="{StaticResource NeutralBtn}" Click="BtnSetChart_Click" Margin="2,1" Padding="8,2" MinHeight="26"/>
                                 <Button Content="滤波设置" Style="{StaticResource NeutralBtn}" Click="BtnSetFlt_Click" Margin="2,1" Padding="8,2" MinHeight="26"/>
-                                <CheckBox x:Name="ChkNoise" Content="噪声" VerticalAlignment="Center" Margin="6,0,2,0"
-                                          Checked="ChkNoise_Changed" Unchecked="ChkNoise_Changed"
-                                          ToolTip="显示已勾选读数的覆盖范围。旁边下拉框可勾多项，同时看这些项的噪声。"/>
+                                <CheckBox x:Name="ChkNoise" Visibility="Collapsed"
+                                          Checked="ChkNoise_Changed" Unchecked="ChkNoise_Changed"/>
+                                <Button x:Name="BtnNoise" Content="噪声" Style="{StaticResource NeutralBtn}" Click="BtnNoise_Click"
+                                        Margin="2,1" Padding="8,2" MinHeight="26"
+                                        ToolTip="显示已勾选读数的覆盖范围。打开后旁边下拉框可勾多项，同时看这些项的噪声。"/>
                                 <ComboBox x:Name="CmbNoise" Width="72" Visibility="Collapsed" IsEditable="True" SelectedIndex="5"
                                           SelectionChanged="CmbNoise_Changed" LostFocus="CmbNoise_LostFocus"
                                           PreviewKeyDown="CmbNoise_Key" Margin="2,1"

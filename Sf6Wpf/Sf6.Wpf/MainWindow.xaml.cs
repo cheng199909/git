@@ -14482,6 +14482,33 @@ namespace Sf6.Wpf
             }
             NextNoise = DateTime.MinValue;
             PaintNoise();
+            PaintNoiseBtn();
+        }
+
+        private void BtnNoise_Click(object sender, RoutedEventArgs e)
+        {
+            switch (ChkNoise == null ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    ChkNoise.IsChecked = (ChkNoise.IsChecked != true);
+                    break;
+            }
+        }
+
+        private void PaintNoiseBtn()
+        {
+            switch ((BtnNoise == null) || (ChkNoise == null) ? 1 : 0)
+            {
+                case 1:
+                    return;
+                default:
+                    BtnNoise.Style = (ChkNoise.IsChecked == true)
+                        ? (Style)FindResource("PrimaryBtn")
+                        : (Style)FindResource("NeutralBtn");
+                    break;
+            }
         }
 
         private void BtnNoiseZero_Click(object sender, RoutedEventArgs e)
