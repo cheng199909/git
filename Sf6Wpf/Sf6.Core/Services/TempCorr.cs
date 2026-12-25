@@ -454,7 +454,8 @@ namespace ModbusASCIIClient.Services
                 default:
                     break;
             }
-            disc = (alpha * alpha) - (4.0 * beta * y);
+            /* R = R25*(1+α·ΔT+β·ΔT²) → β·ΔT²+α·ΔT−y=0，判别式 α²+4βy。 */
+            disc = (alpha * alpha) + (4.0 * beta * y);
             switch (disc < 0.0 ? 1 : 0)
             {
                 case 1:
