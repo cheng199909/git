@@ -421,6 +421,73 @@ namespace ModbusASCIIClient.Services
             return r25 * (1.0 + (alpha * d) + (beta * d * d));
         }
 
+        /* 由 PTC 电阻反算温度。β 很小时退回一阶；两根都有效时取靠近 25℃ 的那根。 */
+        public static double PtcT(double r, double r25, double alpha, double beta)
+        {
+            double y;
+            double disc;
+            double d0;
+            double d1;
+            double t0;
+            double t1;
+            double t;
+            t = double.NaN;
+            switch ((r25 > 1.0) && (r > 1.0) ? 1 : 0)
+            {
+                case 0:
+                    return t;
+                default:
+                    break;
+            }
+            y = (r / r25) - 1.0;
+            switch (Math.Abs(beta) < 1.0e-12 ? 1 : 0)
+            {
+                case 1:
+                    switch (Math.Abs(alpha) < 1.0e-12 ? 1 : 0)
+                    {
+                        case 1:
+                            return t;
+                        default:
+                            t = ModbusRegisterMap.PtcT0 + (y / alpha);
+                            return t;
+                    }
+                default:
+                    break;
+            }
+            disc = (alpha * alpha) - (4.0 * beta * y);
+            switch (disc < 0.0 ? 1 : 0)
+            {
+                case 1:
+                    return t;
+                default:
+                    break;
+            }
+            disc = Math.Sqrt(disc);
+            d0 = (-alpha + disc) / (2.0 * beta);
+            d1 = (-alpha - disc) / (2.0 * beta);
+            t0 = ModbusRegisterMap.PtcT0 + d0;
+            t1 = ModbusRegisterMap.PtcT0 + d1;
+            switch ((t0 >= -20.0) && (t0 <= 80.0) && ((t1 < -20.0) || (t1 > 80.0)
+                || (Math.Abs(t0 - ModbusRegisterMap.PtcT0) <= Math.Abs(t1 - ModbusRegisterMap.PtcT0))) ? 1 : 0)
+            {
+                case 1:
+                    t = t0;
+                    break;
+                default:
+                    switch ((t1 >= -20.0) && (t1 <= 80.0) ? 1 : 0)
+                    {
+                        case 1:
+                            t = t1;
+                            break;
+                        default:
+                            t = t0;
+                            break;
+                    }
+                    break;
+            }
+            return t;
+        }
+
         public static int PtcPackAlpha(double alpha)
         {
             long v;

@@ -37,6 +37,7 @@ namespace Sf6.Wpf.Views
         private int ViewMute;
         private string Shown = "";
         private readonly List<double> ChTs = new List<double>();
+        private readonly List<double> ChRs = new List<double>();
         private readonly List<double> ChYs = new List<double>();
         private readonly List<double> ChXs = new List<double>();
         private readonly List<double> ChCs = new List<double>();
@@ -67,6 +68,8 @@ namespace Sf6.Wpf.Views
         private sealed class t_ChPt
         {
             public double T;
+            public double Traw;
+            public double R;
             public double Y;
             public double X;
             public double C;
@@ -110,6 +113,7 @@ namespace Sf6.Wpf.Views
         private void ChReset()
         {
             ChTs.Clear();
+            ChRs.Clear();
             ChYs.Clear();
             ChXs.Clear();
             ChCs.Clear();
@@ -146,6 +150,7 @@ namespace Sf6.Wpf.Views
                         break;
                 }
                 ChTs.Add(raw);
+                ChRs.Add(m.HasPendingPtc ? (double)(ushort)m.PendingPtcRaw : double.NaN);
                 ChYs.Add(m.PendingPa0);
                 ChXs.Add(m.PendingPa1);
                 ChCs.Add(m.PendingConc);
@@ -163,7 +168,9 @@ namespace Sf6.Wpf.Views
                 return;
             }
             pt = new t_ChPt();
-            pt.T = MedMean(ChTs);
+            pt.Traw = MedMean(ChTs);
+            pt.T = pt.Traw;
+            pt.R = MedPtc(ChRs);
             pt.Y = MedMean(ChYs);
             pt.X = MedMean(ChXs);
             pt.C = MedMean(ChCs);
@@ -377,6 +384,83 @@ namespace Sf6.Wpf.Views
             }
             Array.Sort(b);
             return b[n / 2];
+        }
+
+        private static double MedPtc(List<double> src)
+        {
+            List<double> ok;
+            int i;
+            ok = new List<double>();
+            switch (src == null ? 1 : 0)
+            {
+                case 1:
+                    return double.NaN;
+                default:
+                    break;
+            }
+            for (i = 0; i < src.Count; i++)
+            {
+                switch ((!double.IsNaN(src[i])) && (src[i] > 1.0) ? 1 : 0)
+                {
+                    case 1:
+                        ok.Add(src[i]);
+                        break;
+                    default:
+                        break;
+                }
+            }
+            switch (ok.Count < 1 ? 1 : 0)
+            {
+                case 1:
+                    return double.NaN;
+                default:
+                    return MedMean(ok);
+            }
+        }
+
+        /* PTC 重拟合后，用该档电阻按新 R25/α/β 重算通道温度。 */
+        private void ApplyChPtcTemp()
+        {
+            int i;
+            int n;
+            double t;
+            n = 0;
+            switch (FitAOk == 1 ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            for (i = 0; i < ChPts.Count; i++)
+            {
+                switch ((!double.IsNaN(ChPts[i].R)) && (ChPts[i].R > 1.0) ? 1 : 0)
+                {
+                    case 1:
+                        t = TempCorr.PtcT(ChPts[i].R, FitR25, FitAlpha, FitBeta);
+                        switch ((!double.IsNaN(t)) && (t >= -20.0) && (t <= 80.0) ? 1 : 0)
+                        {
+                            case 1:
+                                ChPts[i].T = t;
+                                n++;
+                                break;
+                            default:
+                                ChPts[i].T = double.IsNaN(ChPts[i].Traw) ? ChPts[i].T : ChPts[i].Traw;
+                                break;
+                        }
+                        break;
+                    default:
+                        break;
+                }
+            }
+            switch (n > 0 ? 1 : 0)
+            {
+                case 1:
+                    Note("通道温度已按新 PTC 重算 " + n.ToString(CultureInfo.InvariantCulture) + " 档");
+                    break;
+                default:
+                    break;
+            }
         }
 
         private void KeepFitA(t_FitAns ans)
@@ -1125,6 +1209,7 @@ namespace Sf6.Wpf.Views
                         default:
                             break;
                     }
+                    ApplyChPtcTemp();
                     break;
             }
             DrawCal();
@@ -1850,7 +1935,7 @@ namespace Sf6.Wpf.Views
                 }
             }
             HideFaAxis(plot);
-            plot.Axes.Bottom.Label.Text = "探头温度 ℃";
+            plot.Axes.Bottom.Label.Text = (FitAOk == 1) ? "通道温度 ℃" : "探头温度 ℃";
             plot.Axes.Left.Label.Text = "幅值";
             if (ux.Count >= 1)
             {

@@ -2085,6 +2085,7 @@ namespace Sf6.Wpf.Views
                 if (!double.IsNaN(m.PendingPa0) && !double.IsNaN(m.PendingPa1))
                 {
                     ChTs.Add(m.PendingTemp);
+                    ChRs.Add(m.HasPendingPtc ? (double)(ushort)m.PendingPtcRaw : double.NaN);
                     ChYs.Add(m.PendingPa0);
                     ChXs.Add(m.PendingPa1);
                     ChCs.Add(m.PendingConc);
@@ -2521,6 +2522,7 @@ namespace Sf6.Wpf.Views
 
         private void RefitKept()
         {
+            ApplyChPtcTemp();
             double[] y;
             double[] x;
             double[] ty;
@@ -2676,6 +2678,7 @@ namespace Sf6.Wpf.Views
                 default:
                     break;
             }
+            ApplyChPtcTemp();
             n = 0;
             for (i = 0; i < ChPts.Count; i++)
             {
@@ -3046,6 +3049,8 @@ namespace Sf6.Wpf.Views
                             break;
                     }
                     sb.Append("{\"t\":").Append(ChPts[i].T.ToString("0.###", CultureInfo.InvariantCulture));
+                    sb.Append(",\"traw\":").Append(ChPts[i].Traw.ToString("0.###", CultureInfo.InvariantCulture));
+                    sb.Append(",\"r\":").Append(double.IsNaN(ChPts[i].R) ? "null" : ChPts[i].R.ToString("0.###", CultureInfo.InvariantCulture));
                     sb.Append(",\"y\":").Append(ChPts[i].Y.ToString("0.###", CultureInfo.InvariantCulture));
                     sb.Append(",\"x\":").Append(ChPts[i].X.ToString("0.###", CultureInfo.InvariantCulture));
                     sb.Append(",\"c\":").Append(ChPts[i].C.ToString("0.###", CultureInfo.InvariantCulture));

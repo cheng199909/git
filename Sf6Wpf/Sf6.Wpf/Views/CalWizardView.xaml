@@ -305,7 +305,7 @@
             </DataGrid>
             <DataGrid x:Name="GridPts" Grid.Row="1" Visibility="Collapsed"
                       AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column"
-                      ToolTip="勾选参加拟合。只有 1 个点的档默认不勾，需要时再勾上。">
+                      ToolTip="勾选参加拟合。只有 1 个点的档默认不勾，需要时再勾上。PTC 拟合成功后，温度列按新 R25/α/β 从该档电阻反算。">
                 <DataGrid.Columns>
                     <DataGridCheckBoxColumn Header="参加" Binding="{Binding Use, UpdateSourceTrigger=PropertyChanged}" Width="52"/>
                     <DataGridTextColumn Header="温度℃" Binding="{Binding Temp}" Width="70" IsReadOnly="True"/>
