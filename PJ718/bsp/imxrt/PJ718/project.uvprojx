@@ -1550,6 +1550,16 @@
               <FilePath>.\applications\lvgl\ui\screens\ui_Screen2.c</FilePath>
             </File>
             <File>
+              <FileName>ui_ScreenModeSel.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\applications\lvgl\ui\screens\ui_ScreenModeSel.c</FilePath>
+            </File>
+            <File>
+              <FileName>ui_ScreenDevInfo.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\applications\lvgl\ui\screens\ui_ScreenDevInfo.c</FilePath>
+            </File>
+            <File>
               <FileName>ui_Screen3.c</FileName>
               <FileType>1</FileType>
               <FilePath>.\applications\lvgl\ui\screens\ui_Screen3.c</FilePath>
@@ -4553,6 +4563,16 @@
               <FileName>ui_Screen2.c</FileName>
               <FileType>1</FileType>
               <FilePath>.\applications\lvgl\ui\screens\ui_Screen2.c</FilePath>
+            </File>
+            <File>
+              <FileName>ui_ScreenModeSel.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\applications\lvgl\ui\screens\ui_ScreenModeSel.c</FilePath>
+            </File>
+            <File>
+              <FileName>ui_ScreenDevInfo.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\applications\lvgl\ui\screens\ui_ScreenDevInfo.c</FilePath>
             </File>
             <File>
               <FileName>ui_Screen3.c</FileName>

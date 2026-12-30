@@ -37,7 +37,11 @@ static void sf6_beep_led_warning_entry(void *parameter)
         {
 						//报警阈值
 			      des = (float)get_warning_val();
-            dat = safe_strtod(get_cur_mval_share(), 0.0);;
+            dat = safe_strtod(get_cur_mval_share(), 0.0);
+						if (get_unit() == CCPERS)
+						{
+								des = get_warning_cc_float();
+						}
 						if (dat >= des)
 						{
 								if(get_light_sta())
@@ -59,6 +63,25 @@ static void sf6_beep_led_warning_entry(void *parameter)
 										IO_off(BEEP_PIN);
 								}
 								buzzer_state = !buzzer_state;
+							  if (get_unit() == CCPERS)
+								{
+										float ratio;
+										ratio = (des > 0.0f) ? (dat / des) : 1.0f;
+										if (ratio > 4.0f)
+										{
+												interval = 80u;
+										}
+										else if (ratio > 2.0f)
+										{
+												interval = 160u;
+										}
+										else
+										{
+												interval = 300u;
+										}
+								}
+								else
+								{
 							  if( dat > (des + 10))
 								{
 										warning_base = 1000;
@@ -96,8 +119,8 @@ static void sf6_beep_led_warning_entry(void *parameter)
 
 								// 根据当前读数调整报警的频率
 								interval = (unsigned int)(warning_base / dat);//根据当前浓度值实时调整警报频率
-								// ★ 增加上限保护
-if (interval < 30)   interval = 30;    // 最快 30ms
+								}
+								if (interval < 30)   interval = 30;    // 最快 30ms
 
 						}
 						else

@@ -279,6 +279,21 @@ int i2c_eeprom(void)
 							rt_kprintf("waring value read failed\n");
 						  err = RT_ERROR;
 					}
+
+					if(eeprom_i2c_read(WARNING_CC_VAL,2,val)==RT_EOK)
+					{
+						  uint16_t dat = 0;
+						  dat = (uint16_t)((val[0]<<8)|val[1]);
+						  if ((dat == 0u) || (dat == 0xFFFFu))
+						  {
+						      dat = (uint16_t)((1u << 8) | 3u);
+						  }
+						  set_warning_cc(dat);
+					}
+					else
+					{
+						  set_warning_cc((uint16_t)((1u << 8) | 3u));
+					}
 					
 					//50ppm标气浓度
 					rt_memset(val,0,2);
@@ -410,15 +425,43 @@ int i2c_eeprom(void)
 						  err = RT_ERROR;
 					}
 					
-					/* 开机不恢复 EEPROM 旧设定温度，由主界面首次 TCACTTEMP+1 覆盖 */
-					set_temp(30.0f);
-					rt_kprintf("boot: skip EEPROM SET_TEMP, wait env+1 on main screen\n");
+					/* 开机预设温度。非法或没有存过则用 38℃ */
+					{
+							union_float_t st;
+
+							st.val = PRESET_TEMP_C_DEFAULT;
+							if (eeprom_i2c_read(SET_TEMP, 4, st.data) == RT_EOK)
+							{
+									if ((st.val >= PRESET_TEMP_C_MIN) && (st.val <= PRESET_TEMP_C_MAX))
+									{
+											set_preset_temp(st.val);
+									}
+									else
+									{
+											set_preset_temp(PRESET_TEMP_C_DEFAULT);
+									}
+							}
+							else
+							{
+									set_preset_temp(PRESET_TEMP_C_DEFAULT);
+							}
+							set_temp(get_preset_temp());
+							rt_kprintf("boot preset %.1f\n", (double)get_preset_temp());
+					}
 
 					tec_params_init_defaults();
 					{
 							uint8_t az = 0;
 							uint8_t ir_corr = 0;
+							uint8_t tec_sw = 0xFFU;
 							union_float_t th;
+							if (eeprom_i2c_read(TEC_SW_ADDR, 1, &tec_sw) == RT_EOK)
+							{
+									if (tec_sw <= 1U)
+									{
+											set_tec_user(tec_sw);
+									}
+							}
 							if (eeprom_i2c_read(AUTO_ZERO_WARMUP_ADDR, 1, &az) == RT_EOK)
 							{
 									if (az <= 1U)
@@ -426,11 +469,11 @@ int i2c_eeprom(void)
 											set_auto_zero_after_warmup(az);
 									}
 							}
-							if (eeprom_i2c_read(IR_TEMP_CORR_ADDR, 1, &ir_corr) == RT_EOK)
+							if (eeprom_i2c_read(CONC_MODEL_ADDR, 1, &ir_corr) == RT_EOK)
 							{
-									if (ir_corr <= 1U)
+									if (ir_corr <= 3U)
 									{
-											set_ir_temp_correction(ir_corr);
+											set_conc_model(ir_corr);
 									}
 							}
 							if (eeprom_i2c_read(TEC_OVER_TH_ADDR, 4, th.data) == RT_EOK)
@@ -447,10 +490,27 @@ int i2c_eeprom(void)
 											set_tec_under_th(th.val);
 									}
 							}
-							rt_kprintf("TEC th over=%.2f under=%.2f auto_zero=%u ir_corr=%u\n",
+							{
+									uint8_t fl_buf[2];
+									uint16_t fl_x100;
+
+									if (eeprom_i2c_read(DISP_FLOOR_ADDR, 2, fl_buf) == RT_EOK)
+									{
+											fl_x100 = (uint16_t)(((uint16_t)fl_buf[0] << 8) | fl_buf[1]);
+											/* 0～10000 → 0.00～100.00 ppm；全 0xFF 视为未初始化 */
+											if ((fl_buf[0] != 0xFFU) || (fl_buf[1] != 0xFFU))
+											{
+													if (fl_x100 <= 10000U)
+													{
+															set_disp_floor_ppm((float)fl_x100 / 100.0f);
+													}
+											}
+									}
+							}
+							rt_kprintf("TEC th over=%.2f under=%.2f auto_zero=%u conc_model=%u\n",
 							           get_tec_over_th(), get_tec_under_th(),
 							           (unsigned)get_auto_zero_after_warmup(),
-							           (unsigned)get_ir_temp_correction());
+							           (unsigned)get_conc_model());
 					}
 					
 					//set coeffi
@@ -553,6 +613,8 @@ int i2c_eeprom(void)
 					}
 					
 					rt_exit_critical();
+					flow_coeff_load();
+					flow_cc_load();
 		 }
      else
 		 {
@@ -560,6 +622,52 @@ int i2c_eeprom(void)
 					while(1) {;}
 		 }
      return err;
+}
+
+/* Write one 16-byte zero-padded string in two 8-byte EEPROM pages. */
+static rt_err_t eeprom_write_str16(rt_uint8_t addr, const char *str)
+{
+    rt_uint8_t buf[16];
+    rt_err_t err;
+
+    rt_memset(buf, 0, sizeof(buf));
+    rt_strncpy((char *)buf, str, MODEL_SN_MAX_LEN);
+    err = eeprom_i2c_write(addr, buf, 8);
+    if (err == RT_EOK)
+    {
+        err = eeprom_i2c_write((rt_uint8_t)(addr + 8U), &buf[8], 8);
+    }
+    return err;
+}
+
+/* Save model and serial number in the same layout used by set_params. */
+rt_err_t eeprom_save_model_sn(const char *new_model, const char *new_sn)
+{
+    rt_uint8_t flag = MODIFIED_FLAG;
+    rt_err_t err = RT_ERROR;
+
+    if ((new_model != RT_NULL) && (new_sn != RT_NULL) &&
+        (rt_strlen(new_model) <= MODEL_SN_MAX_LEN) &&
+        (rt_strlen(new_sn) <= MODEL_SN_MAX_LEN))
+    {
+        err = eeprom_write_str16(MODEL_ADDR, new_model);
+        if (err == RT_EOK)
+        {
+            err = eeprom_write_str16(SN_ADDR, new_sn);
+        }
+        if (err == RT_EOK)
+        {
+            err = eeprom_i2c_write(MODEL_SN_FLAG, &flag, 1);
+        }
+        if (err == RT_EOK)
+        {
+            rt_memset(model, 0, sizeof(model));
+            rt_memset(sn, 0, sizeof(sn));
+            rt_strncpy(model, new_model, MODEL_SN_MAX_LEN);
+            rt_strncpy(sn, new_sn, MODEL_SN_MAX_LEN);
+        }
+    }
+    return err;
 }
  
  

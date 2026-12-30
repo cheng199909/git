@@ -22,7 +22,8 @@ static void feed_dog(void *parameter)
 int wdt_task()
 {
     rt_err_t ret = RT_EOK;
-    uint16_t timeout = 2000;       
+    /* 开机 ui_init 建多屏较慢；2s 过紧易在黑屏阶段复位。喂狗仍 100ms 一次 */
+    uint16_t timeout = 8000;
     char device_name[RT_NAME_MAX];   
     rt_strncpy(device_name, WDT_DEVICE_NAME, RT_NAME_MAX);
     rt_kprintf("wdt_task init....\n");

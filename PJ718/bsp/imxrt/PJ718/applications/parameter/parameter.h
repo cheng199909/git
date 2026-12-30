@@ -13,13 +13,13 @@
 #define USE_LEGACY_TEMP_CTRL  0
 #endif
 
-/* 新控温：开机默认设定温度 */
-#define BOOT_SETPOINT_C       40.0f
-/* 开机分流：实际 > BOOT+Over 为过热支路(关TEC，预热只等hex) */
-/* 预热温度容差：常温支路 |act-BOOT|<=TOL 视为到位(如38~42) */
-#define WARMUP_TEMP_TOL_C     2.0f
-/* 预热倒计时上限秒数(条件满足可提前结束) */
-#define WARMUP_COUNT_SEC      90
+/* 开机预设温度：到这个温度就结束加热。默认 38℃，允许 20～50℃ */
+#define PRESET_TEMP_C_DEFAULT 38.0f
+#define PRESET_TEMP_C_MIN     20.0f
+#define PRESET_TEMP_C_MAX     50.0f
+/* 预热加热秒数；到预设温度或时间到都锁当前温度，Hold 只倒数 */
+#define WARMUP_COUNT_SEC      80
+#define WARMUP_SOAK_SEC       120
 
 typedef enum measuring_mode{
 	QUICK_MODE,
@@ -44,6 +44,8 @@ typedef struct parameters
 	  uint16_t cal_gas_1000ppm;
 	  uint16_t cal_gas_50ppm;
 	  uint16_t warning_value;
+	  /* 高字节 1～9，低字节 0～5 表示指数 -8～-3。默认 0x0103 = 1E-5 */
+	  uint16_t warning_cc_x1e7;
 	  uint8_t peak_sta;
 		uint8_t warning_sta;
 	  uint8_t vibration_sta;
@@ -98,9 +100,14 @@ typedef struct parameters
 		float Tec_over_th;
 		float Tec_under_th;
 		uint8_t Tec_sw;
+		uint8_t Tec_user; /* 1=允许控温，0=关闭。掉电保存在 TEC_SW_ADDR */
 		uint8_t Tec_manual;
 		uint8_t Auto_zero_after_warmup;
-		uint8_t Ir_temp_correction;
+		/* 复用原 Ir_temp_correction 存储：0=反演(物理) 1=多项式(拟合)，写探头 0x006A */
+		uint8_t Conc_model;
+		uint8_t Ir_temp_correction; /* 保留字段；设备侧线性温补已停用 */
+		/* 显示门限（ppm）：低于此值显示/峰值/报警/Host 上报均按 0；默认 0.2 */
+		float Disp_floor_ppm;
 		
 }para_val_t;
 
@@ -141,6 +148,11 @@ void set_power_off_time(uint8_t time);
 void set_power_off_sta(uint8_t sta);
 void set_warning_sta(uint8_t sta);
 void set_warning_val(uint16_t val);
+void set_warning_cc(uint16_t val);
+uint16_t get_warning_cc(void);
+float get_warning_cc_float(void);
+uint8_t warning_cc_mant(void);
+uint8_t warning_cc_exp_index(void);
 void set_ir_50ppm_addr(uint8_t addr);
 void set_ir_1000ppm_addr(uint8_t addr);
 void set_lcd_brightness(uint8_t brightness_val);
@@ -243,6 +255,8 @@ uint8_t get_right_key_press_sta(void);
 void set_right_key_press_sta(uint8_t sta);
 uint8_t*get_temp(void);
 float get_temp_float(void);
+float get_preset_temp(void);
+void set_preset_temp(float val);
 float get_current_temp(void);
 float get_temp_at_zering(void);
 void set_current_temp(float val);
@@ -263,7 +277,17 @@ void set_auto_zero_after_warmup(uint8_t on);
 uint8_t get_auto_zero_after_warmup(void);
 void set_ir_temp_correction(uint8_t on);
 uint8_t get_ir_temp_correction(void);
+void set_conc_model(uint8_t model);
+uint8_t get_conc_model(void);
+void set_disp_floor_ppm(float ppm);
+float get_disp_floor_ppm(void);
+/* 低于显示门限则返回 0（门限≤0 时关闭） */
+float apply_disp_floor(float conc_ppm);
 void tec_set_sw(uint8_t on);
+void tec_force_sw(uint8_t on);
+void tec_user_set(uint8_t on);
+void set_tec_user(uint8_t on);
+uint8_t get_tec_user(void);
 void tec_hysteresis_update(float act);
 void tec_params_init_defaults(void);
 #endif

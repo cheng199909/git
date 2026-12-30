@@ -18,6 +18,7 @@
 #include "data_process.h"
 #include "LRC.h"
 #include "parameter.h"
+#include "eeprom.h"
 #include "public.h"
 #include "board.h"
 #include "io_control.h" 
@@ -346,6 +347,10 @@ lv_obj_t* btn_korea;
 lv_obj_t* btn_uk;
 
 lv_obj_t *ui_Dropdown_warning_val;
+lv_obj_t *ui_Dropdown_warning_cc;
+lv_obj_t *ui_Dropdown_warning_cc_exp;
+lv_obj_t *ui_warning_cc_label;
+lv_obj_t *ui_warning_cc_unit;
 // SCREEN: ui_Screen4
 lv_obj_t * ui_Label3result = NULL;
 lv_obj_t * ui_Resultlabel = NULL;
@@ -370,6 +375,8 @@ lv_obj_t *ui_Label51;
 lv_obj_t *ui_Label52;
 lv_obj_t *ui_Label53;
 lv_obj_t *ui_Label54;
+lv_obj_t *ui_LabelZeroBias;
+lv_obj_t *ui_LabelZeroBiasVal;
 lv_obj_t *ui_Label55;
 lv_obj_t *ui_Label55_1;//260706cheng
 lv_obj_t *ui_Label56;
@@ -455,14 +462,23 @@ lv_obj_t * ui_LabelIrCoeffi = NULL;
 lv_obj_t * ui_TextAreaIrCoeffi = NULL;
 lv_obj_t * ui_TecSw = NULL;
 lv_obj_t * ui_LabelTec = NULL;
+lv_obj_t * ui_TecSwCal = NULL;
+lv_obj_t * ui_TecSwMode = NULL;
 lv_obj_t * ui_SwAutoZero = NULL;
 lv_obj_t * ui_LabelAutoZero = NULL;
-lv_obj_t * ui_SwIrTempCorr = NULL;
+lv_obj_t * ui_SwIrTempCorr = NULL; /* 兼容旧引用，已不用 */
 lv_obj_t * ui_LabelIrTempCorr = NULL;
+lv_obj_t * ui_DdConcModel = NULL;
+lv_obj_t * ui_LabelConcModel = NULL;
+lv_obj_t * ui_LabelFitT0 = NULL;
+lv_obj_t * ui_TextAreaFitT0 = NULL;
+lv_obj_t * ui_filter_kb = NULL;
 lv_obj_t * ui_TextAreaTecOver = NULL;
 lv_obj_t * ui_TextAreaTecUnder = NULL;
 lv_obj_t * ui_LabelTecOver = NULL;
 lv_obj_t * ui_LabelTecUnder = NULL;
+lv_obj_t * ui_LabelDispFloor = NULL;
+lv_obj_t * ui_TextAreaDispFloor = NULL;
 void ui_event_tempctrlkb(lv_event_t * e);
 lv_obj_t * ui_tempctrlkb;
 // SCREEN: ui_Screen5
@@ -644,6 +660,8 @@ uint8_t warmup_flow_done = 0;
 /* 预热结束后按稳定设定做 TEC 滞回 */
 uint8_t warmup_ctrl_ready = 0;
 static int g_warmup_remain = WARMUP_COUNT_SEC;
+static uint8_t g_soak_on = 0U;
+static int g_soak_remain = 0;
 
 typedef struct
 {
@@ -825,9 +843,11 @@ void ui_event_Screen1( lv_event_t * e)
     lv_event_code_t event_code = lv_event_get_code(e);
     lv_obj_t * target = lv_event_get_target(e);
 
+    (void)target;
     if ( event_code == LV_EVENT_SCREEN_LOADED)
     {
-        _ui_screen_change( &ui_Screen2, LV_SCR_LOAD_ANIM_FADE_ON, 200, 200, &ui_Screen2_screen_init);
+        /* Logo → 模式选择页（不再直接进测量页） */
+        _ui_screen_change( &ui_ScreenModeSel, LV_SCR_LOAD_ANIM_FADE_ON, 200, 200, &ui_ScreenModeSel_screen_init);
     }
 }
 
@@ -1073,6 +1093,14 @@ static void main_screen_init(lv_timer_t* timer)
 				if(lv_obj_has_flag(ui_QuickSetting, LV_OBJ_FLAG_HIDDEN) == false)
 				{
 						lv_dropdown_set_selected(ui_Dropdown_warning_val, get_warning_val()-1);
+						if (ui_Dropdown_warning_cc != NULL)
+						{
+								lv_dropdown_set_selected(ui_Dropdown_warning_cc, (uint16_t)(warning_cc_mant() - 1u));
+						}
+						if (ui_Dropdown_warning_cc_exp != NULL)
+						{
+								lv_dropdown_set_selected(ui_Dropdown_warning_cc_exp, warning_cc_exp_index());
+						}
 						(get_light_sta() == ON) ? lv_obj_add_state( ui_lightsw1, LV_STATE_CHECKED ) : lv_obj_clear_state( ui_lightsw1, LV_STATE_CHECKED );
 						(get_beep_sta() == ON) ? lv_obj_add_state( ui_soundsw1, LV_STATE_CHECKED ) : lv_obj_clear_state( ui_soundsw1, LV_STATE_CHECKED );
 						(get_vibration_sta() == ON) ? lv_obj_add_state( ui_vibsw1, LV_STATE_CHECKED ) : lv_obj_clear_state( ui_vibsw1, LV_STATE_CHECKED );
@@ -1256,7 +1284,7 @@ void ui_event_brightnesscontrol( lv_event_t * e)
 void pump_PWM_control(lv_timer_t* timer)
 {
 	  uint8_t val = 0;
-		val = get_pump_pwm();
+		val = flow_cc_saved_pwm();
   	rt_kprintf("save pump pwm val:%d\n",val);
 		eeprom_i2c_write(PUMP_PWM_ADDR, &val, 1);
 	  lv_timer_del(timer);
@@ -1271,7 +1299,14 @@ void ui_event_pum_pwm_control( lv_event_t * e)
     if ( event_code == LV_EVENT_VALUE_CHANGED)
     {
 	      val = (uint8_t)lv_slider_get_value(ui_pumpcontrol);
-			  set_pump_pwm(val);
+			  if (flow_cc_is_hold() != 0u)
+				{
+						flow_cc_set_saved_pwm(val);
+				}
+				else
+				{
+						set_pump_pwm(val);
+				}
         lv_timer_create(pump_PWM_control,500, NULL);
     }
 }
@@ -2102,6 +2137,35 @@ void ui_event_dropdown_warning( lv_event_t * e)
 }
 
 
+void ui_event_dropdown_warning_cc( lv_event_t * e)
+{
+    uint8_t mant;
+    uint8_t ei;
+    uint16_t warning_cc;
+    rt_uint8_t value[2];
+    lv_event_code_t event_code = lv_event_get_code(e);
+
+    if( event_code == LV_EVENT_VALUE_CHANGED)
+    {
+        mant = (uint8_t)(lv_dropdown_get_selected(ui_Dropdown_warning_cc) + 1u);
+        ei = (uint8_t)lv_dropdown_get_selected(ui_Dropdown_warning_cc_exp);
+        if ((mant < 1u) || (mant > 9u))
+        {
+            mant = 1u;
+        }
+        if (ei > 5u)
+        {
+            ei = 3u;
+        }
+        warning_cc = (uint16_t)(((uint16_t)mant << 8) | ei);
+        set_warning_cc(warning_cc);
+        value[0] = (uint8_t)(warning_cc >> 8);
+        value[1] = (uint8_t)(warning_cc & 0xffu);
+        eeprom_i2c_write(WARNING_CC_VAL, value, 2);
+    }
+}
+
+
 
 void ui_event_dropdown_low_bat_threshold( lv_event_t * e)
 {
@@ -2434,6 +2498,40 @@ void ui_event_TextArea1( lv_event_t * e)
 // 全局变量（或 static in file），记录当前绑定的 textarea
 static lv_obj_t * current_kb_target = NULL;
 
+static void temp_kb_place(lv_obj_t *kb, lv_obj_t *target)
+{
+    lv_obj_t *page;
+
+    if ((kb == NULL) || (kb != ui_tempctrlkb) || (target == NULL))
+    {
+        return;
+    }
+    page = lv_obj_get_parent(target);
+    if (page != NULL)
+    {
+        lv_obj_set_style_pad_bottom(page, 0, 0);
+        lv_obj_scroll_to_y(page, 0, LV_ANIM_OFF);
+    }
+    lv_obj_align(kb, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_move_foreground(kb);
+}
+
+static void temp_kb_hide_pad(lv_obj_t *kb, lv_obj_t *target)
+{
+    lv_obj_t *page;
+
+    if ((kb == NULL) || (kb != ui_tempctrlkb) || (target == NULL))
+    {
+        return;
+    }
+    page = lv_obj_get_parent(target);
+    if (page != NULL)
+    {
+        lv_obj_set_style_pad_bottom(page, 0, 0);
+        lv_obj_scroll_to_y(page, 0, LV_ANIM_OFF);
+    }
+}
+
 void ui_event_TextArea_KeyboardMD(lv_event_t * e)
 {
     lv_event_code_t code = lv_event_get_code(e);
@@ -2455,16 +2553,22 @@ void ui_event_TextArea_KeyboardMD(lv_event_t * e)
         lv_keyboard_set_textarea(kb, target);
         current_kb_target = target;
 
-        // 显示键盘（仅一次）
+        // 显示键盘（仅一次），温控键盘贴底并盖住下面的控件
         lv_obj_clear_flag(kb, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_move_foreground(kb);
         lv_obj_set_style_max_height(kb, LV_HOR_RES * 2 / 3, 0);
 
-        // 滚动到可见区域（加防抖：确保 target 已 layout）
-        lv_obj_update_layout(target); // 强制更新布局（关键！）
-        lv_obj_scroll_to_view_recursive(target, LV_ANIM_OFF);
+        /* 温控页不滚动，避免输入框被顶到上面、底下留出空白 */
+        if (kb != ui_tempctrlkb)
+        {
+            lv_obj_update_layout(target);
+            lv_obj_scroll_to_view_recursive(target, LV_ANIM_OFF);
+        }
+        temp_kb_place(kb, target);
     }
     else if (code == LV_EVENT_DEFOCUSED) {
         if (current_kb_target == target) {
+            temp_kb_hide_pad(kb, target);
             lv_keyboard_set_textarea(kb, NULL);
             current_kb_target = NULL;
             lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
@@ -2473,6 +2577,7 @@ void ui_event_TextArea_KeyboardMD(lv_event_t * e)
     }
     else if (code == LV_EVENT_READY || code == LV_EVENT_CANCEL) {
         if (current_kb_target) {
+            temp_kb_hide_pad(kb, target);
             lv_keyboard_set_textarea(kb, NULL);
             current_kb_target = NULL;
             lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
@@ -2707,6 +2812,7 @@ void ui_event_Button6( lv_event_t * e)
 											lv_obj_clear_state(ui_Button10,LV_STATE_DISABLED);
 											lv_obj_clear_state(ui_Button11,LV_STATE_DISABLED);
 											ui_cal_apply_priv(1U);
+											ui_reg_freq_refresh();
 											break;
 
 									case 1000:
@@ -2716,6 +2822,9 @@ void ui_event_Button6( lv_event_t * e)
 											//初始化1000ppm校准页面
 											cal_flag = 0;
 											_ui_screen_change( &ui_Screen5, LV_SCR_LOAD_ANIM_FADE_ON, 200, 0, &ui_Screen5_screen_init);
+											ui_scale_apply_priv((pwd1 == 7118) ? 1U : 0U);
+											(void)ir_probe_sync_conc_model(get_ir2_handler());
+											ir_probe_reset_span_reg();
 											lv_timer_pause(timer_src3);
 											if(timer1000==NULL)
 											{
@@ -2767,11 +2876,11 @@ void ui_event_Button6( lv_event_t * e)
 											lv_textarea_set_text(ui_TextArea5, buff);
 											snprintf(buff,sizeof(buff),"%.2f",  get_temp_float() );
 				              lv_label_set_text(ui_SetPointValue,buff);
-											lv_obj_add_state(ui_TextArea5,LV_STATE_DISABLED);
-											lv_obj_add_state(ui_TextArea3,LV_STATE_DISABLED);
-											lv_obj_add_state(ui_Button8,LV_STATE_DISABLED);
-											lv_obj_add_state(ui_Button10,LV_STATE_DISABLED);
-											lv_obj_add_state(ui_Button11,LV_STATE_DISABLED);
+											lv_obj_clear_state(ui_TextArea5,LV_STATE_DISABLED);
+											lv_obj_clear_state(ui_TextArea3,LV_STATE_DISABLED);
+											lv_obj_clear_state(ui_Button8,LV_STATE_DISABLED);
+											lv_obj_clear_state(ui_Button10,LV_STATE_DISABLED);
+											lv_obj_clear_state(ui_Button11,LV_STATE_DISABLED);
 											ui_cal_apply_priv(0U);
 											break;
 
@@ -2782,6 +2891,9 @@ void ui_event_Button6( lv_event_t * e)
 											//初始化1000ppm校准页面
 											cal_flag = 0;
 											_ui_screen_change( &ui_Screen5, LV_SCR_LOAD_ANIM_FADE_ON, 200, 0, &ui_Screen5_screen_init);
+											ui_scale_apply_priv((pwd1 == 7118) ? 1U : 0U);
+											(void)ir_probe_sync_conc_model(get_ir2_handler());
+											ir_probe_reset_span_reg();
 											lv_timer_pause(timer_src3);
 											if(timer1000==NULL)
 											{
@@ -2800,6 +2912,13 @@ void ui_event_Button6( lv_event_t * e)
 											lv_textarea_set_text(ui_TextArea6, buff);
 											break;
 							}
+					}
+					else if ((user1 == 111) && (pwd1 == 1800) && (cal_flag == 50))
+					{
+							lv_textarea_set_text(ui_TextArea2, "");
+							lv_obj_add_flag(ui_TabView2, LV_OBJ_FLAG_HIDDEN);
+							cal_flag = 0;
+							ui_dev_info_open();
 					}
 					else
 					{
@@ -2867,21 +2986,27 @@ void ui_event_SwitchHost(lv_event_t * e)
     {
         if (lv_obj_has_state(target, LV_STATE_CHECKED))
         {
-            LoraHost_Enter();
+            if (LoraHost_GetMode() != LORA_LINK_HOST)
+            {
+                LoraHost_Enter();
+                lv_msgbox("LoRa Host mode");
+            }
             if (ui_LabelHost != NULL)
             {
                 lv_label_set_text(ui_LabelHost, "Host ON");
             }
-            lv_msgbox("LoRa Host mode");
         }
         else
         {
-            LoraHost_Exit();
+            if (LoraHost_GetMode() != LORA_LINK_LEGACY)
+            {
+                LoraHost_Exit();
+                lv_msgbox("LoRa Legacy mode");
+            }
             if (ui_LabelHost != NULL)
             {
                 lv_label_set_text(ui_LabelHost, "Host OFF");
             }
-            lv_msgbox("LoRa Legacy mode");
         }
     }
 }
@@ -2906,9 +3031,11 @@ void ui_host_sw_sync(void)
     }
 }
 
-/* Tab:0校准 1零点 2跨度 3温度 4滤波；密码1禁用3/4 */
+/* Tab:0校准 1零点 2跨度 3温度 4滤波 5寄存器；密码1只留前三项并平分顶栏 */
 #define CAL_TAB_TEMP    3U
 #define CAL_TAB_FILTER  4U
+#define CAL_TAB_REG     5U
+static const char *CalMap3[4];
 
 static uint8_t CalPrivFull = 1U;
 static uint8_t CalTabGuardOk = 0U;
@@ -2946,6 +3073,7 @@ static void cal_tab_guard(lv_event_t *e)
         {
         case CAL_TAB_TEMP:
         case CAL_TAB_FILTER:
+        case CAL_TAB_REG:
             need_back = 1U;
             break;
         default:
@@ -2999,21 +3127,30 @@ void ui_cal_apply_priv(uint8_t full)
 
     if (ui_TabView3 != NULL)
     {
+        lv_tabview_t *tv;
+
         btns = lv_tabview_get_tab_btns(ui_TabView3);
-        if (btns != NULL)
+        tv = (lv_tabview_t *)ui_TabView3;
+        lv_obj_update_layout(ui_TabView3);
+        if ((btns != NULL) && (tv->map != NULL))
         {
             switch (en)
             {
             case 0U:
-                lv_btnmatrix_set_btn_ctrl(btns, CAL_TAB_TEMP, LV_BTNMATRIX_CTRL_DISABLED);
-                lv_btnmatrix_set_btn_ctrl(btns, CAL_TAB_FILTER, LV_BTNMATRIX_CTRL_DISABLED);
-                lv_tabview_set_act(ui_TabView3, 0, LV_ANIM_OFF);
+                CalMap3[0] = tv->map[0];
+                CalMap3[1] = tv->map[1];
+                CalMap3[2] = tv->map[2];
+                CalMap3[3] = "";
+                lv_btnmatrix_set_map(btns, CalMap3);
                 break;
             default:
-                lv_btnmatrix_clear_btn_ctrl(btns, CAL_TAB_TEMP, LV_BTNMATRIX_CTRL_DISABLED);
-                lv_btnmatrix_clear_btn_ctrl(btns, CAL_TAB_FILTER, LV_BTNMATRIX_CTRL_DISABLED);
+                lv_btnmatrix_set_map(btns, (const char **)tv->map);
                 break;
             }
+            lv_btnmatrix_set_btn_ctrl_all(btns,
+                LV_BTNMATRIX_CTRL_CHECKABLE | LV_BTNMATRIX_CTRL_CLICK_TRIG |
+                LV_BTNMATRIX_CTRL_NO_REPEAT);
+            lv_tabview_set_act(ui_TabView3, 0, LV_ANIM_OFF);
         }
     }
 
@@ -3028,9 +3165,10 @@ void ui_cal_apply_priv(uint8_t full)
     cal_set_obj_en(ui_TextAreaCoeffi, en);
     cal_set_obj_en(ui_TextAreaIrCoeffi, en);
     cal_set_obj_en(ui_SwAutoZero, en);
-    cal_set_obj_en(ui_SwIrTempCorr, en);
+    cal_set_obj_en(ui_DdConcModel, en);
     cal_set_obj_en(ui_TextAreaTecOver, en);
     cal_set_obj_en(ui_TextAreaTecUnder, en);
+    cal_set_obj_en(ui_TextAreaPreset, en);
     cal_set_obj_en(ui_SwitchHost, en);
     cal_set_obj_en(ui_TempSlider, 0U);
 
@@ -3074,6 +3212,69 @@ void ui_event_Button2( lv_event_t * e)
 }
 
 //lora设置
+static lv_obj_t *ui_DdAir = NULL;
+static uint8_t s_air_mute = 0U;
+
+void ui_event_air_group(lv_event_t *e)
+{
+    uint16_t idx;
+    int rc;
+
+    if ((s_air_mute != 0U) || (lv_event_get_code(e) != LV_EVENT_VALUE_CHANGED) || (ui_DdAir == NULL))
+    {
+        return;
+    }
+    idx = lv_dropdown_get_selected(ui_DdAir);
+    rc = LoraAir_Apply((uint8_t)idx);
+    if (rc != 0)
+    {
+        s_air_mute = 1U;
+        lv_dropdown_set_selected(ui_DdAir, LoraAir_Get());
+        s_air_mute = 0U;
+        rt_kprintf("Air group stay, rc=%d\n", rc);
+        return;
+    }
+    if (ui_Dropdown6 != NULL)
+    {
+        lv_dropdown_set_selected(ui_Dropdown6, (uint16_t)(15U + idx));
+    }
+    if (ui_Dropdown7 != NULL)
+    {
+        lv_dropdown_set_selected(ui_Dropdown7, (uint16_t)(15U + idx));
+    }
+    if (ui_Dropdown9 != NULL)
+    {
+        lv_dropdown_set_selected(ui_Dropdown9, (uint16_t)(15U + idx));
+    }
+    if (ui_Dropdown10 != NULL)
+    {
+        lv_dropdown_set_selected(ui_Dropdown10, (uint16_t)(15U + idx));
+    }
+}
+
+void ui_air_group_init(lv_obj_t *parent)
+{
+    lv_obj_t *lab;
+
+    if ((parent == NULL) || (ui_DdAir != NULL))
+    {
+        return;
+    }
+    lab = lv_label_create(parent);
+    lv_obj_set_pos(lab, 20, 378);
+    lv_label_set_text(lab, "Link");
+    lv_obj_set_style_text_font(lab, &lv_font_montserrat_16, LV_PART_MAIN | LV_STATE_DEFAULT);
+    ui_DdAir = lv_dropdown_create(parent);
+    lv_dropdown_set_options(ui_DdAir, "16/16\n17/17\n18/18\n19/19");
+    lv_obj_set_width(ui_DdAir, 120);
+    lv_obj_set_pos(ui_DdAir, 70, 370);
+    lv_obj_set_style_text_font(ui_DdAir, &lv_font_montserrat_16, LV_PART_MAIN | LV_STATE_DEFAULT);
+    s_air_mute = 1U;
+    lv_dropdown_set_selected(ui_DdAir, LoraAir_Get());
+    s_air_mute = 0U;
+    lv_obj_add_event_cb(ui_DdAir, ui_event_air_group, LV_EVENT_VALUE_CHANGED, NULL);
+}
+
 void ui_event_Button3( lv_event_t * e)
 {
     lv_event_code_t event_code = lv_event_get_code(e);
@@ -3210,10 +3411,12 @@ void ui_event_Button8( lv_event_t * e)
 void zero_cali()
 {
 	      uint8_t i =0;
+		    /* 首页快捷：零偏校准（0076），传统 0047 仅 7118 后台 OK */
 		    Set_zero_cal_sta(get_ir1_handler(), RT_FALSE);
+		    Set_zero_cal_flag(get_ir1_handler(), RT_TRUE);
 				set_user_data("0001");
 				set_range_type(_50_PPM);
-				set_ir_ops(ZERO_CAL_CONF);
+				set_ir_ops(ZERO_BIAS_CAL);
 	      while(Get_zero_cal_sta(get_ir1_handler()) !=RT_TRUE)
 				{
 					    i++;
@@ -3227,7 +3430,7 @@ void zero_cali()
 				}
 				if(Get_zero_cal_sta(get_ir1_handler()) ==RT_TRUE)
 				{
-				    lv_msgbox("OK");
+				    lv_msgbox_timed(_("zero_cal_ok"), 1000U);
 				}
 			  set_ir_ops(MAIN_PAGE); 
 }
@@ -3314,7 +3517,10 @@ void ui_event_Button10( lv_event_t * e)
 			  safe_atoi(lv_textarea_get_text(ui_TextArea5),NULL,&span_gas_con);               //标气浓度
 				rt_kprintf("sensor_type:%d\n",get_ir1_handler()->sensor_type);
 				rt_kprintf("span_gas_con:%d\n", span_gas_con);
-				rt_kprintf("span_ref_dec(SPAN_old):%d\n", get_span_ref_dec(get_ir1_handler())); //0x0054
+				(void)ir_probe_refresh_span(get_ir1_handler());
+				rt_kprintf("span_reg=%04X SPAN_old=%d\n",
+				           (unsigned)ir_probe_active_span_reg(),
+				           (int)get_span_ref_dec(get_ir1_handler()));
 			  dec = get_gas_con_dec(get_ir1_handler()) * 0.01f;
 				if (dec <= 0.0f)
 				{
@@ -3432,6 +3638,7 @@ void ui_event_Button15( lv_event_t * e)
 	  uint32_t temp = 0;
 	  uint16_t dec = 0;
 	  uint16_t span_gas_con = 0;
+	  float conc_now = 0.0f;
     if ( event_code == LV_EVENT_CLICKED)
     {
         lv_obj_clear_flag( ui_Spinner1, LV_OBJ_FLAG_HIDDEN);
@@ -3444,10 +3651,30 @@ void ui_event_Button15( lv_event_t * e)
 			  safe_atoi(lv_textarea_get_text(ui_TextArea6),NULL,&span_gas_con);//值必须在5000到15000之间
 			  rt_kprintf("sensor_type:%d\n",get_ir2_handler()->sensor_type);
 				rt_kprintf("span_gas_con:%d\n",span_gas_con);
+				(void)ir_probe_refresh_span(get_ir2_handler());
 				rt_kprintf("span_ref_dec(SPAN_old):%d\n",get_span_ref_dec(get_ir2_handler()));
-			  dec = (uint16_t)(get_gas_con_dec(get_ir2_handler())/10.0f);
+			  if (get_span_ref_dec(get_ir2_handler()) <= 0)
+			  {
+					  Set_span_cal_flag(get_ir2_handler(), RT_FALSE);
+					  lv_obj_add_flag(ui_Spinner1, LV_OBJ_FLAG_HIDDEN);
+					  set_range_type(_1000_PPM);
+					  set_ir_ops(CAL_PAGE);
+					  lv_msgbox(_("span_cal_failed"));
+					  return;
+			  }
+			  conc_now = (float)get_gas_con_dec(get_ir2_handler()) * ir2_conc_scale_active();
+			  if (conc_now <= 0.0f)
+			  {
+					  Set_span_cal_flag(get_ir2_handler(), RT_FALSE);
+					  lv_obj_add_flag(ui_Spinner1, LV_OBJ_FLAG_HIDDEN);
+					  set_range_type(_1000_PPM);
+					  set_ir_ops(CAL_PAGE);
+					  lv_msgbox(_("invalid_input"));
+					  return;
+			  }
+			  dec = (uint16_t)conc_now;
 				rt_kprintf("gas_con_dec(Conc_Old):%d\n",dec); 
-				temp =(uint32_t)((span_gas_con * get_span_ref_dec(get_ir2_handler())) / dec);
+				temp = (uint32_t)(((float)span_gas_con * (float)get_span_ref_dec(get_ir2_handler())) / conc_now);
 				rt_kprintf("Span New=Conc_Cal(%d)*SPAN_old(%d)/Conc_Old(%d)=%d\n",span_gas_con,get_span_ref_dec(get_ir2_handler()),dec,temp);
 				rt_memset(buff,0,sizeof(buff));
 				snprintf((char*)buff,sizeof(buff),"%.4X",temp);
@@ -3583,6 +3810,7 @@ static void show_lora_sta(void)
 					  //rt_kprintf("get_rssi_data():%d\n",get_rssi_data());
 					  // rt_kprintf("signal_index:%d\n",signal_index);
 						if(signal_index >= 4) signal_index = 4;
+						if(signal_index >= 2) signal_index--;
 						 
 						switch(signal_index)
 						{
@@ -3731,6 +3959,7 @@ void ui_event_Dropdown20( lv_event_t * e)
 		{
         val = lv_dropdown_get_selected(ui_Dropdown20);
 			  set_unit(val);
+			  flow_cc_on_unit(val);
     }
 }
 
@@ -3934,7 +4163,7 @@ void show_count_down(void)
 						if(count_down>0)
 						{
 								lv_obj_clear_flag(countdown_panel,LV_OBJ_FLAG_HIDDEN);
-								snprintf(buff,sizeof(buff),"   Warm Up:  %d  S",count_down);
+								snprintf(buff,sizeof(buff),"Warm Up: %d S",count_down);
 								lv_label_set_text(label_countdown, buff);
 						}
 						else
@@ -3977,54 +4206,33 @@ static void correction_zero_set(float tc_temp)
 		           (double)get_ir_temp_at_zering());
 }
 
-/******************** 预热就绪(常温:温度±TOL+hex；过热:仅hex) ********************/
+/******************** 预热：到预设温度或加热时间走完，锁当前温度；Hold 只倒数 ********************/
 #if !USE_LEGACY_TEMP_CTRL
-/* 传感器原始十六进制是否已有效 */
-static uint8_t warmup_hex_ready(void)
+static float g_preset_snap = PRESET_TEMP_C_DEFAULT;
+static uint8_t g_preset_snap_ok = 0U;
+
+/* 本轮开机抄一份预设。保存新预设要等下次开机才用 */
+static float warmup_preset_snap(void)
 {
-		char *hex;
-		uint8_t ok;
-		uint8_t sel;
+		float t;
 
-		hex = RT_NULL;
-		ok = 0U;
-		sel = 0U;
-
-		if (is_50ppm_sensor_exist() != RT_FALSE)
+		if (g_preset_snap_ok == 0U)
 		{
-				sel = 1U;
-		}
-		else if (is_1000ppm_sensor_exist() != RT_FALSE)
-		{
-				sel = 2U;
-		}
-
-		switch (sel)
-		{
-		case 1U:
-				hex = get_gas_con_hex(get_ir1_handler());
-				break;
-		case 2U:
-				hex = get_gas_con_hex(get_ir2_handler());
-				break;
-		default:
-				break;
-		}
-
-		if ((hex != RT_NULL) && (hex[0] != '\0'))
-		{
-				if (strncmp(hex, "0000", 4) != 0)
+				t = get_preset_temp();
+				if ((t < PRESET_TEMP_C_MIN) || (t > PRESET_TEMP_C_MAX))
 				{
-						ok = 1U;
+						t = PRESET_TEMP_C_DEFAULT;
 				}
+				g_preset_snap = t;
+				g_preset_snap_ok = 1U;
+				rt_kprintf("Warmup preset snap %.1f\n", (double)g_preset_snap);
 		}
-
-		return ok;
+		return g_preset_snap;
 }
 
 static float WarmOverLine(void)
 {
-		return (BOOT_SETPOINT_C + get_tec_over_th());
+		return (warmup_preset_snap() + get_tec_over_th());
 }
 
 /* 隐藏倒计时并标记预热显示结束 */
@@ -4039,83 +4247,101 @@ static void warmup_mark_done(const char *reason)
 		rt_kprintf("Warmup done: %s\n", (reason != RT_NULL) ? reason : "ok");
 }
 
-static uint8_t WarmEndOk(float act)
+static void warmup_show_soak(int sec)
 {
-		uint8_t ok;
-		uint8_t hex_ok;
-		float lo;
-		float hi;
+		char buff[40];
 
-		ok = 0U;
-		hex_ok = warmup_hex_ready();
-		lo = BOOT_SETPOINT_C - WARMUP_TEMP_TOL_C;
-		hi = BOOT_SETPOINT_C + WARMUP_TEMP_TOL_C;
-		switch (WarmCtl.HotBoot)
+		if ((countdown_panel == NULL) || (label_countdown == NULL))
 		{
-		case 1U:
-				ok = hex_ok;
-				break;
-		default:
-				ok = hex_ok;
-				if ((act < lo) || (act > hi))
-				{
-						ok = 0U;
-				}
-				break;
+				return;
 		}
-		return ok;
+		lv_obj_clear_flag(countdown_panel, LV_OBJ_FLAG_HIDDEN);
+		lv_obj_move_foreground(countdown_panel);
+		snprintf(buff, sizeof(buff), "Hold: %d S", sec);
+		lv_label_set_text(label_countdown, buff);
 }
 
-/* 常温: 38~42且hex有效; 过热: 仅hex有效 */
+/* 本轮锁定温度只下发控温板，不写预设 EEPROM */
+static void warmup_lock_at_actual(void)
+{
+		float act;
+
+		act = get_current_temp();
+		if (get_tec_user() == 0U)
+		{
+				tec_force_sw(0);
+				rt_kprintf("Hold lock skip, TEC user off\n");
+				return;
+		}
+		if ((act <= -10.0f) || (act >= 80.0f) || (fabsf(act) <= 0.01f))
+		{
+				rt_kprintf("Hold lock skip, temp invalid %.2f\n", (double)act);
+				return;
+		}
+		apply_tc1_session(act);
+		tec_set_sw(1);
+		rt_kprintf("Hold lock act=%.2f preset=%.1f\n",
+		           (double)act, (double)get_preset_temp());
+}
+
+/* 到 预设温度 或加热时间走完都进 Hold：只倒数，不校零、不再改温度 */
+static void warmup_begin_soak(const char *why)
+{
+		if ((show_count_down_done != 0U) || (g_soak_on != 0U))
+		{
+				return;
+		}
+		g_warmup_remain = 0;
+		g_soak_remain = (int)g_soak_sec;
+		g_soak_on = 1U;
+		warmup_lock_at_actual();
+		warmup_show_soak(g_soak_remain);
+		rt_kprintf("Warmup soak start %d s: %s\n",
+		           g_soak_remain, (why != RT_NULL) ? why : "ok");
+}
+
+/* 实际温度到本轮预设就提前结束加热 */
 static void warmup_try_early_end(float act)
 {
-		if (show_count_down_done == 0U)
+		if ((show_count_down_done != 0U) || (g_soak_on != 0U))
 		{
-				if (WarmEndOk(act) != 0U)
-				{
-						switch (WarmCtl.HotBoot)
-						{
-						case 1U:
-								warmup_mark_done("hot hex ready");
-								break;
-						default:
-								warmup_mark_done("temp in +/-2 and raw!=0000");
-								break;
-						}
-				}
+				return;
+		}
+		if (act >= warmup_preset_snap())
+		{
+				warmup_begin_soak("at preset");
 		}
 }
 
+/* 与 Screen2 共用：首次 WarmBoot 完成后置 1，避免重复设点 */
+static uint8_t g_warmboot_done = 0U;
+static lv_timer_t *timer_early_heat = NULL;
+extern void set_need_auto_init(rt_bool_t need);
+
+/* 还没到预设温度：加热目标就是预设温度 */
 static void WarmBoot(float act)
 {
-		uint8_t hot;
+		float sp;
 
-		hot = 0U;
-		if (act > WarmOverLine())
+		(void)act;
+		if (get_tec_user() == 0U)
 		{
-				hot = 1U;
+				tec_force_sw(0);
+				rt_kprintf("Boot TEC off, skip heat\r\n");
+				return;
 		}
-		WarmCtl.HotBoot = hot;
-		switch (hot)
-		{
-		case 1U:
-				tec_set_sw(0);
-				apply_tc1_setpoint(BOOT_SETPOINT_C);
-				rt_kprintf("Boot hot: act=%.2f TEC off, wait hex\r\n", (double)act);
-				break;
-		default:
-				apply_tc1_setpoint(BOOT_SETPOINT_C);
-				set_tec_sw(0);
-				tec_set_sw(1);
-				rt_kprintf("Boot set: setpoint=%.1f, TCSW=1\r\n", (double)BOOT_SETPOINT_C);
-				break;
-		}
+		sp = warmup_preset_snap();
+		WarmCtl.HotBoot = 0U;
+		apply_tc1_session(sp);
+		set_tec_sw(0);
+		tec_set_sw(1);
+		rt_kprintf("Boot set preset=%.1f, TCSW=1\r\n", (double)sp);
 }
 
-/* 预热中实际超过 40+Over 则关 TEC，避免冲到 50℃ */
+/* 仅加热阶段防过冲。Hold 期间不再动 TEC */
 static void WarmGuard(float act)
 {
-		if (show_count_down_done == 0U)
+		if ((show_count_down_done == 0U) && (g_soak_on == 0U))
 		{
 				if (act > WarmOverLine())
 				{
@@ -4124,67 +4350,163 @@ static void WarmGuard(float act)
 		}
 }
 
-/* 常温/过热预热结束共用：锁实际温、开TEC；自动零点开则校准 */
+/* Logo/模式页阶段轮询 TC1：合法温后 WarmBoot，其后 WarmGuard */
+static void ui_early_heat_timer_cb(lv_timer_t *timer)
+{
+		char val_temp[32];
+		float temp;
+		int ret;
+
+		(void)timer;
+		/* 短超时，避免 LVGL 线程长时间占 CPU 导致 WDT 复位 */
+		ret = rs232_query("TC1", "TCACTTEMP", val_temp, sizeof(val_temp), 200);
+		rt_thread_mdelay(5);
+		if (ret <= 0)
+		{
+				return;
+		}
+		temp = (float)atof(val_temp);
+		/* TC1 上电瞬间可能回 0.00，过滤后再加热 */
+		if ((temp <= -10.0f) || (temp >= 80.0f) || (fabsf(temp) <= 0.01f))
+		{
+				return;
+		}
+		set_current_temp(temp);
+		if (get_tec_user() == 0U)
+		{
+				if (g_warmboot_done == 0U)
+				{
+						tec_force_sw(0);
+						g_warmboot_done = 1U;
+						rt_kprintf("Early heat skipped, TEC user off\r\n");
+				}
+				return;
+		}
+		if (g_warmboot_done == 0U)
+		{
+				correction_zero_set(temp);
+				g_warmboot_done = 1U;
+				set_need_auto_init(RT_FALSE);
+				rt_kprintf("Early heat: first temp %.2f\r\n", (double)temp);
+				rt_thread_mdelay(5);
+				if (temp >= warmup_preset_snap())
+				{
+						warmup_begin_soak("at preset");
+				}
+				else
+				{
+						WarmBoot(temp);
+				}
+		}
+		else
+		{
+				WarmGuard(temp);
+				warmup_try_early_end(temp);
+		}
+}
+
+/* Hold 结束：不再改设定温，也不做零偏。之后只按已锁定的温度滞回 */
 static void WarmFinish(float act)
 {
-		uint8_t az;
-
-		az = get_auto_zero_after_warmup();
-		correction_zero_set(act);
-		apply_tc1_setpoint(act);
-		tec_set_sw(1);
+		(void)act;
 		set_tec_manual(0);
 		warmup_flow_done = 1U;
-		rt_kprintf("Warmup lock act=%.2f hot=%u az=%u\r\n",
-		           (double)act, (unsigned)WarmCtl.HotBoot, (unsigned)az);
-
-		switch (az)
-		{
-		case 0U:
-				rt_kprintf("Warmup: auto zero off, hyst now\r\n");
-				warmup_on_auto_zero_done();
-				break;
-		default:
-				Set_zero_cal_sta(get_ir1_handler(), RT_FALSE);
-				Set_zero_cal_flag(get_ir1_handler(), RT_TRUE);
-				set_auto_zero_from_main(1U);
-				set_user_data("0001");
-				set_range_type(_50_PPM);
-				set_ir_ops(ZERO_CAL_CONF);
-				rt_kprintf("Warmup auto zero start hot=%u at %.2f\r\n",
-				           (unsigned)WarmCtl.HotBoot, (double)act);
-				break;
-		}
+		warmup_on_auto_zero_done();
+		rt_kprintf("Hold end, keep locked temp %.2f\n", (double)get_temp_float());
 #if MACHINE_718PRO
 		LoraCfg_ClickOk(1U);
 #endif
 }
 #endif /* !USE_LEGACY_TEMP_CTRL */
 
-/* 独立 1s 预热倒计时：切页不暂停；条件满足可提前结束，90s 为上限 */
+/* 独立 1s 预热倒计时：TEC 关着不显示。运行中再打开，重新走 Warm Up 再 Hold */
 void ui_warmup_timer_cb(lv_timer_t * timer)
 {
 		char buff[32];
+		uint8_t now;
+		static uint8_t s_last = 0xFFU;
 
 		(void)timer;
+		now = get_tec_user();
+		if (s_last == 0xFFU)
+		{
+				s_last = now;
+		}
+		else if (now != s_last)
+		{
+				s_last = now;
+				if (now == 0U)
+				{
+						g_soak_on = 0U;
+						if (countdown_panel != NULL)
+						{
+								lv_obj_add_flag(countdown_panel, LV_OBJ_FLAG_HIDDEN);
+						}
+						show_count_down_done = 1U;
+						rt_kprintf("TEC off, hide warmup/hold\n");
+						return;
+				}
+				show_count_down_done = 0U;
+				g_soak_on = 0U;
+				g_warmup_remain = (int)g_warmup_sec;
+				g_warmboot_done = 0U;
+				warmup_flow_done = 0U;
+				rt_kprintf("TEC on, start warmup/hold\n");
+		}
+		if (now == 0U)
+		{
+				if (countdown_panel != NULL)
+				{
+						lv_obj_add_flag(countdown_panel, LV_OBJ_FLAG_HIDDEN);
+				}
+				return;
+		}
 		if (show_count_down_done != 0U)
 		{
 				return;
 		}
-
+#if !USE_LEGACY_TEMP_CTRL
+		{
+				static uint8_t s_warm_loaded = 0U;
+				if (s_warm_loaded == 0U)
+				{
+						s_warm_loaded = 1U;
+						if (g_soak_on == 0U)
+						{
+								g_warmup_remain = (int)g_warmup_sec;
+						}
+				}
+		}
+		if (g_soak_on != 0U)
+		{
+				if (g_soak_remain > 0)
+				{
+						g_soak_remain--;
+				}
+				if (g_soak_remain == 0)
+				{
+						warmup_mark_done("soak done");
+				}
+				else
+				{
+						warmup_show_soak(g_soak_remain);
+				}
+				return;
+		}
+#endif
 		if (g_warmup_remain > 0)
 		{
 				if ((countdown_panel != NULL) && (label_countdown != NULL))
 				{
 						lv_obj_clear_flag(countdown_panel, LV_OBJ_FLAG_HIDDEN);
-						snprintf(buff, sizeof(buff), "   Warm Up:  %d  S", g_warmup_remain);
+						snprintf(buff, sizeof(buff), "Warm Up: %d S", g_warmup_remain);
 						lv_label_set_text(label_countdown, buff);
 				}
 				g_warmup_remain--;
 				if (g_warmup_remain == 0)
 				{
 #if !USE_LEGACY_TEMP_CTRL
-						warmup_mark_done("timeout 90s");
+						warmup_begin_soak("warmup time");
 #else
 						if (countdown_panel != NULL)
 						{
@@ -4213,31 +4535,27 @@ extern uint8_t pwm_working_mode;
 extern void set_need_auto_init(rt_bool_t need);
 extern rt_bool_t get_need_auto_init(void);
 
-/* 设定温度下发 TC1，并同步 EEPROM/UI（不加偏移） */
-void apply_tc1_setpoint(float setpoint)
+/* 本轮设定温度下发 TC1，不改 EEPROM 里的预设 */
+void apply_tc1_session(float setpoint)
 {
     char setpoint_str[16];
     char buff[16];
-    union_float_t data;
     int ret;
     int res;
 
     set_temp(setpoint);
 
-    data.val = setpoint;
-    eeprom_i2c_write(SET_TEMP, data.data, 4);
-
     snprintf(setpoint_str, sizeof(setpoint_str), "%.1f", setpoint);
     ret = rs232_set("TC1", "TCADJTEMP", setpoint_str, 500);
     if (ret == RS232_OK_SET) {
-        rt_kprintf("setpoint = %s C\n", setpoint_str);
+        rt_kprintf("session setpoint = %s C\n", setpoint_str);
     } else {
         rt_kprintf("rs232_set TCADJTEMP error = %d\n", ret);
     }
 
     res = rs232_save("TC1", "TCADJTEMP", 500);
     if (res == RS232_OK_SAVE) {
-        rt_kprintf("setpoint saved to TC1\n");
+        rt_kprintf("session setpoint saved to TC1\n");
     } else {
         rt_kprintf("rs232_save TCADJTEMP error = %d\n", res);
     }
@@ -4249,6 +4567,20 @@ void apply_tc1_setpoint(float setpoint)
     if (ui_TempSlider != NULL) {
         lv_slider_set_value(ui_TempSlider, (int32_t)(setpoint * 10.0f), LV_ANIM_OFF);
     }
+}
+
+/* 用户保存预设：写入 EEPROM，并下发到 TC1 */
+void apply_tc1_setpoint(float setpoint)
+{
+    union_float_t data;
+
+    if ((setpoint >= PRESET_TEMP_C_MIN) && (setpoint <= PRESET_TEMP_C_MAX))
+    {
+        set_preset_temp(setpoint);
+        data.val = setpoint;
+        eeprom_i2c_write(SET_TEMP, data.data, 4);
+    }
+    apply_tc1_session(setpoint);
 }
 
 #if USE_LEGACY_TEMP_CTRL
@@ -4414,7 +4746,7 @@ static void ui_host_fill_oth(void)
     ui_set_sld(ui_pumpcontrol, (int32_t)get_pump_pwm());
     ui_set_tai(ui_TextArea5, (int)get_cal_gas_50ppm());
     ui_set_tai(ui_TextArea6, (int)get_cal_gas_1000ppm());
-    apply_tc1_setpoint(get_temp_float());
+    apply_tc1_session(get_temp_float());
 }
 
 static void ui_host_apply_goto(uint8_t GotoScr)
@@ -4441,6 +4773,8 @@ static void ui_host_apply_goto(uint8_t GotoScr)
         case 5U:
             Target = &ui_Screen5;
             Init = &ui_Screen5_screen_init;
+            ui_Screen5_screen_init();
+            ui_scale_apply_priv(0U);
             break;
         case 6U:
             Target = &ui_Screen6;
@@ -4513,6 +4847,14 @@ static void ui_host_link_timer_cb(lv_timer_t *Timer)
     }
 }
 
+/* Main screen format for the 1000ppm range. */
+static const char *ui_ir2_fmt(void)
+{
+    const char *fmt = ir2_conc_scale_fmt(ir2_conc_scale_get());
+
+    return ((fmt != NULL) && (get_unit() == PPM)) ? fmt : "%.1f";
+}
+
 //页面2定时器回调函数---200ms
 void ui_screen2_timer_cb(lv_timer_t * timer)
 {
@@ -4543,7 +4885,9 @@ void ui_screen2_timer_cb(lv_timer_t * timer)
     }
 
     /* RS232：开机设定 / 预热后自动零点 / TEC 滞回 */
+#if USE_LEGACY_TEMP_CTRL
     static uint8_t zero_temp_initialized = 0;
+#endif
     float temp = 0.0f;
     uint8_t temp_ok = 0;
     int ret = rs232_query("TC1", "TCACTTEMP", val_temp, sizeof(val_temp), 500);
@@ -4553,27 +4897,34 @@ void ui_screen2_timer_cb(lv_timer_t * timer)
         if (temp > -10.0f && temp < 80.0f && fabsf(temp) > 0.01f) {
             temp_ok = 1;
             set_current_temp(temp);
+#if USE_LEGACY_TEMP_CTRL
             if (!zero_temp_initialized) {
                 correction_zero_set(temp);
-#if USE_LEGACY_TEMP_CTRL
                 apply_setpoint_env_plus_one(temp);
                 rt_kprintf("Boot set: env=%.2f, setpoint=%.2f\n", temp, temp + 1.0f);
-#else
-                WarmBoot(temp);
-#endif
                 zero_temp_initialized = 1;
                 set_need_auto_init(RT_FALSE);
             }
-#if USE_LEGACY_TEMP_CTRL
             else if (get_need_auto_init()) {
                 apply_tc1_setpoint(temp);
                 set_need_auto_init(RT_FALSE);
                 rt_kprintf("Auto switch set: setpoint=current %.2f\n", temp);
             }
-#endif
-#if !USE_LEGACY_TEMP_CTRL
-            WarmGuard(temp);
-            warmup_try_early_end(temp);
+#else
+            /* 已到预设温度直接锁当前温度；否则才往预设温度加热 */
+            if (g_warmboot_done == 0U) {
+                correction_zero_set(temp);
+                g_warmboot_done = 1U;
+                set_need_auto_init(RT_FALSE);
+                if (temp >= warmup_preset_snap()) {
+                    warmup_begin_soak("at preset");
+                } else {
+                    WarmBoot(temp);
+                }
+            } else {
+                WarmGuard(temp);
+                warmup_try_early_end(temp);
+            }
 #endif
         }
     }
@@ -4584,7 +4935,7 @@ void ui_screen2_timer_cb(lv_timer_t * timer)
     }
 #endif
 
-    /* 预热结束：锁当时实际温度为稳定设定，再自动零点/滞回 */
+    /* Hold 结束后只按已锁定温度滞回，不再改设定、不校零 */
     if ((show_count_down_done != 0U) && (warmup_flow_done == 0U) && (temp_ok != 0U))
     {
 #if !USE_LEGACY_TEMP_CTRL
@@ -4601,8 +4952,8 @@ void ui_screen2_timer_cb(lv_timer_t * timer)
             set_auto_zero_from_main(1U);
             set_user_data("0001");
             set_range_type(_50_PPM);
-            set_ir_ops(ZERO_CAL_CONF);
-            rt_kprintf("Warmup auto zero start at std %.2f\n", (double)temp);
+            set_ir_ops(ZERO_BIAS_CAL);
+            rt_kprintf("Warmup auto bias start at std %.2f\n", (double)temp);
         }
         else
         {
@@ -4644,10 +4995,10 @@ void ui_screen2_timer_cb(lv_timer_t * timer)
                 strncpy(peak_reading, cc_peak_buff, sizeof(peak_buff));
             } else {
                 snprintf(m_buff, sizeof(m_buff),
-                         mval_ptr->rang == 50 ? "%.2f" : "%.1f",
+                         mval_ptr->rang == 50 ? "%.2f" : ui_ir2_fmt(),
                          mval_ptr->con_res);
                 snprintf(peak_buff, sizeof(peak_buff),
-                         mval_ptr->rang == 50 ? "%.2f" : "%.1f",
+                         mval_ptr->rang == 50 ? "%.2f" : ui_ir2_fmt(),
                          mval_ptr->peak_reading);
                 strncpy(peak_reading, peak_buff, sizeof(peak_buff));
             }
@@ -4700,7 +5051,7 @@ void ui_screen2_timer_cb(lv_timer_t * timer)
                     lv_obj_clear_flag(ui_bgasval, LV_OBJ_FLAG_HIDDEN);
                     char bgas_buff[10];
                     snprintf(bgas_buff, sizeof(bgas_buff),
-                             mval_ptr->rang == 50 ? "%.2f" : "%.1f",
+                             mval_ptr->rang == 50 ? "%.2f" : ui_ir2_fmt(),
                              mval_ptr->m_bg_gas);
                     if (get_unit() == CCPERS) {
                         format_scientific_notation(mval_ptr->m_bg_gas, bgas_buff, sizeof(bgas_buff));
@@ -4716,10 +5067,10 @@ void ui_screen2_timer_cb(lv_timer_t * timer)
                 if (!lv_obj_has_flag(ui_mgraph1, LV_OBJ_FLAG_HIDDEN)) {
                     lv_label_set_text(ui_mval2, m_buff);
                     // 设置图表范围
-                    if (get_ir1_handler()->obtained_val.is_out_of_range != RT_TRUE && get_ir1_handler()->is_IR_exist) {
+                    if (mval_ptr->rang == 50) {
                         lv_chart_set_range(ui_Chart1, LV_CHART_AXIS_PRIMARY_Y, 0, 50);
                         lv_chart_set_range(ui_Chart1, LV_CHART_AXIS_SECONDARY_Y, 0, 50);
-                    } else if (get_ir2_handler()->obtained_val.is_out_of_range != RT_TRUE && get_ir2_handler()->is_IR_exist) {
+                    } else {
                         lv_chart_set_range(ui_Chart1, LV_CHART_AXIS_PRIMARY_Y, 0, 1000);
                         lv_chart_set_range(ui_Chart1, LV_CHART_AXIS_SECONDARY_Y, 0, 1000);
                     }
@@ -4733,12 +5084,12 @@ void ui_screen2_timer_cb(lv_timer_t * timer)
                     }
 
                     // 弧线指示器
-                    if (get_ir1_handler()->obtained_val.is_out_of_range != RT_TRUE) {
+                    if (mval_ptr->rang == 50) {
                         lv_arc_set_value(ui_ARC, 0);
                         lv_arc_set_value(ui_indicator, (int16_t)safe_strtod(m_buff, 0.0));
                         memset(unit, 0, 10);
                         memcpy(unit, mval_ptr->Unit, strlen(mval_ptr->Unit));
-                    } else if (get_ir2_handler()->obtained_val.is_out_of_range != RT_TRUE) {
+                    } else {
                         lv_arc_set_value(ui_ARC, (int16_t)safe_strtod(m_buff, 0.0));
                         memset(unit, 0, 10);
                         memcpy(unit, mval_ptr->Unit, strlen(mval_ptr->Unit));
@@ -4862,10 +5213,49 @@ void ui_event_modesw(lv_event_t *e)
     (void)e;
 }
 
+static void tec_sw_show(lv_obj_t *sw, uint8_t on)
+{
+    if (sw == NULL)
+    {
+        return;
+    }
+    if (on != 0U)
+    {
+        lv_obj_add_state(sw, LV_STATE_CHECKED);
+    }
+    else
+    {
+        lv_obj_clear_state(sw, LV_STATE_CHECKED);
+    }
+}
+
+/* 温度页、零点页、模式页三个开关显示同一个状态 */
+void ui_tec_sw_sync(void)
+{
+    uint8_t on;
+
+    on = (get_tec_user() != 0U) ? 1U : 0U;
+    tec_sw_show(ui_TecSw, on);
+    tec_sw_show(ui_TecSwCal, on);
+    tec_sw_show(ui_TecSwMode, on);
+}
+
 void ui_event_tec_sw(lv_event_t *e)
 {
-    /* TEC 手动开关已关闭，保留空回调避免链接引用 */
-    (void)e;
+    lv_event_code_t code = lv_event_get_code(e);
+    lv_obj_t *sw = lv_event_get_target(e);
+    uint8_t on;
+    static uint8_t busy = 0U;
+
+    if ((code == LV_EVENT_VALUE_CHANGED) && (busy == 0U))
+    {
+        busy = 1U;
+        on = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1U : 0U;
+        tec_user_set(on);
+        ui_tec_sw_sync();
+        rt_kprintf("TEC user=%u\n", (unsigned)on);
+        busy = 0U;
+    }
 }
 
 void ui_event_auto_zero_sw(lv_event_t *e)
@@ -4878,32 +5268,55 @@ void ui_event_auto_zero_sw(lv_event_t *e)
         on = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1U : 0U;
         set_auto_zero_after_warmup(on);
         eeprom_i2c_write(AUTO_ZERO_WARMUP_ADDR, &on, 1);
-        rt_kprintf("Auto zero after warmup=%u\n", (unsigned)on);
+        rt_kprintf("Auto bias after warmup=%u\n", (unsigned)on);
     }
+}
+
+/* 浓度模型下拉：0 Invert / 1 Poly → 006A，并刷新对应满量程寄存器显示 */
+void ui_event_conc_model_dd(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    lv_obj_t *dd = lv_event_get_target(e);
+    uint8_t model;
+    uint16_t span_reg;
+    char span_lab[24];
+
+    if (code != LV_EVENT_VALUE_CHANGED)
+    {
+        return;
+    }
+    model = (uint8_t)lv_dropdown_get_selected(dd);
+    if (model > 1U)
+    {
+        model = 1U;
+    }
+        set_conc_model(model);
+        eeprom_i2c_write(CONC_MODEL_ADDR, &model, 1);
+        (void)ir_probe_sync_conc_model(get_ir1_handler());
+        ir_probe_reset_span_reg();
+        (void)ir_probe_refresh_span(get_ir1_handler());
+        span_reg = ir_probe_active_span_reg();
+    if (ui_Label67 != NULL)
+    {
+        (void)snprintf(span_lab, sizeof(span_lab), "Span %04X", (unsigned)span_reg);
+        lv_label_set_text(ui_Label67, span_lab);
+    }
+    if (ui_Label69 != NULL)
+    {
+        lv_label_set_text(ui_Label69, Get_span_ref_dec(get_ir1_handler()));
+    }
+    if (ui_Label70 != NULL)
+    {
+        lv_label_set_text(ui_Label70, Get_span_ref_hex(get_ir1_handler()));
+    }
+    rt_kprintf("Conc model=%u span_reg=%04X\n",
+               (unsigned)model, (unsigned)span_reg);
 }
 
 void ui_event_ir_temp_corr_sw(lv_event_t *e)
 {
-    lv_event_code_t code = lv_event_get_code(e);
-    lv_obj_t *sw = lv_event_get_target(e);
-    uint8_t on;
-
-    if (code == LV_EVENT_VALUE_CHANGED) {
-        on = lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1U : 0U;
-        set_ir_temp_correction(on);
-        eeprom_i2c_write(IR_TEMP_CORR_ADDR, &on, 1);
-        if (on != 0U) {
-            float ir_temp = get_ir1_handler()->obtained_val.module_Temp;
-            if ((fabsf(get_ir_temp_at_zering()) <= 0.01f) &&
-                (ir_temp > -10.0f) && (ir_temp < 80.0f) && (fabsf(ir_temp) > 0.01f)) {
-                set_ir_temp_at_zering(ir_temp);
-            }
-        } else if ((fabsf(get_temp_at_zering()) <= 0.01f) &&
-                   (fabsf(get_current_temp()) > 0.01f)) {
-            set_temp_at_zering(get_current_temp());
-        }
-        rt_kprintf("IR temperature correction=%u\n", (unsigned)on);
-    }
+    /* 旧 FitModel 开关入口保留为空，避免残留回调崩溃 */
+    (void)e;
 }
 
 void ui_event_saveBtn(lv_event_t *e)
@@ -4914,13 +5327,31 @@ void ui_event_saveBtn(lv_event_t *e)
 	  float under_v;
 	  uint8_t az;
 	  uint8_t ir_corr;
+	  uint8_t timing_ok;
 	  float ir_coeffi;
 
 	  (void)e;
+	  timing_ok = 0U;
 	  switch (code) 
 		{
 			case LV_EVENT_CLICKED:
-				    /* 手动调设定温已关闭：Save 只写系数/Over/Under/AutoZero，不下发滑块设定温 */
+				    /* Preset 写入 EEPROM，下次开机生效；本轮加热仍用开机时的快照 */
+			      if (ui_TextAreaPreset != NULL)
+			      {
+			          float pre;
+
+			          pre = (float)atof(lv_textarea_get_text(ui_TextAreaPreset));
+			          if ((pre >= PRESET_TEMP_C_MIN) && (pre <= PRESET_TEMP_C_MAX))
+			          {
+			              set_preset_temp(pre);
+			              data.val = pre;
+			              if (eeprom_i2c_write(SET_TEMP, data.data, 4) == RT_EOK)
+			              {
+			                  rt_kprintf("preset saved %.1f\n", (double)pre);
+			                  timing_ok = 1U;
+			              }
+			          }
+			      }
 			      data.val = atof(lv_textarea_get_text(ui_TextAreaCoeffi));
 			      eeprom_i2c_write(COEFFI,data.data,4);
 			      set_temp_coeffi(data.val);
@@ -4958,13 +5389,47 @@ void ui_event_saveBtn(lv_event_t *e)
 			          set_auto_zero_after_warmup(az);
 			          eeprom_i2c_write(AUTO_ZERO_WARMUP_ADDR, &az, 1);
 			      }
-			      if (ui_SwIrTempCorr != NULL) {
-			          ir_corr = lv_obj_has_state(ui_SwIrTempCorr, LV_STATE_CHECKED) ? 1U : 0U;
-			          set_ir_temp_correction(ir_corr);
-			          eeprom_i2c_write(IR_TEMP_CORR_ADDR, &ir_corr, 1);
+			      if (ui_DdConcModel != NULL) {
+			          ir_corr = (uint8_t)lv_dropdown_get_selected(ui_DdConcModel);
+			          if (ir_corr > 1U) {
+			              ir_corr = 1U;
+			          }
+			          set_conc_model(ir_corr);
+			          eeprom_i2c_write(CONC_MODEL_ADDR, &ir_corr, 1);
+			          (void)ir_probe_sync_conc_model(get_ir1_handler());
+			          ir_probe_reset_span_reg();
+			          (void)ir_probe_refresh_span(get_ir1_handler());
+			      }
+			      if ((ui_TextAreaModeSec != NULL) && (ui_TextAreaWarmSec != NULL) &&
+			          (ui_TextAreaSoakSec != NULL))
+			      {
+			          int mode_s;
+			          int warm_s;
+			          int soak_s;
+
+			          mode_s = atoi(lv_textarea_get_text(ui_TextAreaModeSec));
+			          warm_s = atoi(lv_textarea_get_text(ui_TextAreaWarmSec));
+			          soak_s = atoi(lv_textarea_get_text(ui_TextAreaSoakSec));
+			          if ((mode_s >= 5) && (mode_s <= 120) &&
+			              (warm_s >= 10) && (warm_s <= 180) &&
+			              (soak_s >= 5) && (soak_s <= 180))
+			          {
+			              g_mode_sel_sec = (uint8_t)mode_s;
+			              g_warmup_sec = (uint8_t)warm_s;
+			              g_soak_sec = (uint8_t)soak_s;
+			              save_timing_secs();
+			              timing_ok = 1U;
+			          }
 			      }
 			      set_tec_manual(0);
-			      lv_msgbox(_("set_success"));
+			      if (timing_ok != 0U)
+			      {
+			          lv_msgbox("设置成功!\n关机打开");
+			      }
+			      else
+			      {
+			          lv_msgbox(_("set_success"));
+			      }
 						break;
 		  default:break;
 		}
@@ -4997,7 +5462,7 @@ void ui_screen4_timer_cb(lv_timer_t * timer)
 						{
 								set_current_temp(tc_temp);
 								correction_zero_set(tc_temp);
-								apply_tc1_setpoint(tc_temp);
+								apply_tc1_session(tc_temp);
 						}
 				}
 		}
@@ -5011,6 +5476,34 @@ void ui_screen4_timer_cb(lv_timer_t * timer)
     lv_label_set_text(ui_Label56, get_flowrate_ch());
     lv_label_set_text(ui_Label57, get_pipe_pressure_ch());
     lv_label_set_text(ui_Label58, get_cur_atmP_ch());
+    /* 零偏 d：约每 2s 读 0075（不做重试占总线） */
+    {
+        static uint16_t bias_poll = 0U;
+        static uint8_t bias_drawn = 0U;
+        char dbuf[24];
+
+        bias_poll++;
+        if ((bias_poll >= 40U) || (bias_drawn == 0U))
+        {
+            bias_poll = 0U;
+            (void)ir_probe_refresh_zero_bias(get_ir1_handler());
+        }
+        if ((ui_LabelZeroBiasVal != NULL) &&
+            ((ir_probe_take_zero_bias_changed() != 0U) || (bias_drawn == 0U)))
+        {
+            if (ir_probe_zero_bias_valid() != 0U)
+            {
+                snprintf(dbuf, sizeof(dbuf), "%.2f ppm",
+                         (double)ir_probe_get_zero_bias_x100() / 100.0);
+            }
+            else
+            {
+                snprintf(dbuf, sizeof(dbuf), "--");
+            }
+            lv_label_set_text(ui_LabelZeroBiasVal, dbuf);
+            bias_drawn = 1U;
+        }
+    }
 		snprintf(buff,sizeof(buff),"%.2f",get_ir1_handler()->obtained_val.gas_concentration_float);
     lv_label_set_text(ui_Label64, buff);
     lv_label_set_text(ui_Label69,Get_span_ref_dec(get_ir1_handler()));
@@ -5062,7 +5555,7 @@ void ui_screen4_timer_cb(lv_timer_t * timer)
 
 
 		
-	  //零点校准状态检测：优先 sta 成功，超时再失败
+	  //零点校准：探头取平均后回完成帧，最长约 10s；界面仍留 25s（50ms×500）
 	  if(Get_zero_cal_flag(get_ir1_handler()))
 		{
 					if(Get_zero_cal_sta(get_ir1_handler()))
@@ -5070,13 +5563,14 @@ void ui_screen4_timer_cb(lv_timer_t * timer)
 						  cnt1 = 0;
 						  Set_zero_cal_flag(get_ir1_handler(),RT_FALSE);
 							Set_zero_cal_sta(get_ir1_handler(), RT_FALSE);
-							lv_msgbox(_("zero_cal_ok"));
+							(void)ir_probe_refresh_zero_bias(get_ir1_handler());
+							lv_msgbox_timed(_("zero_cal_ok"), 1000U);
 							lv_obj_add_flag(ui_Spinner3,LV_OBJ_FLAG_HIDDEN);
 					}
 					else
 					{
 							cnt1++;
-							if(cnt1 >= 60)
+							if(cnt1 >= 500)
 							{
 									cnt1 = 0;
 									Set_zero_cal_flag(get_ir1_handler(),RT_FALSE);
@@ -5256,11 +5750,19 @@ void ui_screen5_timer_cb(lv_timer_t * timer)
     lv_label_set_text(ui_Label93, get_pipe_pressure_ch());
     lv_label_set_text(ui_Label94, get_cur_atmP_ch());
     lv_label_set_text(ui_Label100, Get_gas_con(get_ir2_handler(), 0));
-    lv_label_set_text(ui_Label105, Get_span_ref_dec(get_ir2_handler()));
-    lv_label_set_text(ui_Label106, Get_span_ref_hex(get_ir2_handler()));
+    if (rt_strlen(Get_span_ref_dec(get_ir2_handler())) > 0)
+    {
+        lv_label_set_text(ui_Label105, Get_span_ref_dec(get_ir2_handler()));
+        lv_label_set_text(ui_Label106, Get_span_ref_hex(get_ir2_handler()));
+    }
+    else if (Get_span_cal_flag(get_ir2_handler()) == RT_FALSE)
+    {
+        lv_label_set_text(ui_Label105, "--");
+        lv_label_set_text(ui_Label106, "--");
+    }
 	  lv_label_set_text(ui_Label_reading_hex_1000, get_gas_con_hex(get_ir2_handler()));
 	  //rt_kprintf("1000 cal\n");
-	  //零点校准状态检测：优先 sta 成功，超时再失败
+	  //零点校准：与 50ppm 相同，探头完成帧最长约 10s，界面仍留 25s
 	  if(Get_zero_cal_flag(get_ir2_handler()))
 	  {
 					if(Get_zero_cal_sta(get_ir2_handler()))
@@ -5268,13 +5770,13 @@ void ui_screen5_timer_cb(lv_timer_t * timer)
 						  cnt1 = 0;
 						  Set_zero_cal_flag(get_ir2_handler(),RT_FALSE);
 							Set_zero_cal_sta(get_ir2_handler(), RT_FALSE);
-							lv_msgbox(_("zero_cal_ok"));
+							lv_msgbox_timed(_("zero_cal_ok"), 1000U);
 							lv_obj_add_flag( ui_Spinner1, LV_OBJ_FLAG_HIDDEN);
 					}
 					else
 					{
 							cnt1++;
-							if(cnt1 >= 60)
+							if(cnt1 >= 500)
 							{
 									cnt1 = 0;
 									Set_zero_cal_flag(get_ir2_handler(),RT_FALSE);
@@ -5495,12 +5997,53 @@ void screen7_win_1_item0_event_handler (lv_event_t *e)
 }
 
 
-// 定时器回调函数，用于切换屏幕
+/* 开机模式选择：与测量页侧栏同一套 set_* */
+void apply_boot_measuring_mode(measuring_mode_t mode)
+{
+		switch (mode)
+		{
+		case QUICK_MODE:
+				set_measuring_mode(QUICK_MODE);
+				set_scan_mode(1);
+				set_pwm_working_mode(1);
+				break;
+		case PRECISIE_MODE:
+				set_measuring_mode(PRECISIE_MODE);
+				set_scan_mode(0);
+				set_pwm_working_mode(0);
+				break;
+		case STANDARD_MODE:
+		default:
+				set_measuring_mode(STANDARD_MODE);
+				set_scan_mode(0);
+				set_pwm_working_mode(0);
+				break;
+		}
+		rt_kprintf("Boot measuring mode=%d\n", (int)get_measuring_mode());
+}
+
+/* 模式页确认后进入测量页：套 UI、恢复 Screen2/预热定时器 */
+void ui_boot_enter_measure(measuring_mode_t mode)
+{
+		apply_boot_measuring_mode(mode);
+		apply_screen2_measuring_mode_ui();
+		_ui_screen_change(&ui_Screen2, LV_SCR_LOAD_ANIM_FADE_ON, 200, 0, &ui_Screen2_screen_init);
+		if (timer_src2 != NULL)
+		{
+				lv_timer_resume(timer_src2);
+		}
+		if (timer_warmup != NULL)
+		{
+				lv_timer_resume(timer_warmup);
+		}
+}
+
+// 定时器回调函数，用于切换屏幕（保留兼容；统一走模式选择页）
 void screen_switch_timer_cb(lv_timer_t * timer)
 {
-    rt_kprintf("Timer callback triggered.\n"); // 调试信息
-    _ui_screen_change(&ui_Screen2, LV_SCR_LOAD_ANIM_FADE_ON, 1000, 1500, &ui_Screen2_screen_init);
-    lv_timer_del(timer); // 切换完成后删除定时器
+    rt_kprintf("Timer callback triggered.\n");
+    _ui_screen_change(&ui_ScreenModeSel, LV_SCR_LOAD_ANIM_FADE_ON, 1000, 1500, &ui_ScreenModeSel_screen_init);
+    lv_timer_del(timer);
 }
 
 
@@ -5520,7 +6063,7 @@ void ui_init( void )
 	  LV_EVENT_GET_COMP_CHILD = lv_event_register_id();
     dispp=lv_disp_get_default();
 	  lv_i18n_init(lv_i18n_language_pack);
-	  set_measuring_mode(STANDARD_MODE);
+	  set_measuring_mode(PRECISIE_MODE);
 	  switch(get_Language())
 		{
 				case   CHINESE:
@@ -5545,10 +6088,36 @@ void ui_init( void )
 							 break;
 				default:break;
 		}
-	  ui_Screen1_screen_init();
+	  /* 建屏间隙让出 CPU；Logo 尽早 load，避免 ModeSel/Screen2 卡住时一直黑屏 */
+	  {
+				int paint_i;
+				ui_Screen1_screen_init();
+				rt_kprintf("ui: Screen1 ok\n");
+				lv_disp_load_scr(ui_Screen1);
+				for (paint_i = 0; paint_i < 8; paint_i++)
+				{
+						lv_task_handler();
+						rt_thread_mdelay(20);
+				}
+				rt_kprintf("ui: Screen1 shown\n");
+		}
+
+		ui_ScreenModeSel_screen_init();
+		rt_kprintf("ui: ModeSel ok\n");
+		rt_thread_mdelay(20);
+
 		ui_Screen2_screen_init();
+		rt_kprintf("ui: Screen2 ok\n");
+		rt_thread_mdelay(20);
+
 		ui_Screen3_screen_init();
+		rt_kprintf("ui: Screen3 ok\n");
+		rt_thread_mdelay(20);
+
 		ui_Screen6_screen_init();
+		rt_kprintf("ui: Screen6 ok\n");
+		rt_thread_mdelay(20);
+
 		if (get_theme() == DARK)
 		{
 			theme = lv_theme_default_init(dispp, lv_palette_main(LV_PALETTE_BLUE), lv_palette_main(LV_PALETTE_RED), true, LV_FONT_DEFAULT);
@@ -5563,16 +6132,33 @@ void ui_init( void )
 			lv_obj_set_style_text_color(ui_mval, lv_color_hex(~0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
 			lv_obj_set_style_bg_color(ui_Panel17, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
 		}
+		else
+		{
+			/* 异常主题值：勿用未初始化 theme 指针 */
+			theme = lv_theme_default_init(dispp, lv_palette_main(LV_PALETTE_BLUE), lv_palette_main(LV_PALETTE_BLUE), false, LV_FONT_DEFAULT);
+		}
 
 		lv_disp_set_theme(dispp, theme);
 
-		rt_enter_critical();
+		/* 模式选择前暂停测量/倒计时 */
+		if (timer_src2 != NULL)
+		{
+				lv_timer_pause(timer_src2);
+		}
+		if (timer_warmup != NULL)
+		{
+				lv_timer_pause(timer_warmup);
+		}
+
+		/* 先出 Logo，再进消息循环；早期加热在 ui_init 末尾启动，避免建屏阶段堵 RS232 */
 		lv_disp_load_scr(ui_Screen1);
-	  rt_exit_critical();
+		rt_kprintf("ui: load Screen1\n");
+		rt_thread_mdelay(20);
 
 	  lv_timer_create(ui_host_link_timer_cb, 200, NULL);
 	  lv_timer_pause(timer_src3);
     
+		ui_dev_info_load();
 		Read_Config_Item(ITEM_LOCATION, &val);  
 		set_location(val.string_buff);
 		rt_kprintf("location:%s\n",val.string_buff);
@@ -5632,6 +6218,14 @@ void ui_init( void )
 				rt_kprintf("linear coef invalid, disabled\n");
 		}
 
+#if !USE_LEGACY_TEMP_CTRL
+		/* 建屏与配置读完后再开早期加热，且周期放宽，减轻堵 LVGL/喂狗 */
+		if (timer_early_heat == NULL)
+		{
+				timer_early_heat = lv_timer_create(ui_early_heat_timer_cb, 500, NULL);
+		}
+#endif
+		rt_kprintf("ui_init done\n");
 }
 
 

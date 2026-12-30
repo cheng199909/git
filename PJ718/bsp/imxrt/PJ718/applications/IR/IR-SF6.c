@@ -23,12 +23,15 @@ static rt_mutex_t g_ir_bus_lock = RT_NULL;
 #define IR2_UART_NAME            "uart2"      /* 串口设备名称--1000ppm*/
 #define IR1_UART_NAME            "uart8"      /* 串口设备名称--50ppm*/
 
+/* Number of samples averaged for each g/y or cc/s update. */
+#define LEAK_AVG_SAMPLES         25
+
 /************************外部引用************************/
 extern rt_bool_t get_measuring_sta(void);
 extern float get_real_pipe_pressure(void);
 extern float get_float_rate(void);
 extern void restore_50ppm_zero_span_point_to_factory_setting(void);
-extern void apply_tc1_setpoint(float setpoint);
+extern void apply_tc1_session(float setpoint);
 extern void warmup_on_auto_zero_done(void);
 extern lv_obj_t *ui_Spinner3;
 /************************外部引用************************/
@@ -38,6 +41,9 @@ rt_mutex_t format_lock;
  IR_Handler_t IR2_handler;
 #endif
 static ir_ops_t ir_ops;
+/* Auto range shared by main_page() polling and the displayed reading.
+ * Only main_page() changes it; ir_ops.range_type is also set by other pages. */
+static range_type_t g_auto_range = _50_PPM;
 static uint8_t ir_sf6_debug = 0;
 static uint8_t ir_sf6_debug_raw = 0;
 static uint8_t show_ir2_info=1;
@@ -92,6 +98,19 @@ int32_t get_gas_con_dec(IR_Handler_t* obj)
 float get_fra_unit(IR_Handler_t* obj)
 {
 		return obj->obtained_val.fraction_unit;
+}
+
+/* Effective concentration scale of the 1000ppm probe. */
+float ir2_conc_scale_active(void)
+{
+    float reported = 0.01f;
+    IR_Handler_t *obj = get_ir2_handler();
+
+    if ((obj != RT_NULL) && (obj->obtained_val.fraction_unit > 0.0f))
+    {
+        reported = obj->obtained_val.fraction_unit;
+    }
+    return ir2_conc_scale_value(ir2_conc_scale_get(), reported);
 }
 
 //获取传感器类型
@@ -385,6 +404,12 @@ void set_range_type(range_type_t val)
 		ir_ops.range_type = val;
 }
 
+/* Get the range currently selected by automatic range switching. */
+range_type_t get_auto_range(void)
+{
+    return g_auto_range;
+}
+
 //设置50ppm传感器是否超量程 
 void set_sta_50ppm(rt_bool_t val)
 {
@@ -474,14 +499,14 @@ MSH_CMD_EXPORT(use_read_data,use_random_data);
 
 
 extern float  correction_50_ppm_data[8][2];
-/*获取当前气体浓度--大小量程根据传感器是否超量程自动切换*/
+/* Get the current reading from the sensor selected by main_page(). */
 mval_t* get_auto_gas_reading(rt_bool_t compensated_flag,uint8_t unit)
 {
 	    static double correctted_reading;
 	    static double gy_val;
 	    static double cc_val;
-	    static double gram_array[25];
-	    static double cc_array[25];
+	    static double gram_array[LEAK_AVG_SAMPLES];
+	    static double cc_array[LEAK_AVG_SAMPLES];
 	    static uint8_t i=0,j=0;
 			static uint16_t cnt1;
 	    static double temp_gram;
@@ -493,21 +518,10 @@ mval_t* get_auto_gas_reading(rt_bool_t compensated_flag,uint8_t unit)
       char val_temp[32] = {0};
 			IR_Handler_t* ir_obj;
 
-			/* 默认 IR1，避免双超量程时 ir_obj 未赋值导致主界面无数值 */
 			ir_obj = &IR1_handler;
 			ir_obj->range = 50;
-			if(!get_sta_50ppm())
-			{
-					ir_obj = &IR1_handler;
-				  ir_obj->range = 50;
-			}
 #ifdef IR2_ENABLE
-			else if(!get_sta_1000ppm())
-			{
-					ir_obj = &IR2_handler;
-				  ir_obj->range = 1000;
-			}
-			else
+			if (g_auto_range == _1000_PPM)
 			{
 					ir_obj = &IR2_handler;
 					ir_obj->range = 1000;
@@ -692,7 +706,7 @@ mval_t* get_auto_gas_reading(rt_bool_t compensated_flag,uint8_t unit)
 															{
 																	set_ir_temp_at_zering(ir_zero);
 															}
-															apply_tc1_setpoint(tc_temp);
+															apply_tc1_session(tc_temp);
 															}
 													}
 											}
@@ -708,7 +722,8 @@ mval_t* get_auto_gas_reading(rt_bool_t compensated_flag,uint8_t unit)
 															Set_zero_cal_sta(get_ir1_handler(), RT_FALSE);
 															if (get_auto_zero_from_main() == 0U)
 															{
-																	lv_msgbox(_("zero_cal_ok"));
+																	(void)ir_probe_refresh_zero_bias(get_ir1_handler());
+																	lv_msgbox_timed(_("zero_cal_ok"), 1000U);
 															}
 															else
 															{
@@ -724,7 +739,8 @@ mval_t* get_auto_gas_reading(rt_bool_t compensated_flag,uint8_t unit)
 													else
 													{
 															cnt1++;
-															if(cnt1 >= 60)
+															/* 传统零点含 2×12 点等待，主界面超时与校准页对齐 ~25s */
+															if(cnt1 >= 500)
 															{
 																	cnt1 = 0;
 																	Set_zero_cal_flag(get_ir1_handler(),RT_FALSE);
@@ -759,37 +775,13 @@ mval_t* get_auto_gas_reading(rt_bool_t compensated_flag,uint8_t unit)
 												    //rt_kprintf("6.gasc:%s\n",data.ppm_gas_con); 
 														data.gas_con_ppm = safe_strtod(data.ppm_gas_con,0.0);
 											 }
+									   /* 传感器内部已温补：设备侧不再做 (T-T0)*k 线性浓度温补；TEC 控温仍保留 */
 									   if (ir_obj == get_ir1_handler())
 									   {
-												float correction_temp;
-												float zero_temp;
-												float correction_k;
-
-												if (get_ir_temp_correction() != 0U)
+												if (rs232_query("TC1", "TCACTTEMP", val_temp, sizeof(val_temp), 500) > 0)
 												{
-														correction_temp = get_ir1_handler()->obtained_val.module_Temp;
-														zero_temp = get_ir_temp_at_zering();
-														correction_k = get_ir_temp_coeffi();
+														set_current_temp((float)atof(val_temp));
 												}
-												else if (rs232_query("TC1", "TCACTTEMP", val_temp, sizeof(val_temp), 500) > 0)
-												{
-														correction_temp = (float)atof(val_temp);
-														set_current_temp(correction_temp);
-														zero_temp = get_temp_at_zering();
-														correction_k = get_temp_coeffi();
-												}
-												else
-												{
-														correction_temp = get_current_temp();
-														zero_temp = get_temp_at_zering();
-														correction_k = get_temp_coeffi();
-												}
-												if ((correction_temp > -10.0f) && (correction_temp < 80.0f) &&
-												    (fabsf(correction_temp) > 0.01f) && (fabsf(zero_temp) > 0.01f))
-												{
-														data.gas_con_ppm = (correction_temp - zero_temp) *
-														                   correction_k + data.gas_con_ppm;
-														}
 									   }
 											 data.con_res = data.gas_con_ppm;
 											 //单击一次右键记录当前背景气
@@ -825,6 +817,8 @@ mval_t* get_auto_gas_reading(rt_bool_t compensated_flag,uint8_t unit)
 												  data.con_res_2 = data.con_res;
 													data.con_res  = 0.0;
 											 }
+											 /* 显示门限：低于则显示/峰值/报警/上报均按 0 */
+											 data.con_res = apply_disp_floor(data.con_res);
 
 											 //峰值记录
 											 if( data.con_res > ir_ops.temp_ppm)
@@ -845,6 +839,7 @@ mval_t* get_auto_gas_reading(rt_bool_t compensated_flag,uint8_t unit)
 												 strcpy(data.gm_gas_con,ir_obj->obtained_val.gas_concentration);
 							           
 												 correctted_reading = measurement_correction(safe_strtod(data.gm_gas_con,0.0));
+												 correctted_reading = apply_disp_floor(correctted_reading);
 												 //rt_kprintf("correctted_reading:%.2f\n",correctted_reading);
 												 //rt_kprintf("get_float_rate:%.2f\n",get_float_rate());
 												 cc = (correctted_reading / 1000000.0f) * (get_float_rate() *1000.0f / 60.0f);
@@ -853,10 +848,10 @@ mval_t* get_auto_gas_reading(rt_bool_t compensated_flag,uint8_t unit)
 												 //rt_kprintf("temp_gram:%.2f\n",temp_gram);
 												 gram_array[i] = temp_gram;
 												 i++;
-												 if(i>=30)
+												 if(i>=LEAK_AVG_SAMPLES)
 												 {
 														i=0;
-														ir_ops.temp_gm = calculateAverage(gram_array,25);
+														ir_ops.temp_gm = calculateAverage(gram_array,LEAK_AVG_SAMPLES);
 														//rt_kprintf("ir_ops.temp_gm:%.2f\n",ir_ops.temp_gm);
 														
 														data.gas_con_gm = ir_ops.temp_gm;
@@ -909,14 +904,15 @@ mval_t* get_auto_gas_reading(rt_bool_t compensated_flag,uint8_t unit)
 												memset(data.Peak,0,sizeof(data.Peak));
 												strncpy(data.Unit,"cc/s",strlen("cc/s"));
 							          
-												correctted_reading = measurement_correction(safe_strtod(ir_obj->obtained_val.gas_concentration,0.0)); 
+												correctted_reading = measurement_correction(safe_strtod(ir_obj->obtained_val.gas_concentration,0.0));
+												correctted_reading = apply_disp_floor(correctted_reading);
 												cc = (correctted_reading / 1000000.0) * (get_float_rate()*1000.0 / 60.0f);
 												cc_array[j] = cc;
 												j++;
-												if(j>=30)
+												if(j>=LEAK_AVG_SAMPLES)
 												{
 														j=0;
-														ir_ops.temp_cc = calculateAverage(cc_array,25);
+														ir_ops.temp_cc = calculateAverage(cc_array,LEAK_AVG_SAMPLES);
 														
 														data.gas_con_cc = ir_ops.temp_cc;
 														//snprintf(data.Peak,sizeof(data.Peak),"%f",ir_ops.peak_cc);
@@ -968,7 +964,7 @@ mval_t* get_auto_gas_reading(rt_bool_t compensated_flag,uint8_t unit)
 //单位
 char* get_sf6_unit(void)
 {
-			if(IR1_handler.is_IR_exist && !get_sta_50ppm())
+			if(IR1_handler.is_IR_exist && (g_auto_range == _50_PPM))
 			{
 				  if(rt_strlen(IR1_handler.obtained_val.gas_conc_ch)==0)
 					{
@@ -977,7 +973,7 @@ char* get_sf6_unit(void)
 			    return IR1_handler.obtained_val.gas_conc_ch;
 			}
 #ifdef IR2_ENABLE
-			else if (IR2_handler.is_IR_exist && !get_sta_1000ppm())
+			else if (IR2_handler.is_IR_exist && (g_auto_range == _1000_PPM))
 			{
 				  if(rt_strlen(IR2_handler.obtained_val.gas_conc_ch)==0)
 					{
@@ -1310,9 +1306,9 @@ static void ir_reg_dbg_fail(const char *why, const char *req, const char *resp,
     rt_kprintf("\n");
 }
 
-/* 通用 Modbus ASCII 单寄存器访问；与测量任务共用 UART8 互斥锁。 */
-static int ir_reg_exchange(IR_Handler_t *ir_obj, uint8_t func, uint16_t reg,
-                           uint16_t write_value, uint16_t *read_value)
+/* 已持有 g_ir_bus_lock。成功 RT_EOK。 */
+static int ir_reg_xfer(IR_Handler_t *ir_obj, uint8_t func, uint16_t reg,
+                       uint16_t write_value, uint16_t *read_value)
 {
     char cmd[18] = {0};
     char resp[96] = {0};
@@ -1326,14 +1322,13 @@ static int ir_reg_exchange(IR_Handler_t *ir_obj, uint8_t func, uint16_t reg,
     uint16_t got_value;
 
     if ((ir_obj == RT_NULL) || (ir_obj->serial_ir == RT_NULL) ||
-        (g_ir_bus_lock == RT_NULL) ||
         ((func != IR_REG_READ_CMD) && (func != IR_REG_WIRTE_CMD)))
     {
         return -RT_EINVAL;
     }
-    if (rt_mutex_take(g_ir_bus_lock, RT_WAITING_FOREVER) != RT_EOK)
+    if ((func == IR_REG_READ_CMD) && (read_value == RT_NULL))
     {
-        return -RT_ETIMEOUT;
+        return -RT_EINVAL;
     }
 
     result = -RT_ERROR;
@@ -1360,14 +1355,21 @@ static int ir_reg_exchange(IR_Handler_t *ir_obj, uint8_t func, uint16_t reg,
     if (ir_obj->ir_send(cmd, 17) != 17)
     {
         ir_reg_dbg_fail("send", cmd, resp, ir_obj, RT_NULL, RT_NULL);
-        goto ir_reg_done;
+        return result;
     }
-    len = ir_receive(ir_obj, resp, (int)sizeof(resp) - 1, 80, 80);
+    /* 读 200ms。写 EEPROM 后应答更慢 */
+    if (func == IR_REG_READ_CMD)
+    {
+        len = ir_receive(ir_obj, resp, (int)sizeof(resp) - 1, 200, 120);
+    }
+    else
+    {
+        len = ir_receive(ir_obj, resp, (int)sizeof(resp) - 1, 500, 200);
+    }
     if (len < 10)
     {
         ir_reg_dbg_fail("timeout", cmd, resp, ir_obj, RT_NULL, RT_NULL);
-        result = -RT_ETIMEOUT;
-        goto ir_reg_done;
+        return -RT_ETIMEOUT;
     }
     resp[(len < ((int)sizeof(resp) - 1)) ? len : ((int)sizeof(resp) - 1)] = '\0';
     raw = process_string(resp);
@@ -1376,13 +1378,13 @@ static int ir_reg_exchange(IR_Handler_t *ir_obj, uint8_t func, uint16_t reg,
         !ir_obj->is_add_right(raw, ir_obj->device_add))
     {
         ir_reg_dbg_fail("addr", cmd, resp, ir_obj, raw, RT_NULL);
-        goto ir_reg_done;
+        return result;
     }
     ir_obj->get_lrc(raw, (uint8_t)(raw_len - 4), calc_lrc);
     if (!ir_obj->is_lrc_right(&raw[raw_len - 4], calc_lrc))
     {
         ir_reg_dbg_fail("lrc", cmd, resp, ir_obj, raw, calc_lrc);
-        goto ir_reg_done;
+        return result;
     }
 
     if (func == IR_REG_READ_CMD)
@@ -1391,7 +1393,7 @@ static int ir_reg_exchange(IR_Handler_t *ir_obj, uint8_t func, uint16_t reg,
             (raw[4] != '0') || (raw[5] != '2'))
         {
             ir_reg_dbg_fail("func_read", cmd, resp, ir_obj, raw, RT_NULL);
-            goto ir_reg_done;
+            return result;
         }
         memcpy(raw_hex, &raw[6], 4U);
         *read_value = (uint16_t)strtoul(raw_hex, RT_NULL, 16);
@@ -1401,7 +1403,7 @@ static int ir_reg_exchange(IR_Handler_t *ir_obj, uint8_t func, uint16_t reg,
         if ((raw_len < 16) || (raw[2] != '0') || (raw[3] != '6'))
         {
             ir_reg_dbg_fail("func_write", cmd, resp, ir_obj, raw, RT_NULL);
-            goto ir_reg_done;
+            return result;
         }
         memcpy(raw_hex, &raw[4], 4U);
         got_reg = (uint16_t)strtoul(raw_hex, RT_NULL, 16);
@@ -1411,12 +1413,27 @@ static int ir_reg_exchange(IR_Handler_t *ir_obj, uint8_t func, uint16_t reg,
         if ((got_reg != reg) || (got_value != write_value))
         {
             ir_reg_dbg_fail("echo", cmd, resp, ir_obj, raw, RT_NULL);
-            goto ir_reg_done;
+            return result;
         }
     }
-    result = RT_EOK;
+    return RT_EOK;
+}
 
-ir_reg_done:
+/* 通用 Modbus ASCII 单寄存器访问；与测量任务共用 UART8 互斥锁。 */
+static int ir_reg_exchange(IR_Handler_t *ir_obj, uint8_t func, uint16_t reg,
+                           uint16_t write_value, uint16_t *read_value)
+{
+    int result;
+
+    if ((ir_obj == RT_NULL) || (g_ir_bus_lock == RT_NULL))
+    {
+        return -RT_EINVAL;
+    }
+    if (rt_mutex_take(g_ir_bus_lock, RT_WAITING_FOREVER) != RT_EOK)
+    {
+        return -RT_ETIMEOUT;
+    }
+    result = ir_reg_xfer(ir_obj, func, reg, write_value, read_value);
     rt_mutex_release(g_ir_bus_lock);
     return result;
 }
@@ -1433,6 +1450,445 @@ int ir_reg_read_u16(IR_Handler_t *ir_obj, uint16_t reg, uint16_t *value)
 int ir_reg_write_u16(IR_Handler_t *ir_obj, uint16_t reg, uint16_t value)
 {
     return ir_reg_exchange(ir_obj, IR_REG_WIRTE_CMD, reg, value, RT_NULL);
+}
+
+/* 一组寄存器占住总线写完再回读。32 位高低字不能被测量任务插开。
+ * 返回 0 成功，1 写失败，2 回读不符。fail_i 为失败下标。 */
+int ir_reg_write_hold(IR_Handler_t *ir_obj, const uint16_t *addr, const uint16_t *want,
+                      uint16_t *got, uint8_t n, uint8_t *fail_i)
+{
+    uint8_t i;
+    uint8_t try_n;
+    int rc;
+
+    if ((ir_obj == RT_NULL) || (addr == RT_NULL) || (want == RT_NULL) ||
+        (got == RT_NULL) || (fail_i == RT_NULL) || (n == 0U) || (g_ir_bus_lock == RT_NULL))
+    {
+        return -RT_EINVAL;
+    }
+    *fail_i = 0U;
+    if (rt_mutex_take(g_ir_bus_lock, RT_WAITING_FOREVER) != RT_EOK)
+    {
+        return -RT_ETIMEOUT;
+    }
+    for (i = 0U; i < n; i++)
+    {
+        rc = -RT_ERROR;
+        for (try_n = 0U; (try_n < 2U) && (rc != RT_EOK); try_n++)
+        {
+            rc = ir_reg_xfer(ir_obj, IR_REG_WIRTE_CMD, addr[i], want[i], RT_NULL);
+            if (rc != RT_EOK)
+            {
+                rt_thread_mdelay(40);
+            }
+        }
+        if (rc != RT_EOK)
+        {
+            *fail_i = i;
+            rt_mutex_release(g_ir_bus_lock);
+            return 1;
+        }
+        rt_thread_mdelay(20);
+    }
+    rt_thread_mdelay(80);
+    for (i = 0U; i < n; i++)
+    {
+        got[i] = 0U;
+        rc = -RT_ERROR;
+        for (try_n = 0U; (try_n < 3U) && (rc != RT_EOK); try_n++)
+        {
+            got[i] = 0U;
+            rc = ir_reg_xfer(ir_obj, IR_REG_READ_CMD, addr[i], 0U, &got[i]);
+            if (rc != RT_EOK)
+            {
+                rt_thread_mdelay(40);
+            }
+        }
+        if (rc != RT_EOK)
+        {
+            *fail_i = i;
+            rt_mutex_release(g_ir_bus_lock);
+            return 2;
+        }
+    }
+    i = 0U;
+    while (i < n)
+    {
+        if (((i + 1U) < n) && (addr[i + 1U] == (uint16_t)(addr[i] + 1U)) &&
+            (addr[i] >= 0x00E2U) && (addr[i + 1U] <= 0x00EFU))
+        {
+            int32_t want32;
+            int32_t got32;
+            int32_t diff;
+
+            want32 = (int32_t)(((uint32_t)want[i] << 16) | (uint32_t)want[i + 1U]);
+            got32 = (int32_t)(((uint32_t)got[i] << 16) | (uint32_t)got[i + 1U]);
+            diff = want32 - got32;
+            if (diff < 0)
+            {
+                diff = -diff;
+            }
+            /* 低字差十几，Y25 显示仍是同一位小数，不当失败 */
+            if (diff > 32)
+            {
+                *fail_i = (uint8_t)(i + 1U);
+                rt_mutex_release(g_ir_bus_lock);
+                return 2;
+            }
+            i = (uint8_t)(i + 2U);
+        }
+        else if (got[i] != want[i])
+        {
+            *fail_i = i;
+            rt_mutex_release(g_ir_bus_lock);
+            return 2;
+        }
+        else
+        {
+            i++;
+        }
+    }
+    rt_mutex_release(g_ir_bus_lock);
+    return 0;
+}
+
+/* 探头零偏 d 缓存（0075，ppm×100），供校准页刷新 */
+static int16_t g_zero_bias_x100 = 0;
+static uint8_t g_zero_bias_valid = 0U;
+static uint8_t g_zero_bias_changed = 0U;
+
+int ir_probe_refresh_zero_bias(IR_Handler_t *ir_obj)
+{
+    uint16_t raw;
+    int16_t d;
+    int rc;
+
+    if (ir_obj == RT_NULL)
+    {
+        return -RT_EINVAL;
+    }
+    rc = ir_reg_read_u16(ir_obj, REG_ADD_ZERO_BIAS, &raw);
+    if (rc != RT_EOK)
+    {
+        g_zero_bias_valid = 0U;
+        return rc;
+    }
+    d = (int16_t)raw;
+    if ((g_zero_bias_valid == 0U) || (d != g_zero_bias_x100))
+    {
+        g_zero_bias_changed = 1U;
+    }
+    g_zero_bias_x100 = d;
+    g_zero_bias_valid = 1U;
+    return RT_EOK;
+}
+
+int16_t ir_probe_get_zero_bias_x100(void)
+{
+    return g_zero_bias_x100;
+}
+
+uint8_t ir_probe_zero_bias_valid(void)
+{
+    return g_zero_bias_valid;
+}
+
+uint8_t ir_probe_take_zero_bias_changed(void)
+{
+    uint8_t c;
+
+    c = g_zero_bias_changed;
+    g_zero_bias_changed = 0U;
+    return c;
+}
+
+/* 传统零点前清探头零偏 d（0075=0）；旧探头无此寄存器时忽略失败 */
+int ir_probe_clear_zero_bias(IR_Handler_t *ir_obj)
+{
+    int rc;
+
+    if (ir_obj == RT_NULL)
+    {
+        return -RT_EINVAL;
+    }
+    rc = ir_reg_write_u16(ir_obj, REG_ADD_ZERO_BIAS, 0U);
+    if (rc == RT_EOK)
+    {
+        g_zero_bias_x100 = 0;
+        g_zero_bias_valid = 1U;
+        g_zero_bias_changed = 1U;
+        rt_kprintf("probe 0075=0 OK\n");
+    }
+    else
+    {
+        rt_kprintf("probe 0075 clear skip/fail %d\n", rc);
+    }
+    return rc;
+}
+
+/* 写探头零偏 d（0075，ppm×100 有符号） */
+int ir_probe_write_zero_bias(IR_Handler_t *ir_obj, int16_t d_x100)
+{
+    int rc;
+
+    if (ir_obj == RT_NULL)
+    {
+        return -RT_EINVAL;
+    }
+    rc = ir_reg_write_u16(ir_obj, REG_ADD_ZERO_BIAS, (uint16_t)d_x100);
+    if (rc == RT_EOK)
+    {
+        g_zero_bias_x100 = d_x100;
+        g_zero_bias_valid = 1U;
+        g_zero_bias_changed = 1U;
+        rt_kprintf("probe 0075=%d (%.2f ppm) OK\n",
+                   (int)d_x100, (double)d_x100 / 100.0);
+    }
+    else
+    {
+        rt_kprintf("probe 0075 write fail %d\n", rc);
+    }
+    return rc;
+}
+
+/* 探头基准温度 T0（0074，℃×100） */
+static int16_t g_fit_t0_x100 = 2500;
+static uint8_t g_fit_t0_valid = 0U;
+
+int ir_probe_refresh_fit_t0(IR_Handler_t *ir_obj)
+{
+    uint16_t raw;
+    int rc;
+
+    if (ir_obj == RT_NULL)
+    {
+        return -RT_EINVAL;
+    }
+    rc = ir_reg_read_u16(ir_obj, REG_ADD_FIT_T0, &raw);
+    if (rc != RT_EOK)
+    {
+        g_fit_t0_valid = 0U;
+        return rc;
+    }
+    g_fit_t0_x100 = (int16_t)raw;
+    g_fit_t0_valid = 1U;
+    return RT_EOK;
+}
+
+int16_t ir_probe_get_fit_t0_x100(void)
+{
+    return g_fit_t0_x100;
+}
+
+uint8_t ir_probe_fit_t0_valid(void)
+{
+    return g_fit_t0_valid;
+}
+
+int ir_probe_write_fit_t0(IR_Handler_t *ir_obj, int16_t t0_x100)
+{
+    int rc;
+
+    if (ir_obj == RT_NULL)
+    {
+        return -RT_EINVAL;
+    }
+    rc = ir_reg_write_u16(ir_obj, REG_ADD_FIT_T0, (uint16_t)t0_x100);
+    if (rc == RT_EOK)
+    {
+        g_fit_t0_x100 = t0_x100;
+        g_fit_t0_valid = 1U;
+        rt_kprintf("probe 0074 T0=%.2f C OK\n", (double)t0_x100 / 100.0);
+    }
+    else
+    {
+        rt_kprintf("probe 0074 T0 write fail %d\n", rc);
+    }
+    return rc;
+}
+
+/* 读 0076 触发探头零偏校准；成功后读回 0075 供日志 */
+int ir_probe_zero_bias_cal(IR_Handler_t *ir_obj)
+{
+    uint16_t raw;
+    int rc;
+
+    if (ir_obj == RT_NULL)
+    {
+        return -RT_EINVAL;
+    }
+    rc = ir_reg_read_u16(ir_obj, REG_ADD_ZERO_BIAS_CAL, &raw);
+    if (rc != RT_EOK)
+    {
+        rt_kprintf("probe 0076 bias-cal fail %d\n", rc);
+        return rc;
+    }
+    rt_thread_mdelay(50);
+    if (ir_probe_refresh_zero_bias(ir_obj) == RT_EOK)
+    {
+        rt_kprintf("probe bias-cal OK d=%.2f ppm (0075=%d)\n",
+                   (double)g_zero_bias_x100 / 100.0, (int)g_zero_bias_x100);
+    }
+    else
+    {
+        rt_kprintf("probe bias-cal triggered, 0075 read skip\n");
+    }
+    return RT_EOK;
+}
+
+/* 将 EEPROM 中的 Conc_model 写入探头 0x006A（设备不算 FA） */
+int ir_probe_sync_conc_model(IR_Handler_t *ir_obj)
+{
+    uint16_t model;
+    int rc;
+
+    if (ir_obj == RT_NULL)
+    {
+        return -RT_EINVAL;
+    }
+    model = (uint16_t)get_conc_model();
+    rc = ir_reg_write_u16(ir_obj, REG_ADD_CONC_MODEL, model);
+    if (rc == RT_EOK)
+    {
+        rt_kprintf("probe 006A conc_model=%u OK\n", (unsigned)model);
+    }
+    else
+    {
+        rt_kprintf("probe 006A sync fail %d\n", rc);
+    }
+    return rc;
+}
+
+/* 0 反演→0054；1 多项式→0073；2/3 分段按 0103 选 0104/0105 */
+uint16_t ir_probe_active_span_reg(void)
+{
+    uint8_t model;
+
+    model = get_conc_model();
+    if (model == 0U)
+    {
+        return (uint16_t)REG_ADD_SPAN;
+    }
+    if (model == 1U)
+    {
+        return REG_ADD_FIT_GAIN;
+    }
+    return REG_ADD_SEG_GAIN_HI;
+}
+
+/* Span register that last answered on this probe. 0 means not resolved yet. */
+static uint16_t s_span_reg_ir1;
+#ifdef IR2_ENABLE
+static uint16_t s_span_reg_ir2;
+#endif
+
+static uint16_t *span_reg_slot(IR_Handler_t *ir_obj)
+{
+    uint16_t *slot = &s_span_reg_ir1;
+
+#ifdef IR2_ENABLE
+    if (ir_obj == get_ir2_handler())
+    {
+        slot = &s_span_reg_ir2;
+    }
+#endif
+    return slot;
+}
+
+/* Forget the resolved span registers, e.g. after the conc model changes. */
+void ir_probe_reset_span_reg(void)
+{
+    s_span_reg_ir1 = 0U;
+#ifdef IR2_ENABLE
+    s_span_reg_ir2 = 0U;
+#endif
+}
+
+/* Read the span value. A probe that lacks the model register (e.g. 0073)
+ * answers on 0054 instead; remember whichever register answered. */
+static int span_read_resolve(IR_Handler_t *ir_obj, uint16_t *raw)
+{
+    uint16_t *slot = span_reg_slot(ir_obj);
+    uint16_t reg = ir_probe_active_span_reg();
+    int rc;
+
+    if (*slot != 0U)
+    {
+        reg = *slot;
+    }
+    rc = ir_reg_read_u16(ir_obj, reg, raw);
+    if ((rc != RT_EOK) && (reg != (uint16_t)REG_ADD_SPAN))
+    {
+        reg = (uint16_t)REG_ADD_SPAN;
+        rc = ir_reg_read_u16(ir_obj, reg, raw);
+    }
+    if (rc == RT_EOK)
+    {
+        *slot = reg;
+    }
+    return rc;
+}
+
+int ir_probe_refresh_span(IR_Handler_t *ir_obj)
+{
+    uint16_t raw = 0U;
+    int rc;
+
+    if (ir_obj == RT_NULL)
+    {
+        return -RT_EINVAL;
+    }
+    rc = span_read_resolve(ir_obj, &raw);
+    if (rc != RT_EOK)
+    {
+        rt_kprintf("span read fail %d\n", rc);
+        return rc;
+    }
+    ir_obj->obtained_val.span_reading_dec = (int32_t)raw;
+    (void)snprintf(ir_obj->obtained_val.span_gas_reading,
+                   sizeof(ir_obj->obtained_val.span_gas_reading),
+                   "%04X", (unsigned)raw);
+    (void)snprintf(ir_obj->obtained_val.span_gas_reading_dec,
+                   sizeof(ir_obj->obtained_val.span_gas_reading_dec),
+                   "%d", (int)raw);
+    return RT_EOK;
+}
+
+int ir_probe_write_span(IR_Handler_t *ir_obj, uint16_t value)
+{
+    uint16_t reg;
+    int rc;
+
+    if (ir_obj == RT_NULL)
+    {
+        return -RT_EINVAL;
+    }
+    reg = *span_reg_slot(ir_obj);
+    if (reg == 0U)
+    {
+        uint16_t raw;
+
+        (void)span_read_resolve(ir_obj, &raw);
+        reg = *span_reg_slot(ir_obj);
+    }
+    if (reg == 0U)
+    {
+        reg = ir_probe_active_span_reg();
+    }
+    rc = ir_reg_write_u16(ir_obj, reg, value);
+    if (rc == RT_EOK)
+    {
+        ir_obj->obtained_val.span_cal_sta = RT_TRUE;
+        (void)ir_probe_refresh_span(ir_obj);
+        rt_kprintf("span write %04X=%u OK\n", (unsigned)reg, (unsigned)value);
+    }
+    else
+    {
+        ir_obj->obtained_val.span_cal_sta = RT_FALSE;
+        rt_kprintf("span write %04X=%u fail %d\n",
+                   (unsigned)reg, (unsigned)value, rc);
+    }
+    return rc;
 }
 /*
 获取/设置IR传感器数据
@@ -1676,74 +2132,199 @@ ir_data_done:
 /*
 主页面数据读取 
 */
+/* Lock-in for the current mode when per-mode settings are enabled. */
+static uint8_t mode_reg_lockin_now(void)
+{
+    if (mode_reg_en_get() != 0U)
+    {
+        return mode_reg_lockin_get((uint8_t)get_measuring_mode());
+    }
+    return g_filter_lockin;
+}
+
+static volatile uint8_t s_mode_reg_req;
+static volatile uint8_t s_mode_reg_zero;
+
+/* Ask the IR task to apply the current mode's registers, then optionally zero. */
+void ir_mode_reg_request(uint8_t do_zero)
+{
+    if (mode_reg_en_get() != 0U)
+    {
+        s_mode_reg_zero = (do_zero != 0U) ? 1U : 0U;
+        s_mode_reg_req = 1U;
+    }
+}
+
+/* Runs in the IR task so probe register access stays in one thread. */
+static void mode_reg_service(void)
+{
+    uint8_t mode;
+    uint8_t lockin;
+    uint8_t pwm;
+    uint8_t do_zero;
+
+    if ((s_mode_reg_req == 0U) || (IR1_handler.is_IR_exist == RT_FALSE))
+    {
+        return;
+    }
+    s_mode_reg_req = 0U;
+    do_zero = s_mode_reg_zero;
+    if (mode_reg_en_get() == 0U)
+    {
+        return;
+    }
+    mode = (uint8_t)get_measuring_mode();
+    lockin = mode_reg_lockin_get(mode);
+    pwm = mode_reg_pwm_get(mode);
+    if (ir_reg_write_u16(&IR1_handler, REG_ADD_LOCKIN, (uint16_t)lockin) != RT_EOK)
+    {
+        rt_kprintf("[ModeReg] lock-in %u write failed\n", (unsigned)lockin);
+    }
+    if (ir_reg_write_u16(&IR1_handler, REG_ADD_PWM_PERIOD, (uint16_t)pwm) != RT_EOK)
+    {
+        rt_kprintf("[ModeReg] 0064=%u write failed\n", (unsigned)pwm);
+    }
+    rt_kprintf("[ModeReg] mode=%u lock-in=%u 0064=%u\n",
+               (unsigned)mode, (unsigned)lockin, (unsigned)pwm);
+    if (do_zero != 0U)
+    {
+        Set_zero_cal_sta(&IR1_handler, RT_FALSE);
+        Set_zero_cal_flag(&IR1_handler, RT_TRUE);
+        set_auto_zero_from_main(0U);
+        set_user_data("0001");
+        set_range_type(_50_PPM);
+        set_ir_ops(ZERO_BIAS_CAL);
+    }
+}
+
+#define RANGE_UP_PPM    60.0f
+#define RANGE_DOWN_PPM  50.0f
+
+/* Poll one probe for concentration and status. */
+static void poll_probe(IR_Handler_t *ir_obj)
+{
+    if (ir_obj != RT_NULL)
+    {
+        get_set_ir_data(GET_GAS_CON, ir_obj, RT_NULL);
+        rt_thread_mdelay(20);
+        get_set_ir_data(GET_SENSOR_STA, ir_obj, RT_NULL);
+        rt_thread_mdelay(10);
+    }
+}
+
+/* 50 ppm probe is unusable when over-range or reporting a negative value. */
+static uint8_t ir1_unusable(float conc, rt_bool_t oor)
+{
+    uint8_t bad;
+
+    bad = 0U;
+    if ((oor != RT_FALSE) || (conc < 0.0f))
+    {
+        bad = 1U;
+    }
+    return bad;
+}
+
+/* Switch up when the 50 ppm probe is high or no longer trustworthy. */
+static uint8_t range_need_up(float conc1, rt_bool_t oor1)
+{
+    uint8_t need;
+
+    need = 0U;
+    if (IR2_handler.is_IR_exist != RT_FALSE)
+    {
+        if ((ir1_unusable(conc1, oor1) != 0U) || (conc1 > RANGE_UP_PPM))
+        {
+            need = 1U;
+        }
+    }
+    return need;
+}
+
+/* Switch down only when both probes agree the gas is back in the low range.
+ * A saturated 50 ppm probe can read near 0, so OOR must block the down switch. */
+static uint8_t range_need_down(float conc1, rt_bool_t oor1, float conc2)
+{
+    uint8_t need;
+
+    need = 0U;
+    if ((ir1_unusable(conc1, oor1) == 0U) &&
+        (conc1 <= RANGE_UP_PPM) &&
+        (conc2 < RANGE_DOWN_PPM))
+    {
+        need = 1U;
+    }
+    return need;
+}
+
 void main_page(range_type_t range_t, char *user_data)
 {
-    static range_type_t current_range = _50_PPM;
+    range_type_t current_range;
     static uint8_t lockin_applied = 0U;
-    IR_Handler_t *ir_obj;
-    float conc;
-    rt_bool_t oor;
+    static uint8_t pwm_tries = 0U;
+    uint8_t pwm_tick;
+    float conc1;
+    float conc2;
+    rt_bool_t oor1;
+    rt_bool_t oor2;
     uint8_t do_up;
     uint8_t do_down;
 
     (void)range_t;
     (void)user_data;
 
-    if (current_range == _50_PPM)
-    {
-        ir_obj = &IR1_handler;
-    }
-    else
-    {
-        ir_obj = &IR2_handler;
-    }
+    current_range = g_auto_range;
 
-    /* Restore the saved 50ppm lock-in period once the sensor is online. */
+    /* Restore lock-in + conc model once the sensor is online. */
     if ((lockin_applied == 0U) && (IR1_handler.is_IR_exist != RT_FALSE))
     {
         if (ir_reg_write_u16(&IR1_handler, REG_ADD_LOCKIN,
-                             (uint16_t)g_filter_lockin) == RT_EOK)
+                             (uint16_t)mode_reg_lockin_now()) == RT_EOK)
         {
+            (void)ir_probe_sync_conc_model(&IR1_handler);
             lockin_applied = 1U;
         }
     }
 
-    get_set_ir_data(GET_GAS_CON, ir_obj, RT_NULL);
-    rt_thread_mdelay(20);
-    get_set_ir_data(GET_SENSOR_STA, ir_obj, RT_NULL);
-    rt_thread_mdelay(10);
+    /* Probe reg 0x0064 is volatile; restore it only if the user saved one. */
+    pwm_tick = (mode_reg_en_get() != 0U) ?
+               mode_reg_pwm_get((uint8_t)get_measuring_mode()) : ir1_pwm_tick_get();
+    if ((pwm_tries < 3U) && (lockin_applied != 0U) && (pwm_tick != 0U))
+    {
+        pwm_tries++;
+        if (ir_reg_write_u16(&IR1_handler, REG_ADD_PWM_PERIOD, (uint16_t)pwm_tick) == RT_EOK)
+        {
+            pwm_tries = 3U;
+            rt_kprintf("probe 0064=%u OK\n", (unsigned)pwm_tick);
+        }
+    }
+
+    mode_reg_service();
+
+    /* Keep both probes fresh. The idle probe is needed for range decisions. */
+    poll_probe(&IR1_handler);
+    poll_probe(&IR2_handler);
     /* 测量循环同步刷新 50ppm 红外温度，否则 module_Temp 停在标定/信息页的旧值 */
     get_set_ir_data(GET_MODULE_TEMP, &IR1_handler, RT_NULL);
     rt_thread_mdelay(10);
 
-    conc = ir_obj->obtained_val.gas_concentration_float;
-    oor = ir_obj->obtained_val.is_out_of_range;
+    conc1 = IR1_handler.obtained_val.gas_concentration_float;
+    oor1 = IR1_handler.obtained_val.is_out_of_range;
+    conc2 = IR2_handler.obtained_val.gas_concentration_float;
+    oor2 = IR2_handler.obtained_val.is_out_of_range;
     do_up = 0U;
     do_down = 0U;
 
-    if (ir_obj == &IR1_handler)
-    {
-        set_sta_50ppm(oor);
-    }
-    else
-    {
-        set_sta_1000ppm(oor);
-    }
+    set_sta_50ppm(oor1);
+    set_sta_1000ppm(oor2);
 
-    /* 50->1000: conc>60 only; 1000->50: conc<50 only; OOR does not trigger switch */
     switch (current_range)
     {
         case _50_PPM:
-            if (conc > 60.0f)
-            {
-                do_up = 1U;
-            }
+            do_up = range_need_up(conc1, oor1);
             break;
         case _1000_PPM:
-            if (conc < 50.0f)
-            {
-                do_down = 1U;
-            }
+            do_down = range_need_down(conc1, oor1, conc2);
             break;
         default:
             break;
@@ -1751,15 +2332,17 @@ void main_page(range_type_t range_t, char *user_data)
 
     if (do_up != 0U)
     {
-        current_range = _1000_PPM;
+        g_auto_range = _1000_PPM;
         set_range_type(_1000_PPM);
-        rt_kprintf(">>> SWITCH to 1000ppm (conc=%.2f oor=%d)\n", conc, (int)oor);
+        rt_kprintf(">>> SWITCH to 1000ppm (ir1=%.2f oor1=%d ir2=%.2f oor2=%d)\n",
+                   conc1, (int)oor1, conc2, (int)oor2);
     }
     else if (do_down != 0U)
     {
-        current_range = _50_PPM;
+        g_auto_range = _50_PPM;
         set_range_type(_50_PPM);
-        rt_kprintf(">>> SWITCH to 50ppm (conc=%.2f oor=%d)\n", conc, (int)oor);
+        rt_kprintf(">>> SWITCH to 50ppm (ir1=%.2f oor1=%d ir2=%.2f oor2=%d)\n",
+                   conc1, (int)oor1, conc2, (int)oor2);
     }
 }
 /*
@@ -1801,8 +2384,8 @@ void cal_page(range_type_t range_t,char*user_data)
 					  //零点强度读取 ----0x0047
 						get_set_ir_data(ZERO_GAS_STRENGTH_READING,&IR1_handler,RT_NULL);  
 						rt_thread_mdelay(10); 
-						/*读取--量程”寄存器（0x0054---Span_Old）*/ 
-						get_set_ir_data(SPAN_GAS_READING,&IR1_handler,RT_NULL);
+						/* 满量程：反演读 0054，多项式读 0073 */
+						(void)ir_probe_refresh_span(&IR1_handler);
 						rt_thread_mdelay(10);
 					  #if 0
 						/*读取出厂零点值*/  /*出厂零点校准值---通过读取该值并将其写入IR_4tagnew ，可将smartGAS FLOWEVO零点重置为出厂默认(软件版本5.30及更高版本)*/
@@ -1823,8 +2406,7 @@ void cal_page(range_type_t range_t,char*user_data)
 						//读取零点强度
 						get_set_ir_data(ZERO_GAS_STRENGTH_READING,&IR2_handler,RT_NULL);
 						rt_thread_mdelay(10);
-						/*读取--量程”寄存器（0x0054---Span_Old）*/
-						get_set_ir_data(SPAN_GAS_READING,&IR2_handler,RT_NULL);
+						(void)ir_probe_refresh_span(&IR2_handler);
 						rt_thread_mdelay(10);
 					  #if 0
 						/*读取出厂零点值*/
@@ -1844,49 +2426,293 @@ void cal_page(range_type_t range_t,char*user_data)
 
 
 
-/*零点校准确认*/
-void zero_cal_conf(range_type_t range_t,char*user_data)
+/* 探头写 0047 后自己取平均，完成帧在数秒后才到；10s 内结束 */
+#define ZERO_CAL_REPLY_MS     10000U
+#define ZERO_CAL_ECHO_MS      500U
+
+/* 校验一帧应答。成功返回原始串长度（含 CRLF），失败 -1。 */
+static int zero_cal_parse_frame(IR_Handler_t *ir_obj, char *resp, char *raw, int raw_sz)
 {
-	   uint8_t cnt = 0; 
-		 if(range_t==_50_PPM)
-		 {
-			    get_set_ir_data(ZERO_CAL_CONFIRM,&IR1_handler,user_data);
-			    while(IR1_handler.obtained_val.zero_cal_sta !=RT_TRUE)
-          {
-						 cnt++;
-					   rt_thread_mdelay(50);
-						 if(cnt>5)
-						 {
-									cnt = 0;break;
-						 }
-					}
-		 }
+		char *p;
+		char calc[3];
+		int n;
+
+		p = process_string(resp);
+		n = (int)strlen(p);
+		if ((n < 14) || (n >= raw_sz))
+		{
+				return -1;
+		}
+		if (!ir_obj->is_add_right(p, ir_obj->device_add))
+		{
+				return -1;
+		}
+		ir_obj->get_lrc(p, (uint8_t)(n - 4), calc);
+		if (!ir_obj->is_lrc_right(&p[n - 4], calc))
+		{
+				return -1;
+		}
+		memcpy(raw, p, (size_t)n);
+		raw[n] = '\0';
+		return n;
+}
+
+/*
+ * 占住 UART8：写 0047 后丢掉 500ms 内的命令回显，
+ * 一直收到探头取完平均后的完成帧，或满 10s。
+ * 返回时已读回 RZERO（仍在锁内）。
+ */
+static int zero_cal_send_and_wait(IR_Handler_t *ir_obj, const char *user_data,
+                                  uint16_t *r0_after, uint32_t *done_ms)
+{
+		char cmd[18];
+		char resp[96];
+		char raw[64];
+		char drain[64];
+		uint16_t wr;
+		rt_tick_t t0;
+		rt_tick_t limit;
+		int got;
+		int locked;
+		int len;
+		int slice;
+		uint32_t elapsed;
+		uint32_t left_ms;
+
+		wr = 1U;
+		if ((user_data != RT_NULL) && (user_data[0] != '\0'))
+		{
+				wr = (uint16_t)strtoul(user_data, RT_NULL, 16);
+		}
+		*r0_after = 0U;
+		*done_ms = 0U;
+		got = 0;
+		locked = 0;
+		if ((ir_obj->serial_ir == RT_NULL) || (ir_obj->ir_send == RT_NULL))
+		{
+				return -RT_EINVAL;
+		}
+		if (g_ir_bus_lock != RT_NULL)
+		{
+				if (rt_mutex_take(g_ir_bus_lock, RT_WAITING_FOREVER) != RT_EOK)
+				{
+						return -RT_ERROR;
+				}
+				locked = 1;
+		}
+
+		while (rt_device_read(ir_obj->serial_ir, 0, drain, sizeof(drain)) > 0)
+		{
+		}
+		rt_sem_control(ir_obj->rx_sem, RT_IPC_CMD_RESET, RT_NULL);
+		(void)snprintf(cmd, sizeof(cmd), ":%c%c06%04X%04X",
+		               ir_obj->device_add[0], ir_obj->device_add[1],
+		               (unsigned)REG_ADD_IR_4TAGNUE, (unsigned)wr);
+		ir_obj->get_lrc(&cmd[1], 12U, &cmd[13]);
+		cmd[15] = '\r';
+		cmd[16] = '\n';
+		cmd[17] = '\0';
+		rt_kprintf("zero_cal: write 0047=%u, wait completion <= %u ms\n",
+		           (unsigned)wr, (unsigned)ZERO_CAL_REPLY_MS);
+		if (ir_obj->ir_send(cmd, 17) != 17)
+		{
+				rt_kprintf("zero_cal: send 0047 fail\n");
+				if (locked != 0)
+				{
+						rt_mutex_release(g_ir_bus_lock);
+				}
+				return -RT_ERROR;
+		}
+
+		t0 = rt_tick_get();
+		limit = rt_tick_from_millisecond(ZERO_CAL_REPLY_MS);
+		while ((rt_tick_get() - t0) < limit)
+		{
+				elapsed = (uint32_t)(((rt_tick_get() - t0) * 1000U) / RT_TICK_PER_SECOND);
+				if (elapsed >= ZERO_CAL_REPLY_MS)
+				{
+						break;
+				}
+				left_ms = ZERO_CAL_REPLY_MS - elapsed;
+				slice = (left_ms > 400U) ? 400 : (int)left_ms;
+				if (slice < 20)
+				{
+						slice = 20;
+				}
+				memset(resp, 0, sizeof(resp));
+				len = ir_receive(ir_obj, resp, (int)sizeof(resp) - 1, slice, 120);
+				if (len < 10)
+				{
+						continue;
+				}
+				resp[(len < ((int)sizeof(resp) - 1)) ? len : ((int)sizeof(resp) - 1)] = '\0';
+				if (zero_cal_parse_frame(ir_obj, resp, raw, (int)sizeof(raw)) < 0)
+				{
+						rt_kprintf("zero_cal: ignore bad frame\n");
+						continue;
+				}
+				elapsed = (uint32_t)(((rt_tick_get() - t0) * 1000U) / RT_TICK_PER_SECOND);
+				/* 线回显和命令相同，且在发出后很快到达 */
+				if ((elapsed < ZERO_CAL_ECHO_MS) && (strncmp(raw, &cmd[1], 14) == 0))
+				{
+						rt_kprintf("zero_cal: echo ignored\n");
+						continue;
+				}
+				*done_ms = elapsed;
+				got = 1;
+				rt_kprintf("zero_cal: completion at %u ms\n", (unsigned)elapsed);
+				break;
+		}
+
+		if (ir_reg_xfer(ir_obj, IR_REG_READ_CMD, REG_ADD_IR_4TAGNUE, 0U, r0_after) != RT_EOK)
+		{
+				rt_kprintf("zero_cal: read RZERO after fail\n");
+				*r0_after = 0U;
+				if (locked != 0)
+				{
+						rt_mutex_release(g_ir_bus_lock);
+				}
+				return -RT_ERROR;
+		}
+		if (locked != 0)
+		{
+				rt_mutex_release(g_ir_bus_lock);
+		}
+		return (got != 0) ? RT_EOK : -RT_ETIMEOUT;
+}
+
+/*
+ * 传统零点（写 0047=1）：
+ * 1) 记旧 RZERO  2) 清 b(0075)
+ * 3) 占住总线写 0047，丢掉立即回显，最多等 10s 收探头完成帧
+ * 4) 读回 RZERO，前后变化才算成功
+ */
+static void zero_cal_conf_one(IR_Handler_t *ir_obj, char *user_data)
+{
+		uint16_t r0_before = 0U;
+		uint16_t r0_after = 0U;
+		uint32_t done_ms = 0U;
+		int rc_r0;
+		int rc_wait;
+		uint8_t ok = 0U;
+
+		if (ir_obj == RT_NULL)
+		{
+				return;
+		}
+
+		Set_zero_cal_sta(ir_obj, RT_FALSE);
+
+		rc_r0 = ir_reg_read_u16(ir_obj, REG_ADD_IR_4TAGNUE, &r0_before);
+		if (rc_r0 != RT_EOK)
+		{
+				rt_kprintf("zero_cal: read RZERO before fail %d\n", rc_r0);
+				r0_before = 0U;
+		}
+		else
+		{
+				rt_kprintf("zero_cal: RZERO before=%u (x10000)\n", (unsigned)r0_before);
+		}
+
+		(void)ir_probe_clear_zero_bias(ir_obj);
+
+		rc_wait = zero_cal_send_and_wait(ir_obj, user_data, &r0_after, &done_ms);
+		(void)ir_probe_refresh_zero_bias(ir_obj);
+
+		if (rc_wait == -RT_ERROR)
+		{
+				rt_kprintf("zero_cal: FAIL read RZERO after\n");
+		}
+		else if (r0_after != r0_before)
+		{
+				ok = 1U;
+				rt_kprintf("zero_cal: OK RZERO %u -> %u at %u ms, b=%d\n",
+				           (unsigned)r0_before, (unsigned)r0_after,
+				           (unsigned)done_ms,
+				           (int)ir_probe_get_zero_bias_x100());
+		}
+		else if (rc_wait != RT_EOK)
+		{
+				rt_kprintf("zero_cal: FAIL no completion in %u ms, RZERO %u->%u\n",
+				           (unsigned)ZERO_CAL_REPLY_MS,
+				           (unsigned)r0_before, (unsigned)r0_after);
+		}
+		else
+		{
+				rt_kprintf("zero_cal: FAIL RZERO unchanged %u->%u\n",
+				           (unsigned)r0_before, (unsigned)r0_after);
+		}
+
+		Set_zero_cal_sta(ir_obj, (ok != 0U) ? RT_TRUE : RT_FALSE);
+}
+
+void zero_cal_conf(range_type_t range_t, char *user_data)
+{
+		if (range_t == _50_PPM)
+		{
+				zero_cal_conf_one(&IR1_handler, user_data);
+		}
 #ifdef IR2_ENABLE
-		 else if(range_t==_1000_PPM)
-		 {
-			    get_set_ir_data(ZERO_CAL_CONFIRM,&IR2_handler,user_data);
-			    while(IR2_handler.obtained_val.zero_cal_sta !=RT_TRUE)
-					{
-						  cnt++;
-						  rt_thread_mdelay(50);
-						  if(cnt>5)
-							{
-									cnt = 0;break;
-							}
-					}
-		 }
+		else if (range_t == _1000_PPM)
+		{
+				zero_cal_conf_one(&IR2_handler, user_data);
+		}
 #endif
-		 rt_thread_mdelay(500);
-		 /* 主界面预热自动零点完成后回到 MAIN_PAGE，避免卡在 CAL_PAGE */
-		 if (g_zero_return_main != 0U)
-		 {
-				 g_zero_return_main = 0U;
-				 set_ir_ops(MAIN_PAGE);
-		 }
-		 else
-		 {
-				 set_ir_ops(CAL_PAGE);
-		 }
+		/* 主界面预热自动零点完成后回到 MAIN_PAGE，避免卡在 CAL_PAGE */
+		if (g_zero_return_main != 0U)
+		{
+				g_zero_return_main = 0U;
+				set_ir_ops(MAIN_PAGE);
+		}
+		else
+		{
+				set_ir_ops(CAL_PAGE);
+		}
+}
+
+/* 预热/长按右键/快捷：读 0076 做零偏校准（不改 R0），完成后回主界面 */
+void zero_bias_cal(range_type_t range_t, char *user_data)
+{
+		IR_Handler_t *ir_obj;
+		int rc;
+
+		(void)user_data;
+		if (range_t == _1000_PPM)
+		{
+#ifdef IR2_ENABLE
+				ir_obj = &IR2_handler;
+#else
+				ir_obj = &IR1_handler;
+#endif
+		}
+		else
+		{
+				ir_obj = &IR1_handler;
+		}
+
+		rc = ir_probe_zero_bias_cal(ir_obj);
+		/* sta/flag 供主界面或校准页弹窗；预热路径自行清 flag */
+		Set_zero_cal_sta(ir_obj, (rc == RT_EOK) ? RT_TRUE : RT_FALSE);
+
+		if (get_auto_zero_from_main() != 0U)
+		{
+				rt_kprintf("Warmup auto bias %s\n", (rc == RT_EOK) ? "OK" : "fail/skip");
+				set_auto_zero_from_main(0U);
+				g_zero_return_main = 0U;
+				warmup_on_auto_zero_done();
+				Set_zero_cal_flag(ir_obj, RT_FALSE);
+				Set_zero_cal_sta(ir_obj, RT_FALSE);
+		}
+		else
+		{
+				g_zero_return_main = 0U;
+				if (rc != RT_EOK)
+				{
+						/* 旧探头无 0076：尽快失败提示，避免空等 */
+						Set_zero_cal_flag(ir_obj, RT_TRUE);
+				}
+		}
+		set_ir_ops(MAIN_PAGE);
 }
 
 
@@ -1970,40 +2796,33 @@ void span_point_reset_to_fac(range_type_t range_t,char*user_data)
 
 
 /*
-满量程校准确认
+满量程校准确认：按 Conc_model 写 0054 或 0073
 */
-void span_cal_conf(range_type_t range_t,char*user_data)
+void span_cal_conf(range_type_t range_t, char *user_data)
 {
-	   uint8_t cnt = 0;
-		 if(range_t==_50_PPM)
-		 {
-			  get_set_ir_data(SPAN_CAL_CONFIRM,&IR1_handler,user_data);
-			  while(IR1_handler.obtained_val.span_cal_sta!=RT_TRUE)
-				{
-						cnt++;
-					  rt_thread_mdelay(50);
-					  if(cnt>10)
-						{
-									break;
-						}
-				}
-		 }
+		IR_Handler_t *ir_obj;
+		uint16_t span_val;
+
+		if (range_t == _1000_PPM)
+		{
 #ifdef IR2_ENABLE
-		 else if(range_t==_1000_PPM)
-		 {
-			 get_set_ir_data(SPAN_CAL_CONFIRM,&IR2_handler,user_data);
-			  while(IR2_handler.obtained_val.span_cal_sta!=RT_TRUE)
-				{
-						cnt++;
-					  rt_thread_mdelay(50);
-					  if(cnt>10)
-						{
-									break;
-						}
-				}
-		 }
+				ir_obj = &IR2_handler;
+#else
+				ir_obj = &IR1_handler;
 #endif
-		 set_ir_ops(CAL_PAGE);	
+		}
+		else
+		{
+				ir_obj = &IR1_handler;
+		}
+
+		span_val = 0U;
+		if (user_data != RT_NULL)
+		{
+				span_val = (uint16_t)strtoul(user_data, RT_NULL, 16);
+		}
+		(void)ir_probe_write_span(ir_obj, span_val);
+		set_ir_ops(CAL_PAGE);
 }
 
 
@@ -2097,8 +2916,9 @@ ir_operation_t cmd_table[] =
 	{ZERO_POINT_RESET_TO_FAC ,zero_point_reset_to_fac},
 	{SPAN_POINT_RESET_TO_FAC ,span_point_reset_to_fac},
 	{IDLE_STA                ,idle_process},
-	{GET_SENSOR_STATUS       ,get_sensor_sta},
+  {GET_SENSOR_STATUS       ,get_sensor_sta},
 	{RESET_TO_FACTORY_50     ,reset_to_factory_50},
+	{ZERO_BIAS_CAL           ,zero_bias_cal},
 };
 
  

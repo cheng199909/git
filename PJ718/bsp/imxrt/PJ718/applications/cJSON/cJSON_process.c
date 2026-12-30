@@ -685,6 +685,75 @@ FRESULT Write_Calibration_Config(const float std7[7], const float real7[7],
     return res;
 }
 
+static const char *const s_dev_info_keys[DEV_INFO_COUNT] = {
+    "Home", "Title", "Version", "Input", "Battery", "Copyright"
+};
+
+/* Read all device texts in one pass. */
+FRESULT dev_info_read(dev_info_t *info)
+{
+    cJSON *root;
+    cJSON *item;
+    int i;
+
+    if (info == NULL)
+    {
+        return FR_INVALID_PARAMETER;
+    }
+    json_lock();
+    root = json_read(DEV_INFO_FILE);
+    if (root == NULL)
+    {
+        json_unlock();
+        return FR_NO_FILE;
+    }
+    for (i = 0; i < DEV_INFO_COUNT; i++)
+    {
+        item = cJSON_GetObjectItem(root, s_dev_info_keys[i]);
+        if (cJSON_IsString(item) && (item->valuestring != NULL))
+        {
+            strncpy(info->text[i], item->valuestring, DEV_INFO_STR_SIZE - 1);
+            info->text[i][DEV_INFO_STR_SIZE - 1] = '\0';
+        }
+    }
+    cJSON_Delete(root);
+    json_unlock();
+    return FR_OK;
+}
+
+/* Write all device texts in one pass. */
+FRESULT dev_info_write(const dev_info_t *info)
+{
+    cJSON *root;
+    FRESULT res = FR_OK;
+    int i;
+
+    if (info == NULL)
+    {
+        return FR_INVALID_PARAMETER;
+    }
+    root = cJSON_CreateObject();
+    if (root == NULL)
+    {
+        return FR_DISK_ERR;
+    }
+    for (i = 0; i < DEV_INFO_COUNT; i++)
+    {
+        if (cJSON_AddStringToObject(root, s_dev_info_keys[i], info->text[i]) == NULL)
+        {
+            res = FR_DISK_ERR;
+        }
+    }
+    if (res == FR_OK)
+    {
+        json_lock();
+        res = json_write(DEV_INFO_FILE, root);
+        json_unlock();
+    }
+    cJSON_Delete(root);
+    return res;
+}
+
 /* ===================================================================
  *  batch helpers & test
  * =================================================================== */

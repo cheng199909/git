@@ -26,7 +26,8 @@
 
 
 #ifndef PKG_LVGL_THREAD_STACK_SIZE
-#define PKG_LVGL_THREAD_STACK_SIZE 8196*2
+/* ModeSel + Screen2 建页栈更深，避免 HardFault 后像黑屏关机 */
+#define PKG_LVGL_THREAD_STACK_SIZE (8196*4)
 #endif /* PKG_LVGL_THREAD_STACK_SIZE */
 
 #ifndef PKG_LVGL_THREAD_PRIO

@@ -27,12 +27,18 @@ extern void send_host_payload(rt_device_t Dev, struct _loramanager *LoraObj,
                               const char *Payload, int PayloadSize);
 extern int8_t Config_Target_Group_num(rt_device_t Dev, LoraManager *LoraObj);
 extern int8_t Config_Target_address(rt_device_t Dev, LoraManager *LoraObj);
+extern int8_t Config_Local_Group_num(rt_device_t Dev, LoraManager *LoraObj);
+extern int8_t Config_Local_address(rt_device_t Dev, LoraManager *LoraObj);
 extern float correction_50_ppm_data[8][2];
 
 /* ==================== 区域：常量 ==================== */
 
 #define HOST_RX_BUF_SZ     (384U)
 #define HOST_TX_BUF_SZ     (640U)
+/* 控制台停发超过此时长，信号回到无连接 */
+#define HOST_LINK_HOLD_MS  (3000U)
+/* |rssi|/17 = 1，对应 signal_4，比满格低一档 */
+#define HOST_LINK_RSSI     ((int16_t)-20)
 
 /* ==================== 区域：全局变量（单一结构体） ==================== */
 
@@ -66,6 +72,16 @@ typedef struct
         uint16_t ElapsedMs;
         uint8_t Enable;
     } Up;
+
+    /* 标定采样：0关 1=T 2=A 3=C */
+    struct
+    {
+        uint16_t PeriodMs;
+        uint16_t ElapsedMs;
+        uint16_t Seq;
+        int16_t SetX10;
+        uint8_t Kind;
+    } Cal;
 
     /* UI 远程 */
     struct
@@ -102,6 +118,14 @@ static t_LoraHostG G_LoraHost =
         .PeriodMs = 0U,
         .ElapsedMs = 0U,
         .Enable = 0U
+    },
+    .Cal =
+    {
+        .PeriodMs = 0U,
+        .ElapsedMs = 0U,
+        .Seq = 0U,
+        .SetX10 = 250,
+        .Kind = 0U
     },
     .Ui =
     {
@@ -142,11 +166,17 @@ static void SendAck(rt_device_t Dev, const char *Name);
 static void SendStOk(rt_device_t Dev);
 static void SendPrOk(rt_device_t Dev);
 static void SendPrbOk(rt_device_t Dev);
+static void SendBiasOk(rt_device_t Dev);
+static void SendFloorOk(rt_device_t Dev);
+static void SendT0Ok(rt_device_t Dev);
 static void HandlePrbSet(rt_device_t Dev, const char *Frame);
+static void HandleBiasSet(rt_device_t Dev, const char *Frame);
+static void HandleT0Set(rt_device_t Dev, const char *Frame);
 static void HandleCmd(rt_device_t Dev, const char *Frame);
 static void HandleSet(rt_device_t Dev, const char *Frame);
 static uint8_t WinOdd(uint16_t Arg);
 static void WarnSave(uint16_t Val);
+static void FloorSave(uint16_t X100);
 static uint8_t ParseI32(const char *Frame, const char *Key, int32_t *Out);
 static uint8_t TakeI32(const char *Frame, const char *Key, int32_t Lo, int32_t Hi, int32_t *Out);
 static const char *NextNum(const char *P, int32_t *Out);
@@ -166,11 +196,53 @@ static void LinSave(void);
 static void OthSave(void);
 static void HandleUpCfg(rt_device_t Dev, uint8_t On, uint16_t Ms);
 static void HostUpTick(rt_device_t Dev, uint16_t StepMs);
+static void HostLinkSeen(void);
+static void HostLinkAge(uint16_t StepMs);
+static void HandleCalCfg(rt_device_t Dev, const char *Frame);
+static void SendCalFrame(rt_device_t Dev);
+static void HandleRgRead(rt_device_t Dev, const char *Frame);
+static void HandleRgWrite(rt_device_t Dev, const char *Frame);
+static void HandleTecSet(rt_device_t Dev, const char *Frame);
+extern void apply_tc1_setpoint(float setpoint);
 static void HandleH1(rt_device_t Dev, const char *Frame);
 static void ProcessFrame(rt_device_t Dev, const char *Frame);
 static uint8_t ParseCmdArg(const char *Frame, const char *Key, uint16_t *Out);
+static int CalReadReg(uint16_t Addr, uint16_t *Val);
 
 /* ==================== 区域：外部接口 ==================== */
+
+#define LORA_HOST_MODE_MAGIC  0xA5U
+
+static void HostModeSave(uint8_t On)
+{
+    uint8_t b[2];
+
+    b[0] = LORA_HOST_MODE_MAGIC;
+    b[1] = (On != 0U) ? 1U : 0U;
+    eeprom_i2c_write(LORA_HOST_MODE_ADDR, b, 2);
+}
+
+static uint16_t s_host_quiet_ms;
+
+static void HostLinkSeen(void)
+{
+    s_host_quiet_ms = 0U;
+    LoraMonitor.lora_config.connect_sta = LORA_CONNECTTED;
+    LoraMonitor.data_rssi = HOST_LINK_RSSI;
+}
+
+static void HostLinkAge(uint16_t StepMs)
+{
+    if (s_host_quiet_ms < 60000U)
+    {
+        s_host_quiet_ms = (uint16_t)(s_host_quiet_ms + StepMs);
+    }
+    if ((s_host_quiet_ms >= HOST_LINK_HOLD_MS) &&
+        (LoraMonitor.lora_config.connect_sta == LORA_CONNECTTED))
+    {
+        LoraMonitor.lora_config.connect_sta = LORA_LOST_CONTACT;
+    }
+}
 
 void LoraHost_Enter(void)
 {
@@ -182,20 +254,21 @@ void LoraHost_Enter(void)
     G_LoraHost.Up.Enable = 0U;
     G_LoraHost.Up.PeriodMs = 0U;
     G_LoraHost.Up.ElapsedMs = 0U;
+    G_LoraHost.Cal.Kind = 0U;
+    G_LoraHost.Cal.PeriodMs = 0U;
+    G_LoraHost.Cal.ElapsedMs = 0U;
     (void)memset(G_LoraHost.Io.RxBuf, 0, sizeof(G_LoraHost.Io.RxBuf));
     LoraMonitor.lora_config.mode = NORMAL_MODE;
     Set_Mode(NORMAL_MODE);
     /*
-     * 根因：设备目标常为18，PC若本地不是18则只发不收。
-     * Host期间把目标改成与本地相同(通常16/16)，PC也配16/16即可双向。
-     * 必须先改地址再置 HOST，且改地址期间 CfgBusy=1，避免任务抢读 ACK。
+     * 地址用当前无线组（16/16 … 19/19），不再强制改成和本地相同。
      */
-    HostPatchAddr(1U);
     G_LoraHost.Link.Mode = LORA_LINK_HOST;
     if (Dev != RT_NULL)
     {
         FlushRx(Dev);
     }
+    HostModeSave(1U);
     rt_kprintf("[LoraHost] enter HOST H1; local=%u/%u target=%u/%u (peer mode)\n",
                (unsigned int)LoraMonitor.lora_config.local_group_No,
                (unsigned int)LoraMonitor.lora_config.local_addr,
@@ -208,7 +281,6 @@ void LoraHost_Exit(void)
     rt_device_t Dev;
 
     Dev = get_lora_fd();
-    HostPatchAddr(0U);
     G_LoraHost.Link.Mode = LORA_LINK_LEGACY;
     G_LoraHost.Link.LastProto = LORA_HOST_PROTO_NONE;
     G_LoraHost.Io.RxLen = 0U;
@@ -221,9 +293,31 @@ void LoraHost_Exit(void)
     {
         FlushRx(Dev);
     }
+    HostModeSave(0U);
+    s_host_quiet_ms = HOST_LINK_HOLD_MS;
+    if (LoraMonitor.lora_config.connect_sta == LORA_CONNECTTED)
+    {
+        LoraMonitor.lora_config.connect_sta = LORA_LOST_CONTACT;
+    }
     rt_kprintf("[LoraHost] exit LEGACY; target restored %u/%u\n",
                (unsigned int)LoraMonitor.lora_config.target_group_No,
                (unsigned int)LoraMonitor.lora_config.target_addr);
+}
+
+void LoraHost_Restore(void)
+{
+    uint8_t b[2];
+
+    b[0] = 0U;
+    b[1] = 0U;
+    if (eeprom_i2c_read(LORA_HOST_MODE_ADDR, 2, b) != RT_EOK)
+    {
+        return;
+    }
+    if ((b[0] == LORA_HOST_MODE_MAGIC) && (b[1] == 1U))
+    {
+        LoraHost_Enter();
+    }
 }
 
 t_LoraLinkMode LoraHost_GetMode(void)
@@ -398,10 +492,12 @@ void LoraHost_Poll(void)
                             break;
                     }
                     HostUpTick(Dev, 20U);
+                    HostLinkAge(20U);
                     rt_thread_mdelay(20);
                     break;
                 default:
                     HostUpTick(Dev, 5U);
+                    HostLinkAge(5U);
                     break;
             }
             break;
@@ -515,6 +611,99 @@ static void HostPatchAddr(uint8_t ToPeer)
     }
 }
 
+static const uint8_t s_air_pair[4] = { 16U, 17U, 18U, 19U };
+
+static void AirStore(uint8_t idx)
+{
+    uint8_t g;
+
+    g = s_air_pair[idx];
+    LoraMonitor.lora_config.local_group_No = g;
+    LoraMonitor.lora_config.local_addr = g;
+    LoraMonitor.lora_config.target_group_No = g;
+    LoraMonitor.lora_config.target_addr = g;
+}
+
+uint8_t LoraAir_Get(void)
+{
+    uint8_t g;
+    uint8_t i;
+
+    g = 0xFFU;
+    if (eeprom_i2c_read(AIR_GROUP_ADDR, 1, &g) != RT_EOK)
+    {
+        return 0U;
+    }
+    if (g > 3U)
+    {
+        return 0U;
+    }
+    for (i = 0U; i < 4U; i++)
+    {
+        if (LoraMonitor.lora_config.local_addr == s_air_pair[i])
+        {
+            return i;
+        }
+    }
+    return g;
+}
+
+void LoraAir_LoadRam(void)
+{
+    uint8_t g;
+
+    g = 0xFFU;
+    if ((eeprom_i2c_read(AIR_GROUP_ADDR, 1, &g) != RT_EOK) || (g > 3U))
+    {
+        g = 0U;
+    }
+    AirStore(g);
+}
+
+int LoraAir_Stage(uint8_t idx)
+{
+    uint8_t g;
+
+    if (idx > 3U)
+    {
+        return -2;
+    }
+    if (G_LoraHost.Cal.Kind != 0U)
+    {
+        return -1;
+    }
+    AirStore(idx);
+    g = idx;
+    eeprom_i2c_write(AIR_GROUP_ADDR, &g, 1);
+    eeprom_i2c_write(LORA_CONFIG_ADDR, (uint8_t *)&LoraMonitor.lora_config,
+                     sizeof(LoraMonitor.lora_config));
+    return 0;
+}
+
+void LoraAir_Arm(void)
+{
+    LoraMonitor.lora_config.working_mode = PASS_THROUGH;
+    LoraMonitor.CfgSilent = 1U;
+    LoraMonitor.CfgRetry = 0U;
+    LoraMonitor.lora_config.mode = CONFIG_MODE;
+    rt_kprintf("[LoraAir] arm %u/%u\n",
+               (unsigned int)LoraMonitor.lora_config.local_group_No,
+               (unsigned int)LoraMonitor.lora_config.local_addr);
+}
+
+int LoraAir_Apply(uint8_t idx)
+{
+    int rc;
+
+    rc = LoraAir_Stage(idx);
+    if (rc != 0)
+    {
+        return rc;
+    }
+    LoraAir_Arm();
+    return 0;
+}
+
 static void HostSend(rt_device_t Dev, const void *Data, int Len)
 {
     const char *Ptr;
@@ -603,7 +792,7 @@ static IR_Handler_t *HostIrGet(void)
     IR_Handler_t *Ir;
 
     Ir = get_ir1_handler();
-    switch (get_range_type() == _1000_PPM ? 1U : 0U)
+    switch (get_auto_range() == _1000_PPM ? 1U : 0U)
     {
         case 0U:
             Ir = get_ir1_handler();
@@ -645,7 +834,7 @@ static int16_t ConcDispGet(void)
     switch ((Mval != RT_NULL) ? 1U : 0U)
     {
         case 1U:
-            Val = (float)Mval->con_res;
+            Val = apply_disp_floor((float)Mval->con_res);
             (void)memset(Buff, 0, sizeof(Buff));
             (void)snprintf(Buff, sizeof(Buff),
                            (Mval->rang == 50) ? "%.2f" : "%.1f",
@@ -711,7 +900,7 @@ static int16_t PeakRawGet(void)
     switch ((Txt != RT_NULL) ? 1U : 0U)
     {
         case 1U:
-            Val = (float)atof(Txt);
+            Val = apply_disp_floor((float)atof(Txt));
             break;
         default:
             break;
@@ -760,7 +949,7 @@ static uint16_t IrTempGet(IR_Handler_t *Ir)
         default:
             break;
     }
-    Raw = (int16_t)(Val * 10.0f);
+    Raw = (int16_t)(Val * ((Ir == get_ir1_handler()) ? 100.0f : 10.0f) + ((Val >= 0.0f) ? 0.5f : -0.5f));
     return (uint16_t)Raw;
 }
 
@@ -791,7 +980,7 @@ static uint16_t IrSpanGet(IR_Handler_t *Ir)
     switch ((Ir != RT_NULL) ? 1U : 0U)
     {
         case 1U:
-            Val = get_span_ref_dec(Ir);
+            Val = (uint16_t)get_span_ref_dec(Ir);
             break;
         default:
             break;
@@ -880,11 +1069,12 @@ static void CmdWrite(uint16_t Val)
     switch (Val)
     {
         case LORA_HOST_CMD_ZERO:
+            /* 现场零点：零偏 0076；传统 0047 仅设备后台 7118 */
             Set_zero_cal_sta(Ir1, RT_FALSE);
             Set_zero_cal_flag(Ir1, RT_TRUE);
             set_user_data("0001");
             set_range_type(_50_PPM);
-            set_ir_ops(ZERO_CAL_CONF);
+            set_ir_ops(ZERO_BIAS_CAL);
             break;
         case LORA_HOST_CMD_MEAS_ON:
             set_measuring_sta(RT_TRUE);
@@ -951,7 +1141,23 @@ static uint8_t ClasH1(const char *Frame, uint16_t *Seq, uint16_t *UpMs)
     Kind = 0U;
     *Seq = 0U;
     *UpMs = 0U;
-    switch ((strncmp(Frame, "H1|UP|ON|", 9) == 0) ? 1U : 0U)
+    switch ((strncmp(Frame, "H1|UP|CAL|", 10) == 0) ? 1U : 0U)
+    {
+        case 1U:
+            Kind = 15U;
+            break;
+        default:
+            break;
+    }
+    switch ((Kind == 0U) && (strncmp(Frame, "H1|RG", 5) == 0) ? 1U : 0U)
+    {
+        case 1U:
+            Kind = 14U;
+            break;
+        default:
+            break;
+    }
+    switch ((Kind == 0U) && (strncmp(Frame, "H1|UP|ON|", 9) == 0) ? 1U : 0U)
     {
         case 1U:
             Kind = 3U;
@@ -996,6 +1202,30 @@ static uint8_t ClasH1(const char *Frame, uint16_t *Seq, uint16_t *UpMs)
     {
         case 1U:
             Kind = 10U;
+            break;
+        default:
+            break;
+    }
+    switch ((Kind == 0U) && (strcmp(Frame, "H1|BIAS") == 0) ? 1U : 0U)
+    {
+        case 1U:
+            Kind = 11U;
+            break;
+        default:
+            break;
+    }
+    switch ((Kind == 0U) && (strcmp(Frame, "H1|FLOOR") == 0) ? 1U : 0U)
+    {
+        case 1U:
+            Kind = 12U;
+            break;
+        default:
+            break;
+    }
+    switch ((Kind == 0U) && (strcmp(Frame, "H1|T0") == 0) ? 1U : 0U)
+    {
+        case 1U:
+            Kind = 13U;
             break;
         default:
             break;
@@ -1090,6 +1320,14 @@ static uint8_t ClasH1(const char *Frame, uint16_t *Seq, uint16_t *UpMs)
 static void SendFullOk(rt_device_t Dev, uint16_t Seq)
 {
     int TxLen;
+    IR_Handler_t *Ir1;
+
+    /* 全量快照前按当前模型刷一次 span（0054/0073），避免上位机读到旧尺子 */
+    Ir1 = get_ir1_handler();
+    if (Ir1 != RT_NULL)
+    {
+        (void)ir_probe_refresh_span(Ir1);
+    }
 
     TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
                      "H1|OK|F|%u|%d|%d|%d|%u|%u|%u|%u|%u|%u|%d|%d|%u|%u|%d|%d|%u|%u|",
@@ -1109,32 +1347,62 @@ static void SendFullOk(rt_device_t Dev, uint16_t Seq)
 static void SendFastOk(rt_device_t Dev, uint16_t Seq)
 {
     int TxLen;
+    uint16_t Reg;
+    int Ref;
+    int Act;
 
-    /* raw=未线性, disp=界面浓度, peak, temp, bat, warn */
+    Ref = -1;
+    Act = -1;
+    if (CalReadReg(0x0067U, &Reg) == RT_EOK)
+    {
+        Ref = (int)Reg;
+    }
+    if (CalReadReg(0x0068U, &Reg) == RT_EOK)
+    {
+        Act = (int)Reg;
+    }
+    /* raw=未线性, disp=界面浓度, peak, temp, bat, warn, 参考, 测量 */
     TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
-                     "H1|OK|C|%u|%d|%d|%d|%d|%u|%u|",
+                     "H1|OK|C|%u|%d|%d|%d|%d|%u|%u|%d|%d|",
                      (unsigned int)Seq,
                      (int)ConcSensorRawGet(),
                      (int)ConcDispGet(),
                      (int)PeakRawGet(),
                      (int)TempRawGet(),
                      (unsigned int)SnapAt(3U),
-                     (unsigned int)SnapAt(4U));
+                     (unsigned int)SnapAt(4U),
+                     Ref,
+                     Act);
     CrcSend(Dev, TxLen);
 }
 
 static void SendUpFrame(rt_device_t Dev)
 {
     int TxLen;
+    uint16_t Reg;
+    int Ref;
+    int Act;
 
+    Ref = -1;
+    Act = -1;
+    if (CalReadReg(0x0067U, &Reg) == RT_EOK)
+    {
+        Ref = (int)Reg;
+    }
+    if (CalReadReg(0x0068U, &Reg) == RT_EOK)
+    {
+        Act = (int)Reg;
+    }
     TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
-                     "H1|UP|0|%d|%d|%d|%d|%u|%u|",
+                     "H1|UP|0|%d|%d|%d|%d|%u|%u|%d|%d|",
                      (int)ConcSensorRawGet(),
                      (int)ConcDispGet(),
                      (int)PeakRawGet(),
                      (int)TempRawGet(),
                      (unsigned int)SnapAt(3U),
-                     (unsigned int)SnapAt(4U));
+                     (unsigned int)SnapAt(4U),
+                     Ref,
+                     Act);
     CrcSend(Dev, TxLen);
 }
 
@@ -1246,7 +1514,14 @@ static void SendPipeOk(rt_device_t Dev, uint16_t Seq)
                     break;
             }
             Dec = (int)Ir->obtained_val.gas_concentration_dec;
-            Fu = (int)(Ir->obtained_val.fraction_unit * 10000.0f);
+            if (Ir == get_ir1_handler())
+            {
+                Fu = (int)(Ir->obtained_val.fraction_unit * 10000.0f);
+            }
+            else
+            {
+                Fu = (int)((ir2_conc_scale_active() * 10000.0f) + 0.5f);
+            }
             switch (Mode)
             {
                 case 1:
@@ -1561,6 +1836,15 @@ static void WarnSave(uint16_t Val)
     Buf[0] = (uint8_t)((Val >> 8) & 0xFFU);
     Buf[1] = (uint8_t)(Val & 0xFFU);
     (void)eeprom_i2c_write(WARNING_VAL, Buf, 2);
+}
+
+static void FloorSave(uint16_t X100)
+{
+    uint8_t Buf[2];
+
+    Buf[0] = (uint8_t)((X100 >> 8) & 0xFFU);
+    Buf[1] = (uint8_t)(X100 & 0xFFU);
+    (void)eeprom_i2c_write(DISP_FLOOR_ADDR, Buf, 2);
 }
 
 static uint8_t ParseI32(const char *Frame, const char *Key, int32_t *Out)
@@ -2027,6 +2311,7 @@ static void SendPrbOk(rt_device_t Dev)
     IR_Handler_t *Ir50;
     uint16_t Filt50;
     uint16_t Lock50;
+    uint8_t Model;
     int Rc;
     int TxLen;
 
@@ -2047,37 +2332,69 @@ static void SendPrbOk(rt_device_t Dev)
         SendPrbError(Dev, 0U, "VERIFY");
         return;
     }
+    Model = get_conc_model();
+    if (Model > 3U)
+    {
+        Model = 0U;
+    }
+    /* H1_V8：第 3 字段 Conc_model（006A），0 Invert / 1 Poly */
     TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
-                     "H1|OK|PRB|%u|%u|",
-                     (unsigned int)Filt50, (unsigned int)Lock50);
+                     "H1|OK|PRB|%u|%u|%u|",
+                     (unsigned int)Filt50, (unsigned int)Lock50,
+                     (unsigned int)Model);
     CrcSend(Dev, TxLen);
 }
 
-static void SendPrbAck(rt_device_t Dev, uint16_t Filt, uint16_t Lock)
+static void SendPrbAck(rt_device_t Dev, uint16_t Filt, uint16_t Lock, uint8_t Model)
 {
     int TxLen;
 
     TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
-                     "H1|ACK|PRB|%u|%u|",
-                     (unsigned int)Filt, (unsigned int)Lock);
+                     "H1|ACK|PRB|%u|%u|%u|",
+                     (unsigned int)Filt, (unsigned int)Lock,
+                     (unsigned int)Model);
     CrcSend(Dev, TxLen);
 }
 
 static void HandlePrbSet(rt_device_t Dev, const char *Frame)
 {
-    int32_t B[2];
+    int32_t B[3];
     IR_Handler_t *Ir;
     uint16_t VerifyFilt;
     uint16_t VerifyLock;
+    uint8_t Model;
+    uint8_t HasModel;
     int Rc;
 
-    if ((PackN(Frame, "SET|PRB|", B, 2U) == 0U) ||
-        ((B[0] != 0) && (B[0] != 1)) ||
+    HasModel = 0U;
+    Model = get_conc_model();
+    memset(B, 0, sizeof(B));
+    if (PackN(Frame, "SET|PRB|", B, 3U) != 0U)
+    {
+        HasModel = 1U;
+    }
+    else if (PackN(Frame, "SET|PRB|", B, 2U) == 0U)
+    {
+        SendPrbError(Dev, 1U, "ARG");
+        return;
+    }
+
+    if (((B[0] != 0) && (B[0] != 1)) ||
         (B[1] < 1) || (B[1] > 65535))
     {
         SendPrbError(Dev, 1U, "ARG");
         return;
     }
+    if (HasModel != 0U)
+    {
+        if (B[2] > 3)
+        {
+            SendPrbError(Dev, 1U, "ARG");
+            return;
+        }
+        Model = (uint8_t)B[2];
+    }
+
     Ir = get_ir1_handler();
     if (Ir == RT_NULL)
     {
@@ -2115,7 +2432,705 @@ static void HandlePrbSet(rt_device_t Dev, const char *Frame)
         SendPrbError(Dev, 1U, "VERIFY");
         return;
     }
-    SendPrbAck(Dev, VerifyFilt, VerifyLock);
+
+    if (HasModel != 0U)
+    {
+        set_conc_model(Model);
+        eeprom_i2c_write(CONC_MODEL_ADDR, &Model, 1);
+        ir_probe_reset_span_reg();
+        if (ir_probe_sync_conc_model(Ir) != RT_EOK)
+        {
+            SendPrbError(Dev, 1U, "WRITE");
+            return;
+        }
+        (void)ir_probe_refresh_span(Ir);
+    }
+    else
+    {
+        Model = get_conc_model();
+        if (Model > 3U)
+        {
+            Model = 0U;
+        }
+    }
+    SendPrbAck(Dev, VerifyFilt, VerifyLock, Model);
+}
+
+static void SendBiasOk(rt_device_t Dev)
+{
+    IR_Handler_t *Ir;
+    int TxLen;
+    int16_t Dx100;
+
+    Ir = get_ir1_handler();
+    if (Ir == RT_NULL)
+    {
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|OK|BIAS|ERR|READ|");
+        CrcSend(Dev, TxLen);
+        return;
+    }
+    if (ir_probe_refresh_zero_bias(Ir) != RT_EOK)
+    {
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|OK|BIAS|ERR|READ|");
+        CrcSend(Dev, TxLen);
+        return;
+    }
+    Dx100 = ir_probe_get_zero_bias_x100();
+    TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                     "H1|OK|BIAS|%d|", (int)Dx100);
+    CrcSend(Dev, TxLen);
+}
+
+static void HandleBiasSet(rt_device_t Dev, const char *Frame)
+{
+    int32_t B[1];
+    IR_Handler_t *Ir;
+    int TxLen;
+    int16_t Dx100;
+
+    memset(B, 0, sizeof(B));
+    if (PackN(Frame, "SET|BIAS|", B, 1U) == 0U)
+    {
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|ACK|BIAS|ERR|ARG|");
+        CrcSend(Dev, TxLen);
+        return;
+    }
+    if ((B[0] < -32768) || (B[0] > 32767))
+    {
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|ACK|BIAS|ERR|ARG|");
+        CrcSend(Dev, TxLen);
+        return;
+    }
+    Ir = get_ir1_handler();
+    if (Ir == RT_NULL)
+    {
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|ACK|BIAS|ERR|WRITE|");
+        CrcSend(Dev, TxLen);
+        return;
+    }
+    Dx100 = (int16_t)B[0];
+    if (ir_probe_write_zero_bias(Ir, Dx100) != RT_EOK)
+    {
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|ACK|BIAS|ERR|WRITE|");
+        CrcSend(Dev, TxLen);
+        return;
+    }
+    TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                     "H1|ACK|BIAS|%d|", (int)Dx100);
+    CrcSend(Dev, TxLen);
+}
+
+static void SendFloorOk(rt_device_t Dev)
+{
+    int TxLen;
+    uint16_t X100;
+
+    X100 = (uint16_t)(get_disp_floor_ppm() * 100.0f + 0.5f);
+    if (X100 > 10000U)
+    {
+        X100 = 10000U;
+    }
+    TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                     "H1|OK|FLOOR|%u|", (unsigned int)X100);
+    CrcSend(Dev, TxLen);
+}
+
+static void SendT0Ok(rt_device_t Dev)
+{
+    IR_Handler_t *Ir;
+    int TxLen;
+    int16_t T0x100;
+
+    Ir = get_ir1_handler();
+    if (Ir == RT_NULL)
+    {
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|OK|T0|ERR|READ|");
+        CrcSend(Dev, TxLen);
+        return;
+    }
+    if (ir_probe_refresh_fit_t0(Ir) != RT_EOK)
+    {
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|OK|T0|ERR|READ|");
+        CrcSend(Dev, TxLen);
+        return;
+    }
+    T0x100 = ir_probe_get_fit_t0_x100();
+    TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                     "H1|OK|T0|%d|", (int)T0x100);
+    CrcSend(Dev, TxLen);
+}
+
+static void HandleT0Set(rt_device_t Dev, const char *Frame)
+{
+    int32_t B[1];
+    IR_Handler_t *Ir;
+    int TxLen;
+    int16_t T0x100;
+
+    memset(B, 0, sizeof(B));
+    if (PackN(Frame, "SET|T0|", B, 1U) == 0U)
+    {
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|ACK|T0|ERR|ARG|");
+        CrcSend(Dev, TxLen);
+        return;
+    }
+    /* ℃×100：-40.00～120.00 */
+    if ((B[0] < -4000) || (B[0] > 12000))
+    {
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|ACK|T0|ERR|ARG|");
+        CrcSend(Dev, TxLen);
+        return;
+    }
+    Ir = get_ir1_handler();
+    if (Ir == RT_NULL)
+    {
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|ACK|T0|ERR|WRITE|");
+        CrcSend(Dev, TxLen);
+        return;
+    }
+    T0x100 = (int16_t)B[0];
+    if (ir_probe_write_fit_t0(Ir, T0x100) != RT_EOK)
+    {
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|ACK|T0|ERR|WRITE|");
+        CrcSend(Dev, TxLen);
+        return;
+    }
+    TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                     "H1|ACK|T0|%d|", (int)T0x100);
+    CrcSend(Dev, TxLen);
+}
+
+#define CAL_PTC_ADDR    (0x00D0U)
+#define CAL_REF_AMP     (0x0067U)
+#define CAL_ACT_AMP     (0x0068U)
+
+static const uint16_t s_cal_regs[] =
+{
+    0x0054U, 0x0065U, 0x0066U,
+    0x006AU, 0x006BU, 0x006CU, 0x006DU, 0x006EU, 0x006FU, 0x0070U, 0x0071U,
+    0x0072U, 0x0073U, 0x0074U, 0x0075U,
+    0x00E0U, 0x00E1U, 0x00E2U, 0x00E3U,
+    0x00E4U, 0x00E5U, 0x00E6U, 0x00E7U, 0x00E8U, 0x00E9U,
+    0x00EAU, 0x00EBU, 0x00ECU, 0x00EDU, 0x00EEU, 0x00EFU
+};
+
+static uint8_t CalAllowed(uint16_t Addr)
+{
+    uint8_t i;
+
+    for (i = 0U; i < (uint8_t)(sizeof(s_cal_regs) / sizeof(s_cal_regs[0])); i++)
+    {
+        if (s_cal_regs[i] == Addr)
+        {
+            return 1U;
+        }
+    }
+    return 0U;
+}
+
+static uint16_t CalClampMs(uint16_t Ask)
+{
+    uint16_t ms;
+
+    ms = Ask;
+    if (ms < 500U)
+    {
+        ms = 1000U;
+    }
+    if (ms > 2000U)
+    {
+        ms = 2000U;
+    }
+    if (LoraMonitor.lora_config.Air_Speed != 7U)
+    {
+        if (ms < 2000U)
+        {
+            ms = 2000U;
+        }
+    }
+    return ms;
+}
+
+static int CalReadReg(uint16_t Addr, uint16_t *Val)
+{
+    IR_Handler_t *Ir;
+    int Rc;
+    uint8_t Try;
+
+    Ir = get_ir1_handler();
+    if ((Ir == RT_NULL) || (Val == RT_NULL))
+    {
+        return -RT_ERROR;
+    }
+    Rc = -RT_ERROR;
+    for (Try = 0U; (Try < 4U) && (Rc != RT_EOK); Try++)
+    {
+        Rc = ir_reg_read_u16(Ir, Addr, Val);
+        if (Rc != RT_EOK)
+        {
+            rt_thread_mdelay(60);
+        }
+    }
+    return Rc;
+}
+
+static void SendRgPack(rt_device_t Dev, const uint16_t *Addr, const uint16_t *Val,
+                       const uint8_t *Miss, uint8_t N)
+{
+    int TxLen;
+    uint8_t i;
+
+    TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                     "H1|OK|RG|%u|", (unsigned int)N);
+    for (i = 0U; (i < N) && (TxLen > 0); i++)
+    {
+        if (Miss[i] != 0U)
+        {
+            TxLen += snprintf(&G_LoraHost.Io.TxBuf[TxLen],
+                              sizeof(G_LoraHost.Io.TxBuf) - (size_t)TxLen,
+                              "%04X,MISS|", (unsigned int)Addr[i]);
+        }
+        else
+        {
+            TxLen += snprintf(&G_LoraHost.Io.TxBuf[TxLen],
+                              sizeof(G_LoraHost.Io.TxBuf) - (size_t)TxLen,
+                              "%04X,%u|", (unsigned int)Addr[i], (unsigned int)Val[i]);
+        }
+    }
+    if (TxLen > 0)
+    {
+        CrcSend(Dev, TxLen);
+    }
+}
+
+static void HandleCalCfg(rt_device_t Dev, const char *Frame)
+{
+    const char *P;
+    uint16_t Ms;
+    uint8_t Kind;
+    int TxLen;
+    char Ch;
+
+    P = strstr(Frame, "UP|CAL|");
+    if (P == RT_NULL)
+    {
+        return;
+    }
+    P += 7;
+    if (strncmp(P, "OFF", 3) == 0)
+    {
+        G_LoraHost.Cal.Kind = 0U;
+        G_LoraHost.Cal.PeriodMs = 0U;
+        G_LoraHost.Cal.ElapsedMs = 0U;
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|ACK|CAL|OFF|");
+        CrcSend(Dev, TxLen);
+        return;
+    }
+    Ch = P[0];
+    Kind = 0U;
+    if (Ch == 'T')
+    {
+        Kind = 1U;
+    }
+    else if (Ch == 'A')
+    {
+        Kind = 2U;
+    }
+    else if (Ch == 'C')
+    {
+        Kind = 3U;
+    }
+    if ((Kind == 0U) || (P[1] != '|'))
+    {
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|ACK|CAL|ERR|ARG|");
+        CrcSend(Dev, TxLen);
+        return;
+    }
+    Ms = CalClampMs((uint16_t)atoi(&P[2]));
+    G_LoraHost.Cal.Kind = Kind;
+    G_LoraHost.Cal.PeriodMs = Ms;
+    G_LoraHost.Cal.ElapsedMs = 0U;
+    TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                     "H1|ACK|CAL|%c|%u|", Ch, (unsigned int)Ms);
+    CrcSend(Dev, TxLen);
+}
+
+static void SendCalFrame(rt_device_t Dev)
+{
+    IR_Handler_t *Ir;
+    uint16_t Reg;
+    int TxLen;
+    int Ptc;
+    int Amp0;
+    int Amp1;
+    int16_t Act;
+    int16_t Tmod;
+    float Scaled;
+    char Ch;
+
+    Ptc = 0;
+    Amp0 = 0;
+    Amp1 = 0;
+    Tmod = 0;
+    Act = (int16_t)(get_current_temp() * 10.0f);
+    Ir = get_ir1_handler();
+    if (Ir != RT_NULL)
+    {
+        /* 红外温度按 0.01℃ 上报，与设备温标 0.01 一致 */
+        Scaled = Ir->obtained_val.module_Temp * 100.0f;
+        if (Scaled >= 0.0f)
+        {
+            Scaled += 0.5f;
+        }
+        else
+        {
+            Scaled -= 0.5f;
+        }
+        Tmod = (int16_t)Scaled;
+    }
+    Ch = 'T';
+    if (G_LoraHost.Cal.Kind == 2U)
+    {
+        Ch = 'A';
+        if (CalReadReg(CAL_PTC_ADDR, &Reg) == RT_EOK)
+        {
+            Ptc = (int)Reg;
+        }
+        else
+        {
+            Ptc = -1;
+        }
+    }
+    else if ((G_LoraHost.Cal.Kind == 3U) || (G_LoraHost.Cal.Kind == 1U))
+    {
+        Ch = (G_LoraHost.Cal.Kind == 3U) ? 'C' : 'T';
+        if (CalReadReg(CAL_REF_AMP, &Reg) == RT_EOK)
+        {
+            Amp0 = (int)Reg;
+        }
+        else
+        {
+            Amp0 = -1;
+        }
+        if (CalReadReg(CAL_ACT_AMP, &Reg) == RT_EOK)
+        {
+            Amp1 = (int)Reg;
+        }
+        else
+        {
+            Amp1 = -1;
+        }
+        if (CalReadReg(CAL_PTC_ADDR, &Reg) == RT_EOK)
+        {
+            Ptc = (int)Reg;
+        }
+        else
+        {
+            Ptc = -1;
+        }
+    }
+    G_LoraHost.Cal.Seq++;
+    TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                     "H1|UC|%c|%u|%d|%d|%d|%d|%d|%d|%d|",
+                     Ch,
+                     (unsigned int)G_LoraHost.Cal.Seq,
+                     (int)G_LoraHost.Cal.SetX10,
+                     (int)Act,
+                     (Ch == 'A') ? Ptc : Amp0,
+                     (Ch == 'A') ? 0 : Amp1,
+                     (int)ConcSensorRawGet(),
+                     (int)Tmod,
+                     (int)Ptc);
+    if (TxLen > 0)
+    {
+        CrcSend(Dev, TxLen);
+    }
+}
+
+static void HandleRgRead(rt_device_t Dev, const char *Frame)
+{
+    const char *P;
+    uint16_t Addr[4];
+    uint16_t Val[4];
+    uint8_t Miss[4];
+    uint16_t Start;
+    uint16_t Raw;
+    uint32_t Sum;
+    uint8_t N;
+    uint8_t I;
+    uint8_t Pack;
+    uint8_t MissN;
+    int TxLen;
+    char *End;
+
+    P = strstr(Frame, "RG|");
+    if (P == RT_NULL)
+    {
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|OK|RG|ERR|ARG|");
+        CrcSend(Dev, TxLen);
+        return;
+    }
+    P += 3;
+    if (strncmp(P, "ALL", 3) == 0)
+    {
+        /* 读表时停掉标定帧，避免和寄存器抢探头总线 */
+        if (G_LoraHost.Cal.Kind != 0U)
+        {
+            G_LoraHost.Cal.Kind = 0U;
+            rt_thread_mdelay(80);
+        }
+        Sum = 0U;
+        MissN = 0U;
+        Pack = 0U;
+        N = (uint8_t)(sizeof(s_cal_regs) / sizeof(s_cal_regs[0]));
+        for (I = 0U; I < N; I++)
+        {
+            Addr[Pack] = s_cal_regs[I];
+            if (CalReadReg(s_cal_regs[I], &Raw) == RT_EOK)
+            {
+                Val[Pack] = Raw;
+                Miss[Pack] = 0U;
+                Sum += Raw;
+            }
+            else
+            {
+                Val[Pack] = 0U;
+                Miss[Pack] = 1U;
+                MissN++;
+            }
+            Pack++;
+            if (Pack == 4U)
+            {
+                SendRgPack(Dev, Addr, Val, Miss, Pack);
+                Pack = 0U;
+            }
+        }
+        if (Pack != 0U)
+        {
+            SendRgPack(Dev, Addr, Val, Miss, Pack);
+        }
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|OK|RG|END|%lu|%u|",
+                         (unsigned long)Sum, (unsigned int)MissN);
+        CrcSend(Dev, TxLen);
+        return;
+    }
+    Start = (uint16_t)strtoul(P, &End, 16);
+    if ((End == P) || (*End != '|'))
+    {
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|OK|RG|ERR|ARG|");
+        CrcSend(Dev, TxLen);
+        return;
+    }
+    N = (uint8_t)atoi(End + 1);
+    if ((N < 1U) || (N > 4U))
+    {
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|OK|RG|ERR|ARG|");
+        CrcSend(Dev, TxLen);
+        return;
+    }
+    for (I = 0U; I < N; I++)
+    {
+        Addr[I] = (uint16_t)(Start + I);
+        if (CalAllowed(Addr[I]) == 0U)
+        {
+            TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                             "H1|OK|RG|ERR|DENY|");
+            CrcSend(Dev, TxLen);
+            return;
+        }
+        if (CalReadReg(Addr[I], &Raw) == RT_EOK)
+        {
+            Val[I] = Raw;
+            Miss[I] = 0U;
+        }
+        else
+        {
+            Val[I] = 0U;
+            Miss[I] = 1U;
+        }
+    }
+    SendRgPack(Dev, Addr, Val, Miss, N);
+}
+
+static uint8_t CalParsePair(const char **P, uint16_t *Addr, int32_t *Val)
+{
+    char *End;
+    unsigned long A;
+
+    if ((P == RT_NULL) || (*P == RT_NULL) || (**P == '\0'))
+    {
+        return 0U;
+    }
+    A = strtoul(*P, &End, 16);
+    if ((End == *P) || (*End != ','))
+    {
+        return 0U;
+    }
+    *Addr = (uint16_t)A;
+    *P = End + 1;
+    *Val = (int32_t)strtol(*P, &End, 10);
+    if (End == *P)
+    {
+        return 0U;
+    }
+    if (*End == '|')
+    {
+        End++;
+    }
+    *P = End;
+    return 1U;
+}
+
+static void HandleRgWrite(rt_device_t Dev, const char *Frame)
+{
+    const char *P;
+    uint16_t Addr[4];
+    uint16_t Want[4];
+    uint16_t GotArr[4];
+    uint8_t N;
+    uint8_t I;
+    uint8_t FailI;
+    int32_t Raw;
+    int TxLen;
+    IR_Handler_t *Ir;
+    int Rc;
+
+    P = strstr(Frame, "SET|RG|");
+    if (P == RT_NULL)
+    {
+        return;
+    }
+    P += 7;
+    N = (uint8_t)atoi(P);
+    P = strchr(P, '|');
+    if ((P == RT_NULL) || (N < 1U) || (N > 4U))
+    {
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|ACK|RG|ERR|0000|ARG|");
+        CrcSend(Dev, TxLen);
+        return;
+    }
+    P++;
+    Ir = get_ir1_handler();
+    if (Ir == RT_NULL)
+    {
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|ACK|RG|ERR|0000|WRITE|");
+        CrcSend(Dev, TxLen);
+        return;
+    }
+    for (I = 0U; I < N; I++)
+    {
+        if (CalParsePair(&P, &Addr[I], &Raw) == 0U)
+        {
+            TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                             "H1|ACK|RG|ERR|0000|ARG|");
+            CrcSend(Dev, TxLen);
+            return;
+        }
+        if ((CalAllowed(Addr[I]) == 0U) || (Raw < -32768) || (Raw > 65535))
+        {
+            TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                             "H1|ACK|RG|ERR|%04X|DENY|", (unsigned int)Addr[I]);
+            CrcSend(Dev, TxLen);
+            return;
+        }
+        Want[I] = (uint16_t)Raw;
+    }
+    /* 寄存器表注4：先高16位再低16位，且中间不能插入测量读 */
+    Rc = ir_reg_write_hold(Ir, Addr, Want, GotArr, N, &FailI);
+    if (Rc == 1)
+    {
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|ACK|RG|ERR|%04X|WRITE|", (unsigned int)Addr[FailI]);
+        CrcSend(Dev, TxLen);
+        return;
+    }
+    if (Rc != 0)
+    {
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|ACK|RG|ERR|%04X|VERIFY|%04X|",
+                         (unsigned int)Addr[FailI], (unsigned int)GotArr[FailI]);
+        CrcSend(Dev, TxLen);
+        return;
+    }
+    for (I = 0U; I < N; I++)
+    {
+        Want[I] = GotArr[I];
+    }
+    TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                     "H1|ACK|RG|%u|", (unsigned int)N);
+    for (I = 0U; (I < N) && (TxLen > 0); I++)
+    {
+        TxLen += snprintf(&G_LoraHost.Io.TxBuf[TxLen],
+                          sizeof(G_LoraHost.Io.TxBuf) - (size_t)TxLen,
+                          "%04X,%u|", (unsigned int)Addr[I], (unsigned int)Want[I]);
+    }
+    if (TxLen > 0)
+    {
+        CrcSend(Dev, TxLen);
+    }
+}
+
+static void HandleTecSet(rt_device_t Dev, const char *Frame)
+{
+    const char *P;
+    int X10;
+    int TxLen;
+
+    P = strstr(Frame, "SET|TEC|");
+    if (P == RT_NULL)
+    {
+        return;
+    }
+    P += 8;
+    if (strncmp(P, "OFF", 3) == 0)
+    {
+        tec_user_set(0U);
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|ACK|TEC|OFF|");
+        CrcSend(Dev, TxLen);
+        return;
+    }
+    if (strncmp(P, "ON", 2) == 0)
+    {
+        tec_user_set(1U);
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|ACK|TEC|ON|");
+        CrcSend(Dev, TxLen);
+        return;
+    }
+    X10 = atoi(P);
+    if ((X10 < 0) || (X10 > 600))
+    {
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|ACK|TEC|ERR|ARG|");
+        CrcSend(Dev, TxLen);
+        return;
+    }
+    apply_tc1_setpoint((float)X10 / 10.0f);
+    G_LoraHost.Cal.SetX10 = (int16_t)X10;
+    TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                     "H1|ACK|TEC|%d|", X10);
+    CrcSend(Dev, TxLen);
 }
 
 static void HandleSet(rt_device_t Dev, const char *Frame)
@@ -2124,14 +3139,78 @@ static void HandleSet(rt_device_t Dev, const char *Frame)
     uint16_t Arg;
     int32_t Iarg;
     float Fv;
+    int TxLen;
 
     AckName = "";
     Arg = 0U;
     Iarg = 0;
     Fv = 0.0f;
+    if ((G_LoraHost.Cal.Kind != 0U) && (strstr(Frame, "SET|FLT|") != RT_NULL))
+    {
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|ACK|FLT|ERR|CAL|");
+        CrcSend(Dev, TxLen);
+        return;
+    }
+    if (strstr(Frame, "SET|AIR|") != RT_NULL)
+    {
+        const char *Ap;
+        int Air;
+        int Rc;
+
+        Ap = strstr(Frame, "SET|AIR|");
+        Air = (Ap != RT_NULL) ? atoi(Ap + 8) : -1;
+        if ((Air < 0) || (Air > 3))
+        {
+            TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                             "H1|ACK|AIR|ERR|ARG|");
+            CrcSend(Dev, TxLen);
+            return;
+        }
+        Rc = LoraAir_Stage((uint8_t)Air);
+        if (Rc == -1)
+        {
+            TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                             "H1|ACK|AIR|ERR|CAL|");
+            CrcSend(Dev, TxLen);
+            return;
+        }
+        else if (Rc != 0)
+        {
+            TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                             "H1|ACK|AIR|ERR|WRITE|");
+            CrcSend(Dev, TxLen);
+            return;
+        }
+        TxLen = snprintf(G_LoraHost.Io.TxBuf, sizeof(G_LoraHost.Io.TxBuf),
+                         "H1|ACK|AIR|%d|", Air);
+        CrcSend(Dev, TxLen);
+        LoraAir_Arm();
+        return;
+    }
+    if (strstr(Frame, "SET|TEC|") != RT_NULL)
+    {
+        HandleTecSet(Dev, Frame);
+        return;
+    }
+    if (strstr(Frame, "SET|RG|") != RT_NULL)
+    {
+        HandleRgWrite(Dev, Frame);
+        return;
+    }
     if (strstr(Frame, "SET|PRB|") != RT_NULL)
     {
         HandlePrbSet(Dev, Frame);
+        return;
+    }
+    if (strstr(Frame, "SET|BIAS|") != RT_NULL)
+    {
+        HandleBiasSet(Dev, Frame);
+        return;
+    }
+    if (strstr(Frame, "SET|T0|") != RT_NULL)
+    {
+        HandleT0Set(Dev, Frame);
         return;
     }
     {
@@ -2225,6 +3304,17 @@ static void HandleSet(rt_device_t Dev, const char *Frame)
                 default:
                     break;
             }
+            break;
+        default:
+            break;
+    }
+    switch ((AckName[0] == '\0') &&
+            (TakeI32(Frame, "SET|FLOOR", 0, 10000, &Iarg) != 0U) ? 1U : 0U)
+    {
+        case 1U:
+            set_disp_floor_ppm((float)Iarg / 100.0f);
+            FloorSave((uint16_t)Iarg);
+            AckName = "FLOOR";
             break;
         default:
             break;
@@ -2520,7 +3610,9 @@ static void HandleUpCfg(rt_device_t Dev, uint8_t On, uint16_t Ms)
 
 static void HostUpTick(rt_device_t Dev, uint16_t StepMs)
 {
-    switch ((G_LoraHost.Up.Enable != 0U) && (G_LoraHost.Up.PeriodMs > 0U) ? 1U : 0U)
+            switch ((G_LoraHost.Cal.Kind == 0U) &&
+                    (G_LoraHost.Up.Enable != 0U) &&
+                    (G_LoraHost.Up.PeriodMs > 0U) ? 1U : 0U)
     {
         case 1U:
             G_LoraHost.Up.ElapsedMs =
@@ -2530,6 +3622,24 @@ static void HostUpTick(rt_device_t Dev, uint16_t StepMs)
                 case 1U:
                     G_LoraHost.Up.ElapsedMs = 0U;
                     SendUpFrame(Dev);
+                    break;
+                default:
+                    break;
+            }
+            break;
+        default:
+            break;
+    }
+    switch ((G_LoraHost.Cal.Kind != 0U) && (G_LoraHost.Cal.PeriodMs > 0U) ? 1U : 0U)
+    {
+        case 1U:
+            G_LoraHost.Cal.ElapsedMs =
+                (uint16_t)(G_LoraHost.Cal.ElapsedMs + StepMs);
+            switch ((G_LoraHost.Cal.ElapsedMs >= G_LoraHost.Cal.PeriodMs) ? 1U : 0U)
+            {
+                case 1U:
+                    G_LoraHost.Cal.ElapsedMs = 0U;
+                    SendCalFrame(Dev);
                     break;
                 default:
                     break;
@@ -2579,6 +3689,21 @@ static void HandleH1(rt_device_t Dev, const char *Frame)
         case 10U:
             SendPrbOk(Dev);
             break;
+        case 11U:
+            SendBiasOk(Dev);
+            break;
+        case 12U:
+            SendFloorOk(Dev);
+            break;
+        case 13U:
+            SendT0Ok(Dev);
+            break;
+        case 14U:
+            HandleRgRead(Dev, Frame);
+            break;
+        case 15U:
+            HandleCalCfg(Dev, Frame);
+            break;
         default:
             rt_kprintf("[LoraHost] H1 unknown\n");
             break;
@@ -2612,6 +3737,7 @@ static void ProcessFrame(rt_device_t Dev, const char *Frame)
     {
         case 1U:
             G_LoraHost.Link.LastProto = LORA_HOST_PROTO_H1;
+            HostLinkSeen();
             HandleH1(Dev, Clean);
             break;
         default:
@@ -2619,6 +3745,7 @@ static void ProcessFrame(rt_device_t Dev, const char *Frame)
             {
                 case 1U:
                     (void)is_lora_ready(500U);
+                    HostLinkSeen();
                     send_data(Dev, &LoraMonitor);
                     rt_kprintf("[LoraHost] CIEP via STX ok\n");
                     break;

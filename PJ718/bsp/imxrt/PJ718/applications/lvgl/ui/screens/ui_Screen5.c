@@ -4,6 +4,189 @@
 // Project name: SquareLine_Project
 
 #include "../ui.h"
+#include <stdio.h>
+#include <stdlib.h>
+
+#define SCALE_TAB_IDX   2U
+
+static lv_obj_t *s_scale_conc_dd;
+static lv_obj_t *s_scale_temp_dd;
+static lv_obj_t *s_scale_conc_live;
+static lv_obj_t *s_scale_temp_live;
+static uint8_t s_scale_full;
+static const char *s_scale_map[3];
+
+/* Show raw probe values converted with the scales currently selected. */
+static void scale_live_update(void)
+{
+    char buf[64];
+    char val[20];
+    IR_Handler_t *ir = get_ir2_handler();
+    uint8_t cidx;
+    uint8_t tidx;
+    const char *fmt;
+    float conc;
+    float reported;
+    long traw;
+
+    if ((ir == NULL) || (s_scale_conc_live == NULL))
+    {
+        return;
+    }
+    cidx = (uint8_t)lv_dropdown_get_selected(s_scale_conc_dd);
+    tidx = (uint8_t)lv_dropdown_get_selected(s_scale_temp_dd);
+
+    reported = (ir->obtained_val.fraction_unit > 0.0f) ? ir->obtained_val.fraction_unit : 0.01f;
+    conc = (float)ir->obtained_val.gas_concentration_dec * ir2_conc_scale_value(cidx, reported);
+    fmt = ir2_conc_scale_fmt(cidx);
+    snprintf(val, sizeof(val), (fmt != NULL) ? fmt : "%.3f", (double)conc);
+    snprintf(buf, sizeof(buf), "Raw %ld  ->  %s ppm",
+             (long)ir->obtained_val.gas_concentration_dec, val);
+    lv_label_set_text(s_scale_conc_live, buf);
+
+    traw = strtol(ir->obtained_val.module_temp, NULL, 16);
+    snprintf(val, sizeof(val), (tidx == IR2_TEMP_SCALE_01) ? "%.1f" : "%.2f",
+             (double)((float)traw * ir2_temp_scale_value(tidx)));
+    snprintf(buf, sizeof(buf), "Raw %ld  ->  %s C", traw, val);
+    lv_label_set_text(s_scale_temp_live, buf);
+}
+
+static void scale_live_cb(lv_timer_t *timer)
+{
+    (void)timer;
+    if ((lv_scr_act() == ui_Screen5) &&
+        (lv_tabview_get_tab_act(ui_TabView4) == SCALE_TAB_IDX))
+    {
+        scale_live_update();
+    }
+}
+
+static void scale_change_cb(lv_event_t *e)
+{
+    (void)e;
+    scale_live_update();
+}
+
+static void scale_save_cb(lv_event_t *e)
+{
+    uint8_t cidx = (uint8_t)lv_dropdown_get_selected(s_scale_conc_dd);
+    uint8_t tidx = (uint8_t)lv_dropdown_get_selected(s_scale_temp_dd);
+
+    (void)e;
+    if (s_scale_full == 0U)
+    {
+        return;
+    }
+    if (ir2_scale_save(cidx, tidx) == RT_EOK)
+    {
+        lv_msgbox("Scale saved!");
+    }
+    else
+    {
+        lv_msgbox("Scale save failed");
+    }
+}
+
+/* Keep low-privilege users away from the Scale tab. */
+static void scale_tab_guard(lv_event_t *e)
+{
+    (void)e;
+    if ((s_scale_full == 0U) && (lv_tabview_get_tab_act(ui_TabView4) >= SCALE_TAB_IDX))
+    {
+        lv_tabview_set_act(ui_TabView4, 0, LV_ANIM_OFF);
+    }
+}
+
+static lv_obj_t *scale_label(lv_obj_t *page, const char *txt, lv_coord_t y)
+{
+    lv_obj_t *lab = lv_label_create(page);
+
+    lv_label_set_text(lab, txt);
+    lv_obj_set_pos(lab, 16, y);
+    lv_obj_set_style_text_font(lab, &lv_font_montserrat_18, LV_PART_MAIN);
+    return lab;
+}
+
+static lv_obj_t *scale_dropdown(lv_obj_t *page, const char *opts, lv_coord_t y)
+{
+    lv_obj_t *dd = lv_dropdown_create(page);
+
+    lv_dropdown_set_options(dd, opts);
+    lv_obj_set_size(dd, 160, 44);
+    lv_obj_set_pos(dd, 220, y);
+    lv_obj_set_style_text_font(dd, &lv_font_montserrat_18, LV_PART_MAIN);
+    lv_obj_set_style_text_font(lv_dropdown_get_list(dd), &lv_font_montserrat_18, LV_PART_MAIN);
+    lv_obj_add_event_cb(dd, scale_change_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    return dd;
+}
+
+/* Show the Scale tab only for a full-privilege login. */
+void ui_scale_apply_priv(uint8_t full)
+{
+    lv_tabview_t *tv = (lv_tabview_t *)ui_TabView4;
+    lv_obj_t *btns;
+    lv_obj_t *cont;
+
+    if ((tv == NULL) || (tv->map == NULL) || (s_scale_conc_dd == NULL))
+    {
+        return;
+    }
+    s_scale_full = (full != 0U) ? 1U : 0U;
+    btns = lv_tabview_get_tab_btns(ui_TabView4);
+    cont = lv_tabview_get_content(ui_TabView4);
+    lv_obj_update_layout(ui_TabView4);
+    if (s_scale_full != 0U)
+    {
+        lv_btnmatrix_set_map(btns, (const char **)tv->map);
+        lv_obj_add_flag(cont, LV_OBJ_FLAG_SCROLLABLE);
+    }
+    else
+    {
+        s_scale_map[0] = tv->map[0];
+        s_scale_map[1] = tv->map[1];
+        s_scale_map[2] = "";
+        lv_btnmatrix_set_map(btns, s_scale_map);
+        lv_obj_clear_flag(cont, LV_OBJ_FLAG_SCROLLABLE);
+    }
+    lv_btnmatrix_set_btn_ctrl_all(btns,
+        LV_BTNMATRIX_CTRL_CHECKABLE | LV_BTNMATRIX_CTRL_CLICK_TRIG |
+        LV_BTNMATRIX_CTRL_NO_REPEAT);
+    lv_tabview_set_act(ui_TabView4, 0, LV_ANIM_OFF);
+    lv_dropdown_set_selected(s_scale_conc_dd, ir2_conc_scale_get());
+    lv_dropdown_set_selected(s_scale_temp_dd, ir2_temp_scale_get());
+    scale_live_update();
+}
+
+static void ui_scale_page(void)
+{
+    lv_obj_t *page = lv_tabview_add_tab(ui_TabView4, "Scale");
+    lv_obj_t *btn;
+    lv_obj_t *lab;
+
+    lv_obj_set_style_pad_all(page, 10, LV_PART_MAIN);
+    lv_obj_clear_flag(page, LV_OBJ_FLAG_SCROLLABLE);
+
+    (void)scale_label(page, "Conc Scale:", 22);
+    s_scale_conc_dd = scale_dropdown(page, "0.001\n0.01\n0.1\n1\nAuto", 10);
+    s_scale_conc_live = scale_label(page, "", 70);
+
+    (void)scale_label(page, "Temp Scale:", 142);
+    s_scale_temp_dd = scale_dropdown(page, "0.01\n0.1", 130);
+    s_scale_temp_live = scale_label(page, "", 190);
+
+    btn = lv_btn_create(page);
+    lv_obj_set_size(btn, 120, 50);
+    lv_obj_set_pos(btn, 300, 270);
+    lab = lv_label_create(btn);
+    lv_label_set_text(lab, "Save");
+    lv_obj_set_style_text_font(lab, &lv_font_montserrat_18, LV_PART_MAIN);
+    lv_obj_center(lab);
+    lv_obj_add_event_cb(btn, scale_save_cb, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_add_event_cb(ui_TabView4, scale_tab_guard, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_timer_create(scale_live_cb, 500, NULL);
+    ui_scale_apply_priv(0U);
+}
 
 //1000ppm校准页面
 void ui_Screen5_screen_init(void)
@@ -488,6 +671,7 @@ void ui_Screen5_screen_init(void)
 					lv_obj_add_event_cb(ui_TextArea4, ui_event_TextArea4, LV_EVENT_ALL, ui_Keyboard3);
 					lv_obj_add_event_cb(ui_TextArea6, ui_event_TextArea4, LV_EVENT_ALL, ui_Keyboard3);
 					lv_obj_add_event_cb(ui_Button16, ui_event_Button16, LV_EVENT_ALL, NULL);
+					ui_scale_page();
 		}
 		
 }

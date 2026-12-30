@@ -85,6 +85,18 @@ typedef enum
  *   应答: H1|ACK|PRB|filt|lock|<CRC16>
  *
  * CRC = 前面整段(含末尾|)的字节累加 Sum16，4位大写HEX
+ *
+ * 无线标定（探头已装在机内）:
+ *   H1|UP|CAL|T|A|C|<ms>  周期采样，应答 H1|ACK|CAL|<T|A|C>|<ms>|
+ *   H1|UP|CAL|OFF
+ *   上报 H1|UC|<T|A|C>|<seq>|<set×10>|<act×10>|<a>|<b>|<raw×100>|<tmod×100>|
+ *     T: a=b=0；A: a=PTC 00D0（失败 -1）；C: a=0067 b=0068（失败 -1）
+ *   H1|RG|<addr>|<n>  n=1..4，白名单且连续
+ *   H1|RG|ALL         31 个标定寄存器，每包最多 4 个，末帧 H1|OK|RG|END|<sum>|<miss>|
+ *   H1|SET|RG|<n>|<addr>,<val>|...  写后回读，应答 H1|ACK|RG|<n>|... 或 ERR|addr|WRITE|VERIFY|DENY
+ *   H1|SET|TEC|<℃×10>  0..600，只改设定温度
+ *   H1|SET|TEC|ON|OFF  控温开关，掉电记住。OFF 时不加热
+ * 标定上报打开时忽略 H1|SET|FLT，且不再发普通 H1|UP。
  */
 
 #define LORA_HOST_CMD_ZERO             (0x0001U)
@@ -108,6 +120,14 @@ typedef enum
 
 void LoraHost_Enter(void);
 void LoraHost_Exit(void);
+/* LoRa 配置完成后、任务启动前调用：按 EEPROM 恢复上次 Host/Legacy */
+void LoraHost_Restore(void);
+/* 0..3：16/16、17/17、18/18、19/19。标定采样中返回 -1 */
+int LoraAir_Apply(uint8_t idx);
+int LoraAir_Stage(uint8_t idx);
+void LoraAir_Arm(void);
+uint8_t LoraAir_Get(void);
+void LoraAir_LoadRam(void);
 t_LoraLinkMode LoraHost_GetMode(void);
 /* 1=正在改 A39 寄存器，LoRa 任务勿读 uart6 */
 uint8_t LoraHost_CfgBusy(void);

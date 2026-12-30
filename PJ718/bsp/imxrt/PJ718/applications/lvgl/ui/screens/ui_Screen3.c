@@ -1430,9 +1430,9 @@ void ui_Screen3_screen_init(void)
 			{
 					"Model:",
 					"Serial No.:",
-					"Version:        V2.1.0",
-					"Input:           8.4V DC 4A",
-					"Li-ion:          7.4V 9000mAh"
+					"Version:",
+					"Input:",
+					"Li-ion:"
 			};
 
 			// 定义间距参数
@@ -1450,7 +1450,17 @@ void ui_Screen3_screen_init(void)
 					// 计算标签位置
 					lv_obj_set_x(new_label, 40); // 左对齐偏移40像素
 					lv_obj_set_y(new_label, -30 + start_offset + i * (label_height + spacing));
+
+					if (i >= 2)
+					{
+							lv_obj_t *val_label = lv_label_create(ui_Panel17);
+							lv_obj_set_size(val_label, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+							lv_obj_set_style_text_font(val_label, &lv_font_montserrat_18, LV_PART_MAIN | LV_STATE_DEFAULT);
+							lv_obj_set_pos(val_label, 150, -30 + start_offset + i * (label_height + spacing));
+							ui_about_val[i - 2] = val_label;
+					}
 			}
+			ui_dev_info_apply();
 			
 			//lv_textarea_set_placeholder_text(ui_TextArea123, "Placeholder...");
 			lv_obj_add_state(ui_TextArea1, LV_STATE_DISABLED);       

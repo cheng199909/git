@@ -458,16 +458,9 @@ static void ir1_run_filter(struct IR_tag *ir_obj)
                              + (1.0f - alpha) * ir_obj->Filt.Filt1st;
     }
     ir_obj->obtained_val.median_filtering_data = ir_obj->Filt.Filt1st;
-
-    if (actual_win < 3)
-    {
-        ir_obj->obtained_val.kalman_filtering_data =
-            ir_obj->obtained_val.correted_raw_data;
-    }
-    else
-    {
-        ir_obj->obtained_val.kalman_filtering_data = KalmanFilter(median_raw);
-    }
+    /* 卡尔曼已停用：上报字段跟一阶结果，避免主机读到空值 */
+    ir_obj->obtained_val.kalman_filtering_data = ir_obj->Filt.Filt1st;
+    (void)actual_win;
 }
 
 /*
@@ -587,8 +580,18 @@ void format_gas_concentration_switch(struct IR_tag *ir_obj)
                 ir_obj, ir_obj->obtained_val.median_filtering_data, PICK_CH_STD);
             break;
         case PRECISIE_MODE:
-            data_to_format = pick_quick_until_stable(
-                ir_obj, ir_obj->obtained_val.kalman_filtering_data, PICK_CH_PREC);
+            /* DzTrial=1：跳/累积和跟随；=0：一阶滤波+快跟。卡尔曼不再参与 */
+            if (g_filter_dz_en != 0U)
+            {
+                data_to_format = DeadzoneLockFilter(
+                    quick_v, g_filter_dz_thr, g_filter_dz_need);
+            }
+            else
+            {
+                data_to_format = pick_quick_until_stable(
+                    ir_obj, ir_obj->obtained_val.median_filtering_data, PICK_CH_PREC);
+            }
+            ir_obj->obtained_val.kalman_filtering_data = data_to_format;
             break;
         default:
             data_to_format = quick_v;
@@ -612,7 +615,12 @@ void format_gas_concentration_switch(struct IR_tag *ir_obj)
     const char *format_str = "%.2f";
     const char *unit_str = "PPM";
 
-    switch(ir_obj->obtained_val.uint_fra) 
+    if ((ir_obj != get_ir1_handler()) &&
+        (ir2_conc_scale_fmt(ir2_conc_scale_get()) != RT_NULL))
+    {
+        format_str = ir2_conc_scale_fmt(ir2_conc_scale_get());
+    }
+    else switch(ir_obj->obtained_val.uint_fra) 
     {
         case 1: format_str = "%.2f"; unit_str = "PPM"; break;
         case 2: format_str = "%.1f"; unit_str = "PPM"; break;
@@ -778,9 +786,8 @@ if (ir_obj->obtained_val.fraction_unit <= 0.0f) {
 	  }
 	  else
 	  {
-	      /* Keep the original scale reported by the 1000 ppm sensor. */
-	      temp = ir_obj->obtained_val.gas_concentration_dec *
-	             ir_obj->obtained_val.fraction_unit;
+	      /* 1000 ppm sensor uses the scale chosen on the Scale page. */
+	      temp = ir_obj->obtained_val.gas_concentration_dec * ir2_conc_scale_active();
 	  }
         
     //rt_kprintf("gas_concentration_float :%.2f\n",ir_obj->obtained_val.gas_concentration_float);
@@ -1167,6 +1174,13 @@ void fraction_unit_get(void *obj)
 						    break;
 						 } 
 		}
+		if ((ir_obj != get_ir1_handler()) &&
+		    (ir2_conc_scale_get() != IR2_CONC_SCALE_AUTO))
+		{
+				rt_memset(ir_obj->obtained_val.fraction_unit_ch, 0,
+				          sizeof(ir_obj->obtained_val.fraction_unit_ch));
+				rt_memcpy(ir_obj->obtained_val.fraction_unit_ch, "PPM", sizeof("PPM"));
+		}
 		//rt_kprintf("%s unit:%s\n",ir_obj->dev_name,ir_obj->obtained_val.fraction_unit_ch);
 		//rt_kprintf("len:%d\n",rt_strlen(ir_obj->obtained_val.fraction_unit_ch));
 }
@@ -1218,8 +1232,8 @@ void t_MODULE_get(void *obj)
 			    }
 			    else
 			    {
-			        /* Keep the original 1000 ppm sensor temperature scale. */
-			        ir_obj->obtained_val.module_Temp = (float)temp * 0.1f;
+			        ir_obj->obtained_val.module_Temp =
+			            (float)temp * ir2_temp_scale_value(ir2_temp_scale_get());
 			    }
 			    if(SHOW_SEND_CMD)
 				  {
@@ -1234,7 +1248,8 @@ void t_MODULE_get(void *obj)
 								rt_kprintf("temperature:%.2f\n", ir_obj->obtained_val.module_Temp); 
 				  }
 					rt_memset(ir_obj->obtained_val.T_Modual_val,0,sizeof(ir_obj->obtained_val.T_Modual_val));
-					if (ir_obj == get_ir1_handler())
+					if ((ir_obj == get_ir1_handler()) ||
+					    (ir2_temp_scale_get() == IR2_TEMP_SCALE_001))
 					{
 						snprintf(ir_obj->obtained_val.T_Modual_val,sizeof(ir_obj->obtained_val.T_Modual_val),"%.2f",ir_obj->obtained_val.module_Temp);
 					}

@@ -8,6 +8,7 @@
 #include "public.h"
 #include "board.h"
 #include "lvgl_support.h"
+#include "IR-SF6.h"
 
 extern void reset_standby_cnt(void);
 
@@ -90,12 +91,13 @@ void button_callback(void *btn)
             right_long_pressed = RT_TRUE;
             right_long_pressed = RT_FALSE;
 					
-					/*零点校准*/
+					/* 长按右键：零偏校准（读 0076），非传统 0047 */
             Set_zero_cal_sta(get_ir1_handler(), RT_FALSE);
             Set_zero_cal_flag(get_ir1_handler(), RT_TRUE);
+            set_auto_zero_from_main(0U);
             set_user_data("0001");
             set_range_type(_50_PPM);
-            set_ir_ops(ZERO_CAL_CONF);
+            set_ir_ops(ZERO_BIAS_CAL);
 					
             set_right_key_press_sta(1);
         }

@@ -116,6 +116,25 @@ FRESULT Write_Config_Item(config_Item_t item, Item_Value_t *value);
 /* 一次写入全部线性/分段系数，避免 18 次整文件改写 */
 FRESULT Write_Calibration_Config(const float std7[7], const float real7[7],
                                  float x0, float y0, float x1, float y1);
+/* Editable device texts stored in a separate file on the SD card. */
+#define DEV_INFO_FILE       "dev_info.json"
+#define DEV_INFO_STR_SIZE   40
+typedef enum {
+    DEV_INFO_HOME = 0,
+    DEV_INFO_TITLE,
+    DEV_INFO_VERSION,
+    DEV_INFO_INPUT,
+    DEV_INFO_BATTERY,
+    DEV_INFO_COPYRIGHT,
+    DEV_INFO_COUNT
+} dev_info_id_t;
+typedef struct {
+    char text[DEV_INFO_COUNT][DEV_INFO_STR_SIZE];
+} dev_info_t;
+/* Missing keys keep the values already in info. */
+FRESULT dev_info_read(dev_info_t *info);
+FRESULT dev_info_write(const dev_info_t *info);
+
 void    read_ion_calibration_datas(void);
 void    cJson_test(void);
 

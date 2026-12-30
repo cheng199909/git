@@ -702,6 +702,7 @@ void lora_module_task(void)
 					   eeprom_i2c_write(LORA_WRITE_FLAG, &flag,1);
 				}
 				eeprom_i2c_read(LORA_CONFIG_ADDR,sizeof(LoraMonitor.lora_config),(uint8_t*)&LoraMonitor.lora_config);
+				LoraAir_LoadRam();
 				LoraFixAir();
         rt_kprintf("\nPacket_length  : %d(DEC)bytes\n", LoraMonitor.lora_config.Packet_length);
 				rt_kprintf("Air_Speed : %d(DEC) \n", LoraMonitor.lora_config.Air_Speed);
@@ -718,6 +719,7 @@ void lora_module_task(void)
         LoraMonitor.CfgSilent = 0U;
         LoraMonitor.CfgRetry = 0U;
         LoraMonitor.lora_config.mode = NORMAL_MODE;
+        LoraHost_Restore();
 
 				rt_thread_init(&thread_lora_get_data,
 									 "lora_get_data_entry",

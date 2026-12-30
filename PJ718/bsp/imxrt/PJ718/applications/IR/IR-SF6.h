@@ -44,8 +44,18 @@
 #define  REG_ADD_STATUSFLAG            0x0009         /*传感器状态信息寄存器地址*/ 
 #define  REG_ADD_SPAN                  0x0054         /*量程参考值 -读写-软件版本5.30及更高版本：值必须在5000到15000之间。否则将重置为10000（默认值）*/ 
 #define  REG_ADD_FACTOR_UNIT           0x004F         /*单位及系数列表寄存器地址 -给出气体单位的设置值-只读*/ 
+#define  REG_ADD_PWM_PERIOD            0x0064         /* PWM half period, 2ms/tick, Hz = 250/tick */
 #define  REG_ADD_CONC_FILTER           0x0065         /*浓度输出模式：0原始，1滤波*/
 #define  REG_ADD_LOCKIN                0x0066         /*锁相周期：1~6*/
+#define  REG_ADD_CONC_MODEL            0x006A         /*0反演 1多项式 2双反演分段 3低多项高反演*/
+#define  REG_ADD_FIT_GAIN              0x0073         /*多项式满量程增益(尺子)，10000=1*/
+#define  REG_ADD_SEG_ACTIVE            0x0103         /*分段活动段：0低 1高*/
+#define  REG_ADD_SEG_GAIN_LO           0x0104
+#define  REG_ADD_SEG_GAIN_HI           0x0105
+#define  REG_ADD_FIT_T0                0x0074         /*基准校准温度 T0：℃×100，默认 2500=25℃*/
+#define  REG_ADD_ZERO_BIAS             0x0075         /*零偏 d：有符号，ppm×100*/
+#define  REG_ADD_ZERO_BIAS_CAL         0x0076         /*读触发零偏校准（不改 R0）*/
+#define  REG_ADD_FAC_RESET_PROBE       0x0077         /*写1恢复探头出厂*/
 #define  REG_ADD_ZERO_GAS_READING      0x0004         /*零点校准气体读数*/
 #define  REG_ADD_SPAN_GAS_READING      0x0054         /*“量程”寄存器--此寄存器包含一个用于评估内部测量浓度的校正值*/
 #define  FACTORY_DEFAULT_ZERO_SETTING  0x0059         /*出厂零点校准值---通过读取该值并将其写入IR_4tagnew ，可将smartGAS FLOWEVO零点重置为出厂默认(软件版本5.30及更高版本)*/
@@ -116,6 +126,7 @@ typedef enum
 	  IDLE_STA,
 	  GET_SENSOR_STATUS,
 	  RESET_TO_FACTORY_50,
+	  ZERO_BIAS_CAL,           /* 读 0076 触发零偏校准 */
 }opt_t;
 
 typedef enum
@@ -332,6 +343,7 @@ void reset_peak_reading(uint8_t unit);
 mval_t* get_auto_gas_reading(rt_bool_t compensated_flag,uint8_t unit);
 char* get_sf6_unit(void);
 float get_fra_unit(IR_Handler_t* obj);
+float ir2_conc_scale_active(void);
 char* Get_sensor_fac_zero_val(IR_Handler_t* obj);
 char* Get_sensor_fac_span_val(IR_Handler_t* obj);
 char* Get_sensor_temperature(IR_Handler_t* obj);
@@ -369,6 +381,7 @@ char*get_user_data(void);
 void set_user_data(char*data);
 range_type_t get_range_type(void);
 void set_range_type(range_type_t val);
+range_type_t get_auto_range(void);
 IR_Handler_t* get_ir1_handler(void);
 IR_Handler_t* get_ir2_handler(void);
 void response_data_process(cmd_type_t cmd_type,struct IR_tag * ir_obj);
@@ -389,4 +402,24 @@ void get_set_ir_data(ir_cmd_t cmd,IR_Handler_t* ir_obj,char* user_data);
 int ir_receive(IR_Handler_t* ir_obj,char *buf, int bufsz, int timeout, int bytes_timeout);
 int ir_reg_read_u16(IR_Handler_t *ir_obj, uint16_t reg, uint16_t *value);
 int ir_reg_write_u16(IR_Handler_t *ir_obj, uint16_t reg, uint16_t value);
+int ir_reg_write_hold(IR_Handler_t *ir_obj, const uint16_t *addr, const uint16_t *want,
+                      uint16_t *got, uint8_t n, uint8_t *fail_i);
+int ir_probe_clear_zero_bias(IR_Handler_t *ir_obj);
+int ir_probe_write_zero_bias(IR_Handler_t *ir_obj, int16_t d_x100);
+int ir_probe_zero_bias_cal(IR_Handler_t *ir_obj);
+int ir_probe_refresh_fit_t0(IR_Handler_t *ir_obj);
+int16_t ir_probe_get_fit_t0_x100(void);
+uint8_t ir_probe_fit_t0_valid(void);
+int ir_probe_write_fit_t0(IR_Handler_t *ir_obj, int16_t t0_x100);
+int ir_probe_sync_conc_model(IR_Handler_t *ir_obj);
+int ir_probe_refresh_zero_bias(IR_Handler_t *ir_obj);
+int16_t ir_probe_get_zero_bias_x100(void);
+uint8_t ir_probe_zero_bias_valid(void);
+uint8_t ir_probe_take_zero_bias_changed(void);
+/* 当前模型对应的满量程寄存器：反演 0054，多项式 0073 */
+uint16_t ir_probe_active_span_reg(void);
+int ir_probe_refresh_span(IR_Handler_t *ir_obj);
+int ir_probe_write_span(IR_Handler_t *ir_obj, uint16_t value);
+void ir_probe_reset_span_reg(void);
+void ir_mode_reg_request(uint8_t do_zero);
 #endif

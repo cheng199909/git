@@ -9,10 +9,185 @@
 #include "public.h"          // 提供 g_filter_alpha 等
 #include "parameter.h"       // 提供 save_filter_params() 声明（如果你已加入）
 #include "eeprom.h"          // 如果 save_filter_params 在 parameter.c 中
+#include "filtering_algorithm.h"
 #include "lora_host_link.h"
+#include "IR-SF6.h"
 
 extern float  correction_50_ppm_data[8][2];
 
+static lv_obj_t *flow_ta_a;
+static lv_obj_t *flow_ta_b;
+static lv_obj_t *flow_ta_c;
+static lv_obj_t *flow_ta_d;
+static lv_obj_t *flow_ta_cc;
+static lv_obj_t *flow_live;
+static lv_obj_t *flow_kb;
+static void ui_flow_meter_page(void);
+
+static void flow_kb_cb(lv_event_t *e)
+{
+    lv_event_code_t code;
+    lv_obj_t *ta;
+    code = lv_event_get_code(e);
+    ta = lv_event_get_target(e);
+    if (flow_kb == NULL)
+    {
+        return;
+    }
+    if ((code == LV_EVENT_FOCUSED) || (code == LV_EVENT_CLICKED))
+    {
+        lv_keyboard_set_textarea(flow_kb, ta);
+        lv_obj_clear_flag(flow_kb, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_move_foreground(flow_kb);
+        return;
+    }
+    if ((code == LV_EVENT_DEFOCUSED) || (code == LV_EVENT_READY) || (code == LV_EVENT_CANCEL))
+    {
+        lv_keyboard_set_textarea(flow_kb, NULL);
+        lv_obj_add_flag(flow_kb, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_state(ta, LV_STATE_FOCUSED);
+    }
+}
+
+static void flow_live_cb(lv_timer_t *timer)
+{
+    char buf[40];
+    float volt;
+    (void)timer;
+    if (flow_live == NULL)
+    {
+        return;
+    }
+    volt = get_flow_volt();
+    snprintf(buf, sizeof(buf), "V %.3f   Q %.3f L/min",
+             (double)volt, (double)flow_from_volt(volt));
+    lv_label_set_text(flow_live, buf);
+}
+
+static void flow_save_cb(lv_event_t *e)
+{
+    float a;
+    float b;
+    float c;
+    float d;
+    char buf[16];
+    float q;
+    uint8_t x100;
+    if (lv_event_get_code(e) != LV_EVENT_CLICKED)
+    {
+        return;
+    }
+    a = (float)atof(lv_textarea_get_text(flow_ta_a));
+    b = (float)atof(lv_textarea_get_text(flow_ta_b));
+    c = (float)atof(lv_textarea_get_text(flow_ta_c));
+    d = (float)atof(lv_textarea_get_text(flow_ta_d));
+    flow_coeff_set(a, b, c, d);
+    flow_coeff_save();
+    q = (float)atof(lv_textarea_get_text(flow_ta_cc));
+    x100 = (uint8_t)(q * 100.0f + 0.5f);
+    set_flow_cc_x100(x100);
+    flow_cc_save();
+    snprintf(buf, sizeof(buf), "%.2f", (double)get_flow_cc_x100() / 100.0);
+    lv_textarea_set_text(flow_ta_cc, buf);
+    lv_msgbox("Flow saved");
+}
+
+static void flow_make_box(lv_obj_t *page, lv_obj_t **box,
+                          const char *name, float value, int y)
+{
+    lv_obj_t *lab;
+    char buf[24];
+    lab = lv_label_create(page);
+    lv_label_set_text(lab, name);
+    lv_obj_set_pos(lab, 16, y + 6);
+    lv_obj_set_style_text_font(lab, &lv_font_montserrat_18, LV_PART_MAIN);
+    *box = lv_textarea_create(page);
+    lv_textarea_set_one_line(*box, true);
+    lv_textarea_set_accepted_chars(*box, "0123456789.-");
+    lv_obj_set_size(*box, 168, 36);
+    lv_obj_set_pos(*box, 48, y);
+    lv_obj_set_style_pad_top(*box, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_bottom(*box, 4, LV_PART_MAIN);
+    lv_obj_set_style_pad_left(*box, 8, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(*box, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
+    lv_obj_set_style_border_color(*box, lv_color_hex(0xB0B0B0), LV_PART_MAIN);
+    lv_obj_set_style_border_width(*box, 1, LV_PART_MAIN);
+    snprintf(buf, sizeof(buf), "%.5f", (double)value);
+    lv_textarea_set_text(*box, buf);
+    lv_obj_set_style_text_font(*box, &lv_font_montserrat_16, LV_PART_MAIN);
+    lv_obj_add_event_cb(*box, flow_kb_cb, LV_EVENT_ALL, NULL);
+}
+
+static void ui_flow_meter_page(void)
+{
+    lv_obj_t *page;
+    lv_obj_t *btn;
+    lv_obj_t *bl;
+    lv_obj_t *hint;
+    lv_obj_t *cc_lab;
+    lv_obj_t *cc_unit;
+    char cc_buf[16];
+    float a;
+    float b;
+    float c;
+    float d;
+    page = lv_tabview_add_tab(ui_TabView3, "Flow");
+    if (page == NULL)
+    {
+        return;
+    }
+    lv_obj_set_style_pad_all(page, 8, LV_PART_MAIN);
+    flow_coeff_get(&a, &b, &c, &d);
+    flow_kb = lv_keyboard_create(ui_Screen4);
+    lv_keyboard_set_mode(flow_kb, LV_KEYBOARD_MODE_NUMBER);
+    lv_obj_set_size(flow_kb, 460, 170);
+    lv_obj_align(flow_kb, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_add_flag(flow_kb, LV_OBJ_FLAG_HIDDEN);
+    hint = lv_label_create(page);
+    lv_label_set_text(hint, "Q = a V^3 + b V^2 + c V + d");
+    lv_obj_set_pos(hint, 8, 4);
+    lv_obj_set_style_text_font(hint, &lv_font_montserrat_14, LV_PART_MAIN);
+    flow_make_box(page, &flow_ta_a, "a", a, 32);
+    flow_make_box(page, &flow_ta_b, "b", b, 76);
+    flow_make_box(page, &flow_ta_c, "c", c, 120);
+    flow_make_box(page, &flow_ta_d, "d", d, 164);
+    cc_lab = lv_label_create(page);
+    lv_label_set_text(cc_lab, "cc/s");
+    lv_obj_set_pos(cc_lab, 16, 214);
+    lv_obj_set_style_text_font(cc_lab, &lv_font_montserrat_18, LV_PART_MAIN);
+    flow_ta_cc = lv_textarea_create(page);
+    lv_textarea_set_one_line(flow_ta_cc, true);
+    lv_textarea_set_accepted_chars(flow_ta_cc, "0123456789.");
+    lv_obj_set_size(flow_ta_cc, 100, 36);
+    lv_obj_set_pos(flow_ta_cc, 80, 208);
+    lv_obj_set_style_pad_top(flow_ta_cc, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_bottom(flow_ta_cc, 4, LV_PART_MAIN);
+    lv_obj_set_style_pad_left(flow_ta_cc, 8, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(flow_ta_cc, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
+    lv_obj_set_style_border_color(flow_ta_cc, lv_color_hex(0xB0B0B0), LV_PART_MAIN);
+    lv_obj_set_style_border_width(flow_ta_cc, 1, LV_PART_MAIN);
+    snprintf(cc_buf, sizeof(cc_buf), "%.2f", (double)get_flow_cc_x100() / 100.0);
+    lv_textarea_set_text(flow_ta_cc, cc_buf);
+    lv_obj_set_style_text_font(flow_ta_cc, &lv_font_montserrat_16, LV_PART_MAIN);
+    lv_obj_add_event_cb(flow_ta_cc, flow_kb_cb, LV_EVENT_ALL, NULL);
+    cc_unit = lv_label_create(page);
+    lv_label_set_text(cc_unit, "L/min");
+    lv_obj_set_pos(cc_unit, 190, 214);
+    lv_obj_set_style_text_font(cc_unit, &lv_font_montserrat_18, LV_PART_MAIN);
+    flow_live = lv_label_create(page);
+    lv_label_set_text(flow_live, "V --    Q -- L/min");
+    lv_obj_set_pos(flow_live, 230, 48);
+    lv_obj_set_width(flow_live, 200);
+    lv_obj_set_style_text_font(flow_live, &lv_font_montserrat_14, LV_PART_MAIN);
+    btn = lv_btn_create(page);
+    lv_obj_set_pos(btn, 230, 96);
+    lv_obj_set_size(btn, 96, 40);
+    bl = lv_label_create(btn);
+    lv_label_set_text(bl, "Save");
+    lv_obj_center(bl);
+    lv_obj_add_event_cb(btn, flow_save_cb, LV_EVENT_CLICKED, NULL);
+    lv_timer_create(flow_live_cb, 500, NULL);
+}
 
 // ==================== Auto 模式首次初始化标志 ====================
 static rt_bool_t g_need_auto_init = RT_FALSE;   // 初始为 FALSE，由 main 或切换模式时置 TRUE
@@ -31,6 +206,7 @@ rt_bool_t get_need_auto_init(void)
 
 // ==================== 滤波控件静态指针（按钮+标签版） ====================
 static lv_obj_t *g_filter_page = NULL;
+static lv_obj_t *g_reg_page = NULL;
 static lv_obj_t *g_filter_alpha_label = NULL;
 static lv_obj_t *g_filter_median_label = NULL;
 static lv_obj_t *g_filter_q_label = NULL;
@@ -39,8 +215,17 @@ static lv_obj_t *g_filter_thr_label = NULL;
 static lv_obj_t *g_filter_stablen_label = NULL;
 static lv_obj_t *g_filter_temp_k_label = NULL;
 static lv_obj_t *g_filter_lockin_label = NULL;
+static lv_obj_t *g_filter_dz_en_label = NULL;
+static lv_obj_t *g_filter_dz_thr_label = NULL;
+static lv_obj_t *g_filter_dz_jump_label = NULL;
+static lv_obj_t *g_filter_dz_band_label = NULL;
+static lv_obj_t *g_filter_dz_n_label = NULL;
 static lv_obj_t *g_filter_save_btn = NULL;
 lv_obj_t *ui_zero_temp_label;
+lv_obj_t *ui_TextAreaModeSec;
+lv_obj_t *ui_TextAreaWarmSec;
+lv_obj_t *ui_TextAreaSoakSec;
+lv_obj_t *ui_TextAreaPreset;
 lv_obj_t *ui_tc_zero_temp_label;
 lv_obj_t *ui_tc_actual_temp_label;
 lv_obj_t *ui_tc_delta_temp_label;
@@ -88,6 +273,33 @@ static void ui_set_lab(lv_obj_t *Lab, const char *Txt)
     }
 }
 
+static void ui_filter_fill_fit_t0(void)
+{
+    char buf[16];
+
+    if (ui_TextAreaFitT0 == NULL)
+    {
+        return;
+    }
+    if (is_50ppm_sensor_exist() &&
+        (ir_probe_refresh_fit_t0(get_ir1_handler()) == RT_EOK) &&
+        (ir_probe_fit_t0_valid() != 0U))
+    {
+        snprintf(buf, sizeof(buf), "%.2f",
+                 (double)ir_probe_get_fit_t0_x100() / 100.0);
+    }
+    else if (ir_probe_fit_t0_valid() != 0U)
+    {
+        snprintf(buf, sizeof(buf), "%.2f",
+                 (double)ir_probe_get_fit_t0_x100() / 100.0);
+    }
+    else
+    {
+        snprintf(buf, sizeof(buf), "25.00");
+    }
+    lv_textarea_set_text(ui_TextAreaFitT0, buf);
+}
+
 void ui_host_fill_flt(void)
 {
     char B[12];
@@ -108,6 +320,16 @@ void ui_host_fill_flt(void)
     ui_set_lab(g_filter_temp_k_label, B);
     (void)snprintf(B, sizeof(B), "%u", (unsigned int)g_filter_lockin);
     ui_set_lab(g_filter_lockin_label, B);
+    ui_set_lab(g_filter_dz_en_label, (g_filter_dz_en != 0U) ? "ON" : "1st");
+    (void)snprintf(B, sizeof(B), "%.2f", (double)g_filter_dz_thr);
+    ui_set_lab(g_filter_dz_thr_label, B);
+    (void)snprintf(B, sizeof(B), "%.1f", (double)g_filter_dz_jump);
+    ui_set_lab(g_filter_dz_jump_label, B);
+    (void)snprintf(B, sizeof(B), "%.2f", (double)g_filter_dz_band);
+    ui_set_lab(g_filter_dz_band_label, B);
+    (void)snprintf(B, sizeof(B), "%u", (unsigned int)g_filter_dz_n);
+    ui_set_lab(g_filter_dz_n_label, B);
+    ui_filter_fill_fit_t0();
 }
 
 lv_obj_t *ui_delta_temp_label;
@@ -128,6 +350,15 @@ void ui_event_filter_temp_scale_001(lv_event_t *e);
 void ui_event_filter_temp_scale_01(lv_event_t *e);
 void ui_event_filter_lockin_dec(lv_event_t *e);
 void ui_event_filter_lockin_inc(lv_event_t *e);
+void ui_event_filter_dz_en_toggle(lv_event_t *e);
+void ui_event_filter_dz_thr_dec(lv_event_t *e);
+void ui_event_filter_dz_thr_inc(lv_event_t *e);
+void ui_event_filter_dz_jump_dec(lv_event_t *e);
+void ui_event_filter_dz_jump_inc(lv_event_t *e);
+void ui_event_filter_dz_band_dec(lv_event_t *e);
+void ui_event_filter_dz_band_inc(lv_event_t *e);
+void ui_event_filter_dz_n_dec(lv_event_t *e);
+void ui_event_filter_dz_n_inc(lv_event_t *e);
 void ui_event_filter_save(lv_event_t *e);
 
 // ==================== 滤波界面回调函数 ====================
@@ -303,21 +534,264 @@ void ui_event_filter_lockin_inc(lv_event_t *e)
     ui_host_fill_flt();
 }
 
+void ui_event_filter_dz_en_toggle(lv_event_t *e)
+{
+    (void)e;
+    g_filter_dz_en = (g_filter_dz_en != 0U) ? 0U : 1U;
+    DeadzoneLockReset();
+    ui_host_fill_flt();
+}
+
+void ui_event_filter_dz_thr_dec(lv_event_t *e)
+{
+    (void)e;
+    g_filter_dz_thr -= 0.05f;
+    if (g_filter_dz_thr < 0.2f)
+    {
+        g_filter_dz_thr = 0.2f;
+    }
+    DeadzoneLockReset();
+    ui_host_fill_flt();
+}
+
+void ui_event_filter_dz_thr_inc(lv_event_t *e)
+{
+    (void)e;
+    g_filter_dz_thr += 0.05f;
+    if (g_filter_dz_thr > 1.0f)
+    {
+        g_filter_dz_thr = 1.0f;
+    }
+    DeadzoneLockReset();
+    ui_host_fill_flt();
+}
+
+void ui_event_filter_dz_jump_dec(lv_event_t *e)
+{
+    (void)e;
+    g_filter_dz_jump -= 0.1f;
+    if (g_filter_dz_jump < 0.5f)
+    {
+        g_filter_dz_jump = 0.5f;
+    }
+    DeadzoneLockReset();
+    ui_host_fill_flt();
+}
+
+void ui_event_filter_dz_jump_inc(lv_event_t *e)
+{
+    (void)e;
+    g_filter_dz_jump += 0.1f;
+    if (g_filter_dz_jump > 5.0f)
+    {
+        g_filter_dz_jump = 5.0f;
+    }
+    DeadzoneLockReset();
+    ui_host_fill_flt();
+}
+
+void ui_event_filter_dz_band_dec(lv_event_t *e)
+{
+    (void)e;
+    g_filter_dz_band -= 0.05f;
+    if (g_filter_dz_band < 0.1f)
+    {
+        g_filter_dz_band = 0.1f;
+    }
+    DeadzoneLockReset();
+    ui_host_fill_flt();
+}
+
+void ui_event_filter_dz_band_inc(lv_event_t *e)
+{
+    (void)e;
+    g_filter_dz_band += 0.05f;
+    if (g_filter_dz_band > 1.0f)
+    {
+        g_filter_dz_band = 1.0f;
+    }
+    DeadzoneLockReset();
+    ui_host_fill_flt();
+}
+
+void ui_event_filter_dz_n_dec(lv_event_t *e)
+{
+    (void)e;
+    if (g_filter_dz_n > 3U)
+    {
+        g_filter_dz_n--;
+    }
+    DeadzoneLockReset();
+    ui_host_fill_flt();
+}
+
+void ui_event_filter_dz_n_inc(lv_event_t *e)
+{
+    (void)e;
+    if (g_filter_dz_n < 21U)
+    {
+        g_filter_dz_n++;
+    }
+    DeadzoneLockReset();
+    ui_host_fill_flt();
+}
+
 void ui_event_filter_save(lv_event_t *e)
 {
     (void)e;
     save_filter_params();
-    if (is_50ppm_sensor_exist()) {
-        if (ir_reg_write_u16(get_ir1_handler(), REG_ADD_LOCKIN, (uint16_t)g_filter_lockin) != RT_EOK) {
-            rt_kprintf("[Filter] lockin write failed\n");
+    if (ui_TextAreaDispFloor != NULL)
+    {
+        float floor_ppm;
+        uint16_t floor_x100;
+        uint8_t fl_buf[2];
+
+        floor_ppm = (float)atof(lv_textarea_get_text(ui_TextAreaDispFloor));
+        if ((floor_ppm >= 0.0f) && (floor_ppm <= 100.0f))
+        {
+            set_disp_floor_ppm(floor_ppm);
+            floor_x100 = (uint16_t)(floor_ppm * 100.0f + 0.5f);
+            fl_buf[0] = (uint8_t)((floor_x100 >> 8) & 0xFFU);
+            fl_buf[1] = (uint8_t)(floor_x100 & 0xFFU);
+            (void)eeprom_i2c_write(DISP_FLOOR_ADDR, fl_buf, 2);
+            rt_kprintf("Disp floor saved: %.2f ppm\n", (double)floor_ppm);
         }
     }
-    rt_kprintf("[Filter] Saved: A=%.2f M=%d Q=%.3f R=%.3f Thr=%.2f StableN=%d ConcK=%.4f TempK=%.2f Lockin=%u\n",
+    rt_kprintf("[Filter] Saved: A=%.2f M=%d Q=%.3f R=%.3f Thr=%.2f StableN=%d ConcK=%.4f TempK=%.2f Lockin=%u DzEn=%u DzThr=%.2f Jump=%.1f Band=%.2f DzN=%u\n",
                g_filter_alpha, g_filter_median_size, g_filter_kalman_q, g_filter_kalman_r,
                g_filter_stable_thr, g_filter_stable_cnt, g_filter_conc_k, g_filter_temp_k,
-               (unsigned int)g_filter_lockin);
+               (unsigned int)g_filter_lockin, (unsigned int)g_filter_dz_en,
+               (double)g_filter_dz_thr, (double)g_filter_dz_jump,
+               (double)g_filter_dz_band, (unsigned int)g_filter_dz_n);
     lv_msgbox("Filter params saved!");
 }
+
+/* Probe PWM frequency choices for reg 0x0064 (Hz = 250 / tick). */
+#define FREQ_OPT_CNT    5U
+#define FREQ_OPTS       "2.5 Hz (100)\n5 Hz (50)\n6 Hz (42)\n8 Hz (31)\n10 Hz (25)"
+static const uint8_t s_freq_tick[FREQ_OPT_CNT] = { 100U, 50U, 42U, 31U, 25U };
+static lv_obj_t *s_freq_dd;
+static uint8_t s_freq_dirty;
+
+static void freq_change_cb(lv_event_t *e)
+{
+    (void)e;
+    s_freq_dirty = 1U;
+}
+
+/* Read reg 0x0064 and select the matching entry. */
+void ui_reg_freq_refresh(void)
+{
+    uint16_t tick = 0U;
+    uint16_t i;
+    char buf[24];
+
+    if (s_freq_dd == NULL)
+    {
+        return;
+    }
+    s_freq_dirty = 0U;
+    lv_dropdown_set_options(s_freq_dd, FREQ_OPTS);
+    if (!is_50ppm_sensor_exist() ||
+        (ir_reg_read_u16(get_ir1_handler(), REG_ADD_PWM_PERIOD, &tick) != RT_EOK))
+    {
+        lv_dropdown_add_option(s_freq_dd, "--", FREQ_OPT_CNT);
+        lv_dropdown_set_selected(s_freq_dd, FREQ_OPT_CNT);
+        return;
+    }
+    for (i = 0U; i < FREQ_OPT_CNT; i++)
+    {
+        if (s_freq_tick[i] == tick)
+        {
+            lv_dropdown_set_selected(s_freq_dd, i);
+            return;
+        }
+    }
+    snprintf(buf, sizeof(buf), "Cur (%u)", (unsigned)tick);
+    lv_dropdown_add_option(s_freq_dd, buf, FREQ_OPT_CNT);
+    lv_dropdown_set_selected(s_freq_dd, FREQ_OPT_CNT);
+}
+
+/* Write a newly chosen frequency, verify it and remember it. 0 = OK. */
+static int freq_save(void)
+{
+    uint16_t addr = REG_ADD_PWM_PERIOD;
+    uint16_t want;
+    uint16_t got = 0U;
+    uint16_t sel;
+    uint8_t fail_i = 0U;
+    int rc = 0;
+
+    if ((s_freq_dd != NULL) && (s_freq_dirty != 0U))
+    {
+        sel = lv_dropdown_get_selected(s_freq_dd);
+        if (sel < FREQ_OPT_CNT)
+        {
+            want = s_freq_tick[sel];
+            if (!is_50ppm_sensor_exist() ||
+                (ir_reg_write_hold(get_ir1_handler(), &addr, &want, &got, 1U, &fail_i) != 0) ||
+                (ir1_pwm_tick_save((uint8_t)want) != RT_EOK))
+            {
+                rt_kprintf("[Reg] 0064 write %u failed (got %u)\n",
+                           (unsigned)want, (unsigned)got);
+                rc = -1;
+            }
+            else
+            {
+                s_freq_dirty = 0U;
+                lv_dropdown_set_options(s_freq_dd, FREQ_OPTS);
+                lv_dropdown_set_selected(s_freq_dd, sel);
+            }
+        }
+    }
+    return rc;
+}
+
+void ui_event_reg_save(lv_event_t *e)
+{
+    uint8_t model;
+
+    (void)e;
+    save_filter_params();
+    if (ui_DdConcModel != NULL)
+    {
+        model = (uint8_t)lv_dropdown_get_selected(ui_DdConcModel);
+        if (model > 1U)
+        {
+            model = 1U;
+        }
+        set_conc_model(model);
+        eeprom_i2c_write(CONC_MODEL_ADDR, &model, 1);
+        (void)ir_probe_sync_conc_model(get_ir1_handler());
+        ir_probe_reset_span_reg();
+        (void)ir_probe_refresh_span(get_ir1_handler());
+    }
+    if (is_50ppm_sensor_exist()) {
+        if (ir_reg_write_u16(get_ir1_handler(), REG_ADD_LOCKIN, (uint16_t)g_filter_lockin) != RT_EOK) {
+            rt_kprintf("[Reg] lockin write failed\n");
+        }
+        if (ui_TextAreaFitT0 != NULL) {
+            float t0_c;
+            int16_t t0_x100;
+
+            t0_c = (float)atof(lv_textarea_get_text(ui_TextAreaFitT0));
+            if ((t0_c >= -40.0f) && (t0_c <= 120.0f)) {
+                t0_x100 = (int16_t)(t0_c * 100.0f + ((t0_c >= 0.0f) ? 0.5f : -0.5f));
+                if (ir_probe_write_fit_t0(get_ir1_handler(), t0_x100) != RT_EOK) {
+                    rt_kprintf("[Reg] 0074 T0 write failed\n");
+                }
+            }
+        }
+    }
+    if (freq_save() != 0)
+    {
+        lv_msgbox("Freq 0064 save failed");
+        return;
+    }
+    lv_msgbox("Register saved!");
+}
+static void ui_mode_reg_page(void);
+
 void ui_Screen4_screen_init(void)
 {
 	  char buff[32];
@@ -875,7 +1349,7 @@ void ui_Screen4_screen_init(void)
 				lv_obj_set_width( ui_Label53, LV_SIZE_CONTENT);
 				lv_obj_set_height( ui_Label53, LV_SIZE_CONTENT);
 				lv_obj_set_x( ui_Label53, -10 );
-				lv_obj_set_y( ui_Label53, 140 );
+				lv_obj_set_y( ui_Label53, 200 );
 				lv_obj_set_align( ui_Label53, LV_ALIGN_LEFT_MID );
 				lv_label_set_text(ui_Label53,_("IR_4tagnew"));
 				lv_obj_set_style_text_align(ui_Label53, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN| LV_STATE_DEFAULT);
@@ -885,7 +1359,7 @@ void ui_Screen4_screen_init(void)
 				lv_obj_set_width( ui_Label54, LV_SIZE_CONTENT);
 				lv_obj_set_height( ui_Label54, LV_SIZE_CONTENT);
 				lv_obj_set_x( ui_Label54, 150 );
-				lv_obj_set_y( ui_Label54, 140 );
+				lv_obj_set_y( ui_Label54, 200 );
 				lv_obj_set_align( ui_Label54, LV_ALIGN_LEFT_MID );
 				lv_label_set_text(ui_Label54,"10D7");
 				lv_obj_set_style_text_align(ui_Label54, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN| LV_STATE_DEFAULT);
@@ -953,12 +1427,59 @@ void ui_Screen4_screen_init(void)
 				lv_obj_set_style_text_align(ui_Label58, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN| LV_STATE_DEFAULT);
 				lv_obj_set_style_text_font(ui_Label58, &ui_font_Font18, LV_PART_MAIN| LV_STATE_DEFAULT);
 
+				/* 零偏 d（0075）：与上行间距统一约 60，避免贴住 Pressure / IR_4tagnew */
+				ui_LabelZeroBias = lv_label_create(ui_TabPage8);
+				lv_obj_set_width(ui_LabelZeroBias, LV_SIZE_CONTENT);
+				lv_obj_set_height(ui_LabelZeroBias, LV_SIZE_CONTENT);
+				lv_obj_set_x(ui_LabelZeroBias, -10);
+				lv_obj_set_y(ui_LabelZeroBias, 140);
+				lv_obj_set_align(ui_LabelZeroBias, LV_ALIGN_LEFT_MID);
+				lv_label_set_text(ui_LabelZeroBias, "ZeroBias d");
+				lv_obj_set_style_text_align(ui_LabelZeroBias, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN | LV_STATE_DEFAULT);
+				lv_obj_set_style_text_font(ui_LabelZeroBias, &ui_font_Font18, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+				ui_LabelZeroBiasVal = lv_label_create(ui_TabPage8);
+				lv_obj_set_width(ui_LabelZeroBiasVal, LV_SIZE_CONTENT);
+				lv_obj_set_height(ui_LabelZeroBiasVal, LV_SIZE_CONTENT);
+				lv_obj_set_x(ui_LabelZeroBiasVal, 150);
+				lv_obj_set_y(ui_LabelZeroBiasVal, 140);
+				lv_obj_set_align(ui_LabelZeroBiasVal, LV_ALIGN_LEFT_MID);
+				lv_label_set_text(ui_LabelZeroBiasVal, "--");
+				lv_obj_set_style_text_align(ui_LabelZeroBiasVal, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN | LV_STATE_DEFAULT);
+				lv_obj_set_style_text_font(ui_LabelZeroBiasVal, &ui_font_Font18, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+				/* 密码1看得到零点页。开关在零偏下面，和温度页是同一个状态 */
+				{
+						lv_obj_t *tec_lab;
+
+						tec_lab = lv_label_create(ui_TabPage8);
+						lv_obj_set_width(tec_lab, LV_SIZE_CONTENT);
+						lv_obj_set_height(tec_lab, LV_SIZE_CONTENT);
+						lv_obj_set_x(tec_lab, -10);
+						lv_obj_set_y(tec_lab, 258);
+						lv_obj_set_align(tec_lab, LV_ALIGN_LEFT_MID);
+						lv_label_set_text(tec_lab, "Temp");
+						lv_obj_set_style_text_font(tec_lab, &lv_font_montserrat_16, LV_PART_MAIN | LV_STATE_DEFAULT);
+				}
+
+				ui_TecSwCal = lv_switch_create(ui_TabPage8);
+				lv_obj_set_width(ui_TecSwCal, 55);
+				lv_obj_set_height(ui_TecSwCal, 26);
+				lv_obj_set_x(ui_TecSwCal, 150);
+				lv_obj_set_y(ui_TecSwCal, 258);
+				lv_obj_set_align(ui_TecSwCal, LV_ALIGN_LEFT_MID);
+				if (get_tec_user() != 0U)
+				{
+						lv_obj_add_state(ui_TecSwCal, LV_STATE_CHECKED);
+				}
+				lv_obj_add_event_cb(ui_TecSwCal, ui_event_tec_sw, LV_EVENT_VALUE_CHANGED, NULL);
+
 				ui_Button8 = lv_btn_create(ui_TabPage8);
-				lv_obj_set_width( ui_Button8, LV_SIZE_CONTENT);
-				lv_obj_set_height( ui_Button8, LV_SIZE_CONTENT);
-				lv_obj_set_x( ui_Button8, 195 );
-				lv_obj_set_y( ui_Button8, 147 );
-				lv_obj_set_align( ui_Button8, LV_ALIGN_CENTER );
+				lv_obj_set_width( ui_Button8, 56);
+				lv_obj_set_height( ui_Button8, 40);
+				lv_obj_set_x( ui_Button8, 300 );
+				lv_obj_set_y( ui_Button8, 195 );
+				lv_obj_set_align( ui_Button8, LV_ALIGN_LEFT_MID );
 				lv_obj_add_flag( ui_Button8, LV_OBJ_FLAG_SCROLL_ON_FOCUS );   
 				lv_obj_clear_flag( ui_Button8, LV_OBJ_FLAG_SCROLLABLE );    
 				lv_obj_set_style_bg_img_recolor(ui_Button8, lv_color_hex(0x000000), LV_PART_MAIN| LV_STATE_DEFAULT);
@@ -1025,14 +1546,8 @@ void ui_Screen4_screen_init(void)
 				lv_label_set_text(ui_Label74,"Kpa");
 				lv_obj_set_style_text_font(ui_Label74, &ui_font_Font18, LV_PART_MAIN| LV_STATE_DEFAULT);
 
-                ui_Label76 = lv_label_create(ui_TabPage8);
-				lv_obj_set_width( ui_Label76, LV_SIZE_CONTENT);   
-				lv_obj_set_height( ui_Label76, LV_SIZE_CONTENT);   
-				lv_obj_set_x( ui_Label76, 220 );
-				lv_obj_set_y( ui_Label76, 142 );
-				lv_obj_set_align( ui_Label76, LV_ALIGN_LEFT_MID );
-				lv_label_set_text(ui_Label76,"(Hex)");
-				lv_obj_set_style_text_font(ui_Label76, &ui_font_Font14, LV_PART_MAIN| LV_STATE_DEFAULT);
+				/* 原 (Hex) 单位标签与 ZeroBias d 同行重叠，已删除 */
+				ui_Label76 = NULL;
 #if 0
 				//零点恢复出厂按钮
 				ui_Button4 = lv_btn_create(ui_TabPage8);
@@ -1079,7 +1594,7 @@ void ui_Screen4_screen_init(void)
 				lv_obj_set_width( ui_pumpcontrol, 250);
 				lv_obj_set_height( ui_pumpcontrol, 26);
 				lv_obj_set_x( ui_pumpcontrol,-90 );
-				lv_obj_set_y( ui_pumpcontrol, 230 );
+				lv_obj_set_y( ui_pumpcontrol, 330 );
 				lv_obj_set_align( ui_pumpcontrol, LV_ALIGN_CENTER );
 				lv_obj_set_style_bg_color(ui_pumpcontrol, lv_color_hex(0xB3B3B3), LV_PART_MAIN | LV_STATE_DEFAULT );
 				lv_obj_set_style_bg_opa(ui_pumpcontrol, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -1188,7 +1703,12 @@ void ui_Screen4_screen_init(void)
 				lv_obj_set_x( ui_Label67, -172 );
 				lv_obj_set_y( ui_Label67, -52 );
 				lv_obj_set_align( ui_Label67, LV_ALIGN_CENTER );
-				lv_label_set_text(ui_Label67,_("Span Ref"));
+				{
+						char span_lab[24];
+						(void)snprintf(span_lab, sizeof(span_lab), "Span %04X",
+						               (unsigned)ir_probe_active_span_reg());
+						lv_label_set_text(ui_Label67, span_lab);
+				}
 				lv_obj_set_style_text_align(ui_Label67, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN| LV_STATE_DEFAULT);
 				lv_obj_set_style_text_font(ui_Label67, &ui_font_Font18, LV_PART_MAIN| LV_STATE_DEFAULT);
 
@@ -1500,6 +2020,29 @@ void ui_Screen4_screen_init(void)
             lv_obj_add_event_cb(ui_TextAreaCoeffi, ui_event_TextArea_KeyboardMD, LV_EVENT_ALL, ui_tempctrlkb);
             lv_obj_add_event_cb(ui_TextAreaIrCoeffi, ui_event_TextArea_KeyboardMD, LV_EVENT_ALL, ui_tempctrlkb);
             lv_obj_add_event_cb(ui_TempSlider, ui_event_TempSlider, LV_EVENT_ALL, NULL);
+            {
+                lv_obj_t *preset_lab;
+                char pbuf[16];
+
+                preset_lab = lv_label_create(ui_TempSet);
+                lv_obj_set_align(preset_lab, LV_ALIGN_CENTER);
+                lv_obj_set_x(preset_lab, 115);
+                lv_obj_set_y(preset_lab, 75);
+                lv_label_set_text(preset_lab, "Preset");
+                lv_obj_set_style_text_font(preset_lab, &lv_font_montserrat_16, LV_PART_MAIN);
+
+                ui_TextAreaPreset = lv_textarea_create(ui_TempSet);
+                lv_obj_set_width(ui_TextAreaPreset, 70);
+                lv_obj_set_height(ui_TextAreaPreset, 34);
+                lv_obj_set_align(ui_TextAreaPreset, LV_ALIGN_CENTER);
+                lv_obj_set_x(ui_TextAreaPreset, 190);
+                lv_obj_set_y(ui_TextAreaPreset, 75);
+                lv_textarea_set_one_line(ui_TextAreaPreset, true);
+                snprintf(pbuf, sizeof(pbuf), "%.1f", get_preset_temp());
+                lv_textarea_set_text(ui_TextAreaPreset, pbuf);
+                lv_obj_set_style_text_font(ui_TextAreaPreset, &lv_font_montserrat_16, LV_PART_MAIN);
+                lv_obj_add_event_cb(ui_TextAreaPreset, ui_event_TextArea_KeyboardMD, LV_EVENT_ALL, ui_tempctrlkb);
+            }
             lv_obj_add_event_cb(ui_SaveBtn, ui_event_saveBtn, LV_EVENT_ALL, NULL);
 						
 /* TC / IR 两套温度修正数据对照显示 */
@@ -1544,15 +2087,32 @@ lv_label_set_text(ui_delta_temp_label, "D: --");
 lv_obj_set_style_text_font(ui_delta_temp_label, &lv_font_montserrat_14, LV_PART_MAIN);
 lv_obj_set_style_text_color(ui_delta_temp_label, lv_color_hex(0xFF6600), LV_PART_MAIN);
 
-/* TEC 手动开关暂关闭（易打断自动滞回），仅保留 AutoZero */
-ui_LabelTec = NULL;
-ui_TecSw = NULL;
+/* TEC 开/关。关时不加热，状态记在 EEPROM */
+ui_LabelTec = lv_label_create(ui_TempSet);
+lv_obj_set_align(ui_LabelTec, LV_ALIGN_CENTER);
+lv_obj_set_x(ui_LabelTec, 70);
+lv_obj_set_y(ui_LabelTec, 25);
+lv_label_set_text(ui_LabelTec, "Temp");
+lv_obj_set_style_text_font(ui_LabelTec, &lv_font_montserrat_16, LV_PART_MAIN);
+
+ui_TecSw = lv_switch_create(ui_TempSet);
+lv_obj_set_width(ui_TecSw, 55);
+lv_obj_set_height(ui_TecSw, 26);
+lv_obj_set_align(ui_TecSw, LV_ALIGN_CENTER);
+lv_obj_set_x(ui_TecSw, 140);
+lv_obj_set_y(ui_TecSw, 25);
+if (get_tec_user() != 0U) {
+    lv_obj_add_state(ui_TecSw, LV_STATE_CHECKED);
+} else {
+    lv_obj_clear_state(ui_TecSw, LV_STATE_CHECKED);
+}
+lv_obj_add_event_cb(ui_TecSw, ui_event_tec_sw, LV_EVENT_VALUE_CHANGED, NULL);
 
 ui_LabelAutoZero = lv_label_create(ui_TempSet);
 lv_obj_set_align(ui_LabelAutoZero, LV_ALIGN_CENTER);
 lv_obj_set_x(ui_LabelAutoZero, -100);
 lv_obj_set_y(ui_LabelAutoZero, 25);
-lv_label_set_text(ui_LabelAutoZero, "AutoZero");
+lv_label_set_text(ui_LabelAutoZero, "AutoBias");
 lv_obj_set_style_text_font(ui_LabelAutoZero, &lv_font_montserrat_16, LV_PART_MAIN);
 
 ui_SwAutoZero = lv_switch_create(ui_TempSet);
@@ -1568,25 +2128,9 @@ if (get_auto_zero_after_warmup() != 0U) {
 }
 lv_obj_add_event_cb(ui_SwAutoZero, ui_event_auto_zero_sw, LV_EVENT_VALUE_CHANGED, NULL);
 
-ui_LabelIrTempCorr = lv_label_create(ui_TempSet);
-lv_obj_set_align(ui_LabelIrTempCorr, LV_ALIGN_CENTER);
-lv_obj_set_x(ui_LabelIrTempCorr, 105);
-lv_obj_set_y(ui_LabelIrTempCorr, 25);
-lv_label_set_text(ui_LabelIrTempCorr, "IR Temp Corr");
-lv_obj_set_style_text_font(ui_LabelIrTempCorr, &lv_font_montserrat_16, LV_PART_MAIN);
-
-ui_SwIrTempCorr = lv_switch_create(ui_TempSet);
-lv_obj_set_width(ui_SwIrTempCorr, 55);
-lv_obj_set_height(ui_SwIrTempCorr, 26);
-lv_obj_set_align(ui_SwIrTempCorr, LV_ALIGN_CENTER);
-lv_obj_set_x(ui_SwIrTempCorr, 195);
-lv_obj_set_y(ui_SwIrTempCorr, 25);
-if (get_ir_temp_correction() != 0U) {
-    lv_obj_add_state(ui_SwIrTempCorr, LV_STATE_CHECKED);
-} else {
-    lv_obj_clear_state(ui_SwIrTempCorr, LV_STATE_CHECKED);
-}
-lv_obj_add_event_cb(ui_SwIrTempCorr, ui_event_ir_temp_corr_sw, LV_EVENT_VALUE_CHANGED, NULL);
+/* FitModel 已移至 Calibration 页下拉框 ui_DdConcModel */
+ui_SwIrTempCorr = NULL;
+ui_LabelIrTempCorr = NULL;
 
 /* 第3行：Over / Under + Save(右侧已创建) */
 ui_LabelTecOver = lv_label_create(ui_TempSet);
@@ -1633,17 +2177,75 @@ lv_textarea_set_one_line(ui_TextAreaTecUnder, true);
 lv_obj_set_style_text_font(ui_TextAreaTecUnder, &lv_font_montserrat_16, LV_PART_MAIN);
 lv_obj_add_event_cb(ui_TextAreaTecUnder, ui_event_TextArea_KeyboardMD, LV_EVENT_ALL, ui_tempctrlkb);
 
+/* 模式秒 / 加热秒 / 保温秒，保存后下次开机生效 */
+{
+    lv_obj_t *lab;
+    char tbuf[8];
+
+    lab = lv_label_create(ui_TempSet);
+    lv_obj_set_align(lab, LV_ALIGN_CENTER);
+    lv_obj_set_x(lab, -175);
+    lv_obj_set_y(lab, 125);
+    lv_label_set_text(lab, "ModeS");
+    lv_obj_set_style_text_font(lab, &lv_font_montserrat_16, LV_PART_MAIN);
+    ui_TextAreaModeSec = lv_textarea_create(ui_TempSet);
+    lv_obj_set_width(ui_TextAreaModeSec, 60);
+    lv_obj_set_height(ui_TextAreaModeSec, 34);
+    lv_obj_set_align(ui_TextAreaModeSec, LV_ALIGN_CENTER);
+    lv_obj_set_x(ui_TextAreaModeSec, -110);
+    lv_obj_set_y(ui_TextAreaModeSec, 125);
+    lv_textarea_set_one_line(ui_TextAreaModeSec, true);
+    snprintf(tbuf, sizeof(tbuf), "%u", (unsigned)g_mode_sel_sec);
+    lv_textarea_set_text(ui_TextAreaModeSec, tbuf);
+    lv_obj_set_style_text_font(ui_TextAreaModeSec, &lv_font_montserrat_16, LV_PART_MAIN);
+    lv_obj_add_event_cb(ui_TextAreaModeSec, ui_event_TextArea_KeyboardMD, LV_EVENT_ALL, ui_tempctrlkb);
+
+    lab = lv_label_create(ui_TempSet);
+    lv_obj_set_align(lab, LV_ALIGN_CENTER);
+    lv_obj_set_x(lab, -40);
+    lv_obj_set_y(lab, 125);
+    lv_label_set_text(lab, "WarmS");
+    lv_obj_set_style_text_font(lab, &lv_font_montserrat_16, LV_PART_MAIN);
+    ui_TextAreaWarmSec = lv_textarea_create(ui_TempSet);
+    lv_obj_set_width(ui_TextAreaWarmSec, 60);
+    lv_obj_set_height(ui_TextAreaWarmSec, 34);
+    lv_obj_set_align(ui_TextAreaWarmSec, LV_ALIGN_CENTER);
+    lv_obj_set_x(ui_TextAreaWarmSec, 30);
+    lv_obj_set_y(ui_TextAreaWarmSec, 125);
+    lv_textarea_set_one_line(ui_TextAreaWarmSec, true);
+    snprintf(tbuf, sizeof(tbuf), "%u", (unsigned)g_warmup_sec);
+    lv_textarea_set_text(ui_TextAreaWarmSec, tbuf);
+    lv_obj_set_style_text_font(ui_TextAreaWarmSec, &lv_font_montserrat_16, LV_PART_MAIN);
+    lv_obj_add_event_cb(ui_TextAreaWarmSec, ui_event_TextArea_KeyboardMD, LV_EVENT_ALL, ui_tempctrlkb);
+
+    lab = lv_label_create(ui_TempSet);
+    lv_obj_set_align(lab, LV_ALIGN_CENTER);
+    lv_obj_set_x(lab, -175);
+    lv_obj_set_y(lab, 168);
+    lv_label_set_text(lab, "SoakS");
+    lv_obj_set_style_text_font(lab, &lv_font_montserrat_16, LV_PART_MAIN);
+    ui_TextAreaSoakSec = lv_textarea_create(ui_TempSet);
+    lv_obj_set_width(ui_TextAreaSoakSec, 60);
+    lv_obj_set_height(ui_TextAreaSoakSec, 34);
+    lv_obj_set_align(ui_TextAreaSoakSec, LV_ALIGN_CENTER);
+    lv_obj_set_x(ui_TextAreaSoakSec, -110);
+    lv_obj_set_y(ui_TextAreaSoakSec, 168);
+    lv_textarea_set_one_line(ui_TextAreaSoakSec, true);
+    snprintf(tbuf, sizeof(tbuf), "%u", (unsigned)g_soak_sec);
+    lv_textarea_set_text(ui_TextAreaSoakSec, tbuf);
+    lv_obj_set_style_text_font(ui_TextAreaSoakSec, &lv_font_montserrat_16, LV_PART_MAIN);
+    lv_obj_add_event_cb(ui_TextAreaSoakSec, ui_event_TextArea_KeyboardMD, LV_EVENT_ALL, ui_tempctrlkb);
+}
+
 // ============================================================
 // ★★★ 滤波系数设置标签页（纯 TextArea + Dropdown，无滑块） ★★★
 // ============================================================
 // ============================================================
-// Filter: Alpha / Median / Kalman Q/R / Thr / StableN
+// Filter: Alpha / Median / Thr / StableN / Dz / Floor / Host
 // ============================================================
 {
     char alpha_buf[8];
     char median_buf[4];
-    char q_buf[12];
-    char r_buf[12];
     char thr_buf[8];
     char stablen_buf[4];
     lv_obj_t *alpha_label;
@@ -1656,16 +2258,6 @@ lv_obj_add_event_cb(ui_TextAreaTecUnder, ui_event_TextArea_KeyboardMD, LV_EVENT_
     lv_obj_t *median_dec_label;
     lv_obj_t *median_inc;
     lv_obj_t *median_inc_label;
-    lv_obj_t *q_label;
-    lv_obj_t *q_dec;
-    lv_obj_t *q_dec_label;
-    lv_obj_t *q_inc;
-    lv_obj_t *q_inc_label;
-    lv_obj_t *r_label;
-    lv_obj_t *r_dec;
-    lv_obj_t *r_dec_label;
-    lv_obj_t *r_inc;
-    lv_obj_t *r_inc_label;
     lv_obj_t *thr_label;
     lv_obj_t *thr_dec;
     lv_obj_t *thr_dec_label;
@@ -1683,21 +2275,31 @@ lv_obj_add_event_cb(ui_TextAreaTecUnder, ui_event_TextArea_KeyboardMD, LV_EVENT_
     lv_obj_t *lockin_label;
     lv_obj_t *lockin_dec;
     lv_obj_t *lockin_inc;
+    lv_obj_t *dz_en_label;
+    lv_obj_t *dz_en_btn;
+    lv_obj_t *dz_thr_label;
+    lv_obj_t *dz_thr_dec;
+    lv_obj_t *dz_thr_inc;
     lv_obj_t *save_btn;
     lv_obj_t *save_label;
 
     g_filter_page = lv_tabview_add_tab(ui_TabView3, "Filter");
     if (g_filter_page == NULL) return;
     lv_obj_set_scroll_dir(g_filter_page, LV_DIR_VER);
+    g_reg_page = lv_tabview_add_tab(ui_TabView3, "Register");
+    if (g_reg_page != NULL)
+    {
+        lv_obj_set_scroll_dir(g_reg_page, LV_DIR_VER);
+    }
 
     /* 1. Alpha */
     alpha_label = lv_label_create(g_filter_page);
     lv_label_set_text(alpha_label, "Alpha:");
-    lv_obj_set_pos(alpha_label, 20, 20);
+    lv_obj_set_pos(alpha_label, 20, 6);
 
     alpha_dec = lv_btn_create(g_filter_page);
-    lv_obj_set_size(alpha_dec, 40, 40);
-    lv_obj_set_pos(alpha_dec, 120, 20);
+    lv_obj_set_size(alpha_dec, 40, 32);
+    lv_obj_set_pos(alpha_dec, 120, 2);
     alpha_dec_label = lv_label_create(alpha_dec);
     lv_label_set_text(alpha_dec_label, "-");
     lv_obj_center(alpha_dec_label);
@@ -1706,12 +2308,12 @@ lv_obj_add_event_cb(ui_TextAreaTecUnder, ui_event_TextArea_KeyboardMD, LV_EVENT_
     g_filter_alpha_label = lv_label_create(g_filter_page);
     snprintf(alpha_buf, sizeof(alpha_buf), "%.2f", g_filter_alpha);
     lv_label_set_text(g_filter_alpha_label, alpha_buf);
-    lv_obj_set_pos(g_filter_alpha_label, 180, 30);
+    lv_obj_set_pos(g_filter_alpha_label, 180, 8);
     lv_obj_set_style_text_font(g_filter_alpha_label, &lv_font_montserrat_18, LV_PART_MAIN);
 
     alpha_inc = lv_btn_create(g_filter_page);
-    lv_obj_set_size(alpha_inc, 40, 40);
-    lv_obj_set_pos(alpha_inc, 240, 20);
+    lv_obj_set_size(alpha_inc, 40, 32);
+    lv_obj_set_pos(alpha_inc, 240, 2);
     alpha_inc_label = lv_label_create(alpha_inc);
     lv_label_set_text(alpha_inc_label, "+");
     lv_obj_center(alpha_inc_label);
@@ -1720,11 +2322,11 @@ lv_obj_add_event_cb(ui_TextAreaTecUnder, ui_event_TextArea_KeyboardMD, LV_EVENT_
     /* 2. Median */
     median_label = lv_label_create(g_filter_page);
     lv_label_set_text(median_label, "Median:");
-    lv_obj_set_pos(median_label, 20, 80);
+    lv_obj_set_pos(median_label, 20, 42);
 
     median_dec = lv_btn_create(g_filter_page);
-    lv_obj_set_size(median_dec, 40, 40);
-    lv_obj_set_pos(median_dec, 120, 80);
+    lv_obj_set_size(median_dec, 40, 32);
+    lv_obj_set_pos(median_dec, 120, 38);
     median_dec_label = lv_label_create(median_dec);
     lv_label_set_text(median_dec_label, "-");
     lv_obj_center(median_dec_label);
@@ -1733,79 +2335,25 @@ lv_obj_add_event_cb(ui_TextAreaTecUnder, ui_event_TextArea_KeyboardMD, LV_EVENT_
     g_filter_median_label = lv_label_create(g_filter_page);
     snprintf(median_buf, sizeof(median_buf), "%d", g_filter_median_size);
     lv_label_set_text(g_filter_median_label, median_buf);
-    lv_obj_set_pos(g_filter_median_label, 180, 90);
+    lv_obj_set_pos(g_filter_median_label, 180, 44);
     lv_obj_set_style_text_font(g_filter_median_label, &lv_font_montserrat_18, LV_PART_MAIN);
 
     median_inc = lv_btn_create(g_filter_page);
-    lv_obj_set_size(median_inc, 40, 40);
-    lv_obj_set_pos(median_inc, 240, 80);
+    lv_obj_set_size(median_inc, 40, 32);
+    lv_obj_set_pos(median_inc, 240, 38);
     median_inc_label = lv_label_create(median_inc);
     lv_label_set_text(median_inc_label, "+");
     lv_obj_center(median_inc_label);
     lv_obj_add_event_cb(median_inc, ui_event_filter_median_inc, LV_EVENT_CLICKED, NULL);
 
-    /* 3. Kalman Q */
-    q_label = lv_label_create(g_filter_page);
-    lv_label_set_text(q_label, "Kalman Q:");
-    lv_obj_set_pos(q_label, 20, 140);
-
-    q_dec = lv_btn_create(g_filter_page);
-    lv_obj_set_size(q_dec, 40, 40);
-    lv_obj_set_pos(q_dec, 120, 140);
-    q_dec_label = lv_label_create(q_dec);
-    lv_label_set_text(q_dec_label, "-");
-    lv_obj_center(q_dec_label);
-    lv_obj_add_event_cb(q_dec, ui_event_filter_q_dec, LV_EVENT_CLICKED, NULL);
-
-    g_filter_q_label = lv_label_create(g_filter_page);
-    snprintf(q_buf, sizeof(q_buf), "%.3f", g_filter_kalman_q);
-    lv_label_set_text(g_filter_q_label, q_buf);
-    lv_obj_set_pos(g_filter_q_label, 180, 150);
-    lv_obj_set_style_text_font(g_filter_q_label, &lv_font_montserrat_18, LV_PART_MAIN);
-
-    q_inc = lv_btn_create(g_filter_page);
-    lv_obj_set_size(q_inc, 40, 40);
-    lv_obj_set_pos(q_inc, 240, 140);
-    q_inc_label = lv_label_create(q_inc);
-    lv_label_set_text(q_inc_label, "+");
-    lv_obj_center(q_inc_label);
-    lv_obj_add_event_cb(q_inc, ui_event_filter_q_inc, LV_EVENT_CLICKED, NULL);
-
-    /* 4. Kalman R */
-    r_label = lv_label_create(g_filter_page);
-    lv_label_set_text(r_label, "Kalman R:");
-    lv_obj_set_pos(r_label, 20, 200);
-
-    r_dec = lv_btn_create(g_filter_page);
-    lv_obj_set_size(r_dec, 40, 40);
-    lv_obj_set_pos(r_dec, 120, 200);
-    r_dec_label = lv_label_create(r_dec);
-    lv_label_set_text(r_dec_label, "-");
-    lv_obj_center(r_dec_label);
-    lv_obj_add_event_cb(r_dec, ui_event_filter_r_dec, LV_EVENT_CLICKED, NULL);
-
-    g_filter_r_label = lv_label_create(g_filter_page);
-    snprintf(r_buf, sizeof(r_buf), "%.3f", g_filter_kalman_r);
-    lv_label_set_text(g_filter_r_label, r_buf);
-    lv_obj_set_pos(g_filter_r_label, 180, 210);
-    lv_obj_set_style_text_font(g_filter_r_label, &lv_font_montserrat_18, LV_PART_MAIN);
-
-    r_inc = lv_btn_create(g_filter_page);
-    lv_obj_set_size(r_inc, 40, 40);
-    lv_obj_set_pos(r_inc, 240, 200);
-    r_inc_label = lv_label_create(r_inc);
-    lv_label_set_text(r_inc_label, "+");
-    lv_obj_center(r_inc_label);
-    lv_obj_add_event_cb(r_inc, ui_event_filter_r_inc, LV_EVENT_CLICKED, NULL);
-
     /* 5. Thr: |快-滤| 单阈值 */
     thr_label = lv_label_create(g_filter_page);
     lv_label_set_text(thr_label, "Thr:");
-    lv_obj_set_pos(thr_label, 20, 260);
+    lv_obj_set_pos(thr_label, 20, 78);
 
     thr_dec = lv_btn_create(g_filter_page);
-    lv_obj_set_size(thr_dec, 40, 40);
-    lv_obj_set_pos(thr_dec, 120, 260);
+    lv_obj_set_size(thr_dec, 40, 32);
+    lv_obj_set_pos(thr_dec, 120, 74);
     thr_dec_label = lv_label_create(thr_dec);
     lv_label_set_text(thr_dec_label, "-");
     lv_obj_center(thr_dec_label);
@@ -1814,12 +2362,12 @@ lv_obj_add_event_cb(ui_TextAreaTecUnder, ui_event_TextArea_KeyboardMD, LV_EVENT_
     g_filter_thr_label = lv_label_create(g_filter_page);
     snprintf(thr_buf, sizeof(thr_buf), "%.1f", g_filter_stable_thr);
     lv_label_set_text(g_filter_thr_label, thr_buf);
-    lv_obj_set_pos(g_filter_thr_label, 180, 270);
+    lv_obj_set_pos(g_filter_thr_label, 180, 80);
     lv_obj_set_style_text_font(g_filter_thr_label, &lv_font_montserrat_18, LV_PART_MAIN);
 
     thr_inc = lv_btn_create(g_filter_page);
-    lv_obj_set_size(thr_inc, 40, 40);
-    lv_obj_set_pos(thr_inc, 240, 260);
+    lv_obj_set_size(thr_inc, 40, 32);
+    lv_obj_set_pos(thr_inc, 240, 74);
     thr_inc_label = lv_label_create(thr_inc);
     lv_label_set_text(thr_inc_label, "+");
     lv_obj_center(thr_inc_label);
@@ -1828,11 +2376,11 @@ lv_obj_add_event_cb(ui_TextAreaTecUnder, ui_event_TextArea_KeyboardMD, LV_EVENT_
     /* 6. StableN: consecutive |diff|<=Thr then back to filter */
     stablen_label = lv_label_create(g_filter_page);
     lv_label_set_text(stablen_label, "StableN:");
-    lv_obj_set_pos(stablen_label, 20, 320);
+    lv_obj_set_pos(stablen_label, 20, 114);
 
     stablen_dec = lv_btn_create(g_filter_page);
-    lv_obj_set_size(stablen_dec, 40, 40);
-    lv_obj_set_pos(stablen_dec, 120, 320);
+    lv_obj_set_size(stablen_dec, 40, 32);
+    lv_obj_set_pos(stablen_dec, 120, 110);
     stablen_dec_label = lv_label_create(stablen_dec);
     lv_label_set_text(stablen_dec_label, "-");
     lv_obj_center(stablen_dec_label);
@@ -1841,29 +2389,29 @@ lv_obj_add_event_cb(ui_TextAreaTecUnder, ui_event_TextArea_KeyboardMD, LV_EVENT_
     g_filter_stablen_label = lv_label_create(g_filter_page);
     snprintf(stablen_buf, sizeof(stablen_buf), "%u", (unsigned int)g_filter_stable_cnt);
     lv_label_set_text(g_filter_stablen_label, stablen_buf);
-    lv_obj_set_pos(g_filter_stablen_label, 180, 330);
+    lv_obj_set_pos(g_filter_stablen_label, 180, 116);
     lv_obj_set_style_text_font(g_filter_stablen_label, &lv_font_montserrat_18, LV_PART_MAIN);
 
     stablen_inc = lv_btn_create(g_filter_page);
-    lv_obj_set_size(stablen_inc, 40, 40);
-    lv_obj_set_pos(stablen_inc, 240, 320);
+    lv_obj_set_size(stablen_inc, 40, 32);
+    lv_obj_set_pos(stablen_inc, 240, 110);
     stablen_inc_label = lv_label_create(stablen_inc);
     lv_label_set_text(stablen_inc_label, "+");
     lv_obj_center(stablen_inc_label);
     lv_obj_add_event_cb(stablen_inc, ui_event_filter_stablen_inc, LV_EVENT_CLICKED, NULL);
 
     /* 7. 50ppm IR temperature scale: only 0.01 or 0.1 C/LSB. */
-    conc_k_label = lv_label_create(g_filter_page);
+    conc_k_label = lv_label_create(g_reg_page);
     lv_label_set_text(conc_k_label, "50ppm Conc: 0.01 (fixed)");
-    lv_obj_set_pos(conc_k_label, 20, 380);
+    lv_obj_set_pos(conc_k_label, 20, 20);
 
-    temp_k_label = lv_label_create(g_filter_page);
+    temp_k_label = lv_label_create(g_reg_page);
     lv_label_set_text(temp_k_label, "IR Temp Scale:");
-    lv_obj_set_pos(temp_k_label, 20, 430);
+    lv_obj_set_pos(temp_k_label, 20, 70);
 
-    temp_k_001_btn = lv_btn_create(g_filter_page);
+    temp_k_001_btn = lv_btn_create(g_reg_page);
     lv_obj_set_size(temp_k_001_btn, 70, 40);
-    lv_obj_set_pos(temp_k_001_btn, 160, 420);
+    lv_obj_set_pos(temp_k_001_btn, 160, 60);
     {
         lv_obj_t *label = lv_label_create(temp_k_001_btn);
         lv_label_set_text(label, "0.01");
@@ -1871,13 +2419,13 @@ lv_obj_add_event_cb(ui_TextAreaTecUnder, ui_event_TextArea_KeyboardMD, LV_EVENT_
     }
     lv_obj_add_event_cb(temp_k_001_btn, ui_event_filter_temp_scale_001, LV_EVENT_CLICKED, NULL);
 
-    g_filter_temp_k_label = lv_label_create(g_filter_page);
-    lv_obj_set_pos(g_filter_temp_k_label, 250, 430);
+    g_filter_temp_k_label = lv_label_create(g_reg_page);
+    lv_obj_set_pos(g_filter_temp_k_label, 250, 70);
     lv_obj_set_style_text_font(g_filter_temp_k_label, &lv_font_montserrat_18, LV_PART_MAIN);
 
-    temp_k_01_btn = lv_btn_create(g_filter_page);
+    temp_k_01_btn = lv_btn_create(g_reg_page);
     lv_obj_set_size(temp_k_01_btn, 70, 40);
-    lv_obj_set_pos(temp_k_01_btn, 330, 420);
+    lv_obj_set_pos(temp_k_01_btn, 330, 60);
     {
         lv_obj_t *label = lv_label_create(temp_k_01_btn);
         lv_label_set_text(label, "0.1");
@@ -1886,13 +2434,13 @@ lv_obj_add_event_cb(ui_TextAreaTecUnder, ui_event_TextArea_KeyboardMD, LV_EVENT_
     lv_obj_add_event_cb(temp_k_01_btn, ui_event_filter_temp_scale_01, LV_EVENT_CLICKED, NULL);
 
     /* 8. 50ppm sensor lock-in period. */
-    lockin_label = lv_label_create(g_filter_page);
+    lockin_label = lv_label_create(g_reg_page);
     lv_label_set_text(lockin_label, "Lock-in (1-6):");
-    lv_obj_set_pos(lockin_label, 20, 485);
+    lv_obj_set_pos(lockin_label, 20, 130);
 
-    lockin_dec = lv_btn_create(g_filter_page);
+    lockin_dec = lv_btn_create(g_reg_page);
     lv_obj_set_size(lockin_dec, 40, 40);
-    lv_obj_set_pos(lockin_dec, 160, 475);
+    lv_obj_set_pos(lockin_dec, 160, 120);
     {
         lv_obj_t *label = lv_label_create(lockin_dec);
         lv_label_set_text(label, "-");
@@ -1900,13 +2448,13 @@ lv_obj_add_event_cb(ui_TextAreaTecUnder, ui_event_TextArea_KeyboardMD, LV_EVENT_
     }
     lv_obj_add_event_cb(lockin_dec, ui_event_filter_lockin_dec, LV_EVENT_CLICKED, NULL);
 
-    g_filter_lockin_label = lv_label_create(g_filter_page);
-    lv_obj_set_pos(g_filter_lockin_label, 220, 485);
+    g_filter_lockin_label = lv_label_create(g_reg_page);
+    lv_obj_set_pos(g_filter_lockin_label, 220, 130);
     lv_obj_set_style_text_font(g_filter_lockin_label, &lv_font_montserrat_18, LV_PART_MAIN);
 
-    lockin_inc = lv_btn_create(g_filter_page);
+    lockin_inc = lv_btn_create(g_reg_page);
     lv_obj_set_size(lockin_inc, 40, 40);
-    lv_obj_set_pos(lockin_inc, 280, 475);
+    lv_obj_set_pos(lockin_inc, 280, 120);
     {
         lv_obj_t *label = lv_label_create(lockin_inc);
         lv_label_set_text(label, "+");
@@ -1914,44 +2462,254 @@ lv_obj_add_event_cb(ui_TextAreaTecUnder, ui_event_TextArea_KeyboardMD, LV_EVENT_
     }
     lv_obj_add_event_cb(lockin_inc, ui_event_filter_lockin_inc, LV_EVENT_CLICKED, NULL);
 
+    /* 8b. DzTrial：ON=死区跟随；1st=一阶+快跟 */
+    dz_en_label = lv_label_create(g_filter_page);
+    lv_label_set_text(dz_en_label, "DzTrial:");
+    lv_obj_set_pos(dz_en_label, 20, 150);
+
+    dz_en_btn = lv_btn_create(g_filter_page);
+    lv_obj_set_size(dz_en_btn, 70, 32);
+    lv_obj_set_pos(dz_en_btn, 120, 146);
+    g_filter_dz_en_label = lv_label_create(dz_en_btn);
+    lv_label_set_text(g_filter_dz_en_label, (g_filter_dz_en != 0U) ? "ON" : "1st");
+    lv_obj_center(g_filter_dz_en_label);
+    lv_obj_add_event_cb(dz_en_btn, ui_event_filter_dz_en_toggle, LV_EVENT_CLICKED, NULL);
+
+    /* 8c. DzThr：累积和门槛 h，默认 0.45 */
+    dz_thr_label = lv_label_create(g_filter_page);
+    lv_label_set_text(dz_thr_label, "DzThr:");
+    lv_obj_set_pos(dz_thr_label, 20, 186);
+
+    dz_thr_dec = lv_btn_create(g_filter_page);
+    lv_obj_set_size(dz_thr_dec, 40, 32);
+    lv_obj_set_pos(dz_thr_dec, 120, 182);
+    {
+        lv_obj_t *label = lv_label_create(dz_thr_dec);
+        lv_label_set_text(label, "-");
+        lv_obj_center(label);
+    }
+    lv_obj_add_event_cb(dz_thr_dec, ui_event_filter_dz_thr_dec, LV_EVENT_CLICKED, NULL);
+
+    g_filter_dz_thr_label = lv_label_create(g_filter_page);
+    lv_obj_set_pos(g_filter_dz_thr_label, 180, 188);
+    lv_obj_set_style_text_font(g_filter_dz_thr_label, &lv_font_montserrat_18, LV_PART_MAIN);
+
+    dz_thr_inc = lv_btn_create(g_filter_page);
+    lv_obj_set_size(dz_thr_inc, 40, 32);
+    lv_obj_set_pos(dz_thr_inc, 240, 182);
+    {
+        lv_obj_t *label = lv_label_create(dz_thr_inc);
+        lv_label_set_text(label, "+");
+        lv_obj_center(label);
+    }
+    lv_obj_add_event_cb(dz_thr_inc, ui_event_filter_dz_thr_inc, LV_EVENT_CLICKED, NULL);
+
+    /* 8d. 跳变门槛：差大于此值当拍跟随，默认 1.0 */
+    {
+        lv_obj_t *lab = lv_label_create(g_filter_page);
+        lv_obj_t *dec = lv_btn_create(g_filter_page);
+        lv_obj_t *inc = lv_btn_create(g_filter_page);
+        lv_obj_t *blab;
+
+        lv_label_set_text(lab, "DzJump:");
+        lv_obj_set_pos(lab, 20, 222);
+        lv_obj_set_size(dec, 40, 32);
+        lv_obj_set_pos(dec, 120, 218);
+        blab = lv_label_create(dec);
+        lv_label_set_text(blab, "-");
+        lv_obj_center(blab);
+        lv_obj_add_event_cb(dec, ui_event_filter_dz_jump_dec, LV_EVENT_CLICKED, NULL);
+        g_filter_dz_jump_label = lv_label_create(g_filter_page);
+        lv_obj_set_pos(g_filter_dz_jump_label, 180, 224);
+        lv_obj_set_style_text_font(g_filter_dz_jump_label, &lv_font_montserrat_18, LV_PART_MAIN);
+        lv_obj_set_size(inc, 40, 32);
+        lv_obj_set_pos(inc, 240, 218);
+        blab = lv_label_create(inc);
+        lv_label_set_text(blab, "+");
+        lv_obj_center(blab);
+        lv_obj_add_event_cb(inc, ui_event_filter_dz_jump_inc, LV_EVENT_CLICKED, NULL);
+    }
+
+    /* 8e. 稳定门槛：差小于此值进中值窗，默认 0.30 */
+    {
+        lv_obj_t *lab = lv_label_create(g_filter_page);
+        lv_obj_t *dec = lv_btn_create(g_filter_page);
+        lv_obj_t *inc = lv_btn_create(g_filter_page);
+        lv_obj_t *blab;
+
+        lv_label_set_text(lab, "DzBand:");
+        lv_obj_set_pos(lab, 20, 258);
+        lv_obj_set_size(dec, 40, 32);
+        lv_obj_set_pos(dec, 120, 254);
+        blab = lv_label_create(dec);
+        lv_label_set_text(blab, "-");
+        lv_obj_center(blab);
+        lv_obj_add_event_cb(dec, ui_event_filter_dz_band_dec, LV_EVENT_CLICKED, NULL);
+        g_filter_dz_band_label = lv_label_create(g_filter_page);
+        lv_obj_set_pos(g_filter_dz_band_label, 180, 260);
+        lv_obj_set_style_text_font(g_filter_dz_band_label, &lv_font_montserrat_18, LV_PART_MAIN);
+        lv_obj_set_size(inc, 40, 32);
+        lv_obj_set_pos(inc, 240, 254);
+        blab = lv_label_create(inc);
+        lv_label_set_text(blab, "+");
+        lv_obj_center(blab);
+        lv_obj_add_event_cb(inc, ui_event_filter_dz_band_inc, LV_EVENT_CLICKED, NULL);
+    }
+
+    /* 8f. 滑动窗长度，默认 11，范围 3~21 */
+    {
+        lv_obj_t *lab = lv_label_create(g_filter_page);
+        lv_obj_t *dec = lv_btn_create(g_filter_page);
+        lv_obj_t *inc = lv_btn_create(g_filter_page);
+        lv_obj_t *blab;
+
+        lv_label_set_text(lab, "DzN:");
+        lv_obj_set_pos(lab, 20, 294);
+        lv_obj_set_size(dec, 40, 32);
+        lv_obj_set_pos(dec, 120, 290);
+        blab = lv_label_create(dec);
+        lv_label_set_text(blab, "-");
+        lv_obj_center(blab);
+        lv_obj_add_event_cb(dec, ui_event_filter_dz_n_dec, LV_EVENT_CLICKED, NULL);
+        g_filter_dz_n_label = lv_label_create(g_filter_page);
+        lv_obj_set_pos(g_filter_dz_n_label, 180, 296);
+        lv_obj_set_style_text_font(g_filter_dz_n_label, &lv_font_montserrat_18, LV_PART_MAIN);
+        lv_obj_set_size(inc, 40, 32);
+        lv_obj_set_pos(inc, 240, 290);
+        blab = lv_label_create(inc);
+        lv_label_set_text(blab, "+");
+        lv_obj_center(blab);
+        lv_obj_add_event_cb(inc, ui_event_filter_dz_n_inc, LV_EVENT_CLICKED, NULL);
+    }
+
+    /* 9. 浓度模型 006A：0 Invert / 1 Poly（切换后满量程跟 0054/0073） */
+    ui_LabelConcModel = lv_label_create(g_reg_page);
+    lv_label_set_text(ui_LabelConcModel, "Conc Model:");
+    lv_obj_set_pos(ui_LabelConcModel, 20, 190);
+    lv_obj_set_style_text_font(ui_LabelConcModel, &lv_font_montserrat_16, LV_PART_MAIN);
+
+    ui_DdConcModel = lv_dropdown_create(g_reg_page);
+    lv_dropdown_set_options(ui_DdConcModel, "0 Invert\n1 Poly");
+    lv_obj_set_size(ui_DdConcModel, 150, 40);
+    lv_obj_set_pos(ui_DdConcModel, 150, 180);
+    lv_dropdown_set_selected(ui_DdConcModel, (get_conc_model() != 0U) ? 1U : 0U);
+    lv_obj_set_style_text_font(ui_DdConcModel, &lv_font_montserrat_16, LV_PART_MAIN);
+    lv_obj_add_event_cb(ui_DdConcModel, ui_event_conc_model_dd, LV_EVENT_VALUE_CHANGED, NULL);
+
+    /* 9b. 基准校准温度 T0（探头 0074，℃×100） */
+    ui_LabelFitT0 = lv_label_create(g_reg_page);
+    lv_label_set_text(ui_LabelFitT0, "T0 0074:");
+    lv_obj_set_pos(ui_LabelFitT0, 20, 250);
+    lv_obj_set_style_text_font(ui_LabelFitT0, &lv_font_montserrat_16, LV_PART_MAIN);
+
+    ui_TextAreaFitT0 = lv_textarea_create(g_reg_page);
+    lv_obj_set_width(ui_TextAreaFitT0, 90);
+    lv_obj_set_height(ui_TextAreaFitT0, 40);
+    lv_obj_set_pos(ui_TextAreaFitT0, 120, 240);
+    lv_textarea_set_one_line(ui_TextAreaFitT0, true);
+    lv_textarea_set_text(ui_TextAreaFitT0, "25.00");
+    lv_obj_set_style_text_font(ui_TextAreaFitT0, &lv_font_montserrat_16, LV_PART_MAIN);
+
+    {
+        lv_obj_t *t0_unit = lv_label_create(g_reg_page);
+        lv_label_set_text(t0_unit, "C");
+        lv_obj_set_pos(t0_unit, 220, 250);
+        lv_obj_set_style_text_font(t0_unit, &lv_font_montserrat_16, LV_PART_MAIN);
+    }
+
+    /* 9c. Probe PWM frequency (reg 0x0064). */
+    {
+        lv_obj_t *freq_lab = lv_label_create(g_reg_page);
+        lv_label_set_text(freq_lab, "Freq 0064:");
+        lv_obj_set_pos(freq_lab, 20, 305);
+        lv_obj_set_style_text_font(freq_lab, &lv_font_montserrat_16, LV_PART_MAIN);
+    }
+    s_freq_dd = lv_dropdown_create(g_reg_page);
+    lv_dropdown_set_options(s_freq_dd, FREQ_OPTS);
+    lv_obj_set_size(s_freq_dd, 170, 40);
+    lv_obj_set_pos(s_freq_dd, 150, 295);
+    lv_obj_set_style_text_font(s_freq_dd, &lv_font_montserrat_16, LV_PART_MAIN);
+    lv_obj_set_style_text_font(lv_dropdown_get_list(s_freq_dd), &lv_font_montserrat_16, LV_PART_MAIN);
+    lv_obj_add_event_cb(s_freq_dd, freq_change_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    ui_filter_kb = lv_keyboard_create(g_reg_page);
+    lv_keyboard_set_mode(ui_filter_kb, LV_KEYBOARD_MODE_NUMBER);
+    lv_obj_set_size(ui_filter_kb, 420, 180);
+    lv_obj_set_pos(ui_filter_kb, 20, 420);
+    lv_obj_add_flag(ui_filter_kb, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_style_text_font(ui_filter_kb, &lv_font_montserrat_18, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_add_event_cb(ui_TextAreaFitT0, ui_event_TextArea_KeyboardMD, LV_EVENT_ALL, ui_filter_kb);
+
+    {
+        lv_obj_t *reg_save = lv_btn_create(g_reg_page);
+        lv_obj_t *reg_lab = lv_label_create(reg_save);
+        lv_obj_set_size(reg_save, 100, 50);
+        lv_obj_set_pos(reg_save, 340, 230);
+        lv_label_set_text(reg_lab, "Save");
+        lv_obj_center(reg_lab);
+        lv_obj_add_event_cb(reg_save, ui_event_reg_save, LV_EVENT_CLICKED, NULL);
+    }
+
     ui_host_fill_flt();
 
-    /* 9. Save */
+    /* 显示门限：低于此值屏幕/峰值/报警/上报按 0 */
+    ui_LabelDispFloor = lv_label_create(g_filter_page);
+    lv_label_set_text(ui_LabelDispFloor, "Floor:");
+    lv_obj_set_pos(ui_LabelDispFloor, 20, 334);
+    lv_obj_set_style_text_font(ui_LabelDispFloor, &lv_font_montserrat_16, LV_PART_MAIN);
+    ui_TextAreaDispFloor = lv_textarea_create(g_filter_page);
+    lv_obj_set_size(ui_TextAreaDispFloor, 64, 32);
+    lv_obj_set_pos(ui_TextAreaDispFloor, 72, 328);
+    lv_textarea_set_one_line(ui_TextAreaDispFloor, true);
+    {
+        char flbuf[16];
+        lv_obj_t *floor_kb;
+
+        snprintf(flbuf, sizeof(flbuf), "%.2f", (double)get_disp_floor_ppm());
+        lv_textarea_set_text(ui_TextAreaDispFloor, flbuf);
+        lv_obj_set_style_text_font(ui_TextAreaDispFloor, &lv_font_montserrat_16, LV_PART_MAIN);
+        floor_kb = lv_keyboard_create(g_filter_page);
+        lv_keyboard_set_mode(floor_kb, LV_KEYBOARD_MODE_NUMBER);
+        lv_obj_set_size(floor_kb, 420, 148);
+        lv_obj_set_pos(floor_kb, 20, 2);
+        lv_obj_add_flag(floor_kb, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_event_cb(ui_TextAreaDispFloor, ui_event_TextArea_KeyboardMD, LV_EVENT_ALL, floor_kb);
+    }
+
+    /* 10. Save */
     save_btn = lv_btn_create(g_filter_page);
     g_filter_save_btn = save_btn;
-    lv_obj_set_size(save_btn, 100, 50);
-    lv_obj_set_pos(save_btn, 340, 540);
+    lv_obj_set_size(save_btn, 88, 32);
+    lv_obj_set_pos(save_btn, 372, 328);
     save_label = lv_label_create(save_btn);
     lv_label_set_text(save_label, "Save");
     lv_obj_center(save_label);
     lv_obj_add_event_cb(save_btn, ui_event_filter_save, LV_EVENT_CLICKED, NULL);
 
-    /* 10. Host 开关（从 Wireless 页移入 Filter） */
+    /* 11. Host 开关（从 Wireless 页移入 Filter） */
     ui_LabelHost = lv_label_create(g_filter_page);
     lv_obj_set_width(ui_LabelHost, LV_SIZE_CONTENT);
     lv_obj_set_height(ui_LabelHost, LV_SIZE_CONTENT);
-    lv_obj_set_pos(ui_LabelHost, 20, 560);
+    lv_obj_set_pos(ui_LabelHost, 146, 334);
     lv_label_set_text(ui_LabelHost, "Host OFF");
     lv_obj_set_style_text_font(ui_LabelHost, &ui_font_Font18, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     ui_SwitchHost = lv_switch_create(g_filter_page);
-    lv_obj_set_width(ui_SwitchHost, 50);
-    lv_obj_set_height(ui_SwitchHost, 25);
-    lv_obj_set_pos(ui_SwitchHost, 120, 560);
+    lv_obj_set_width(ui_SwitchHost, 46);
+    lv_obj_set_height(ui_SwitchHost, 24);
+    lv_obj_set_pos(ui_SwitchHost, 248, 336);
     lv_obj_set_style_bg_color(ui_SwitchHost, lv_color_hex(0x949494), LV_PART_INDICATOR | LV_STATE_DEFAULT);
     lv_obj_set_style_bg_opa(ui_SwitchHost, 255, LV_PART_INDICATOR | LV_STATE_DEFAULT);
-    lv_obj_add_event_cb(ui_SwitchHost, ui_event_SwitchHost, LV_EVENT_ALL, NULL);
+    /* 先按当前模式摆开关，再挂回调，避免进页时重入 Enter/Exit */
     if (LoraHost_GetMode() == LORA_LINK_HOST)
     {
         lv_obj_add_state(ui_SwitchHost, LV_STATE_CHECKED);
         lv_label_set_text(ui_LabelHost, "Host ON");
     }
-    else
-    {
-        lv_obj_clear_state(ui_SwitchHost, LV_STATE_CHECKED);
-        lv_label_set_text(ui_LabelHost, "Host OFF");
-    }
-}
+    lv_obj_add_event_cb(ui_SwitchHost, ui_event_SwitchHost, LV_EVENT_ALL, NULL);
+    ui_air_group_init(g_filter_page);
+    ui_flow_meter_page();
+    ui_mode_reg_page();
         #if 0
         ui_TabPage_coeiffient = lv_tabview_add_tab(ui_TabView3, "Coefficient");
 				ui_Container1 = lv_obj_create(ui_TabPage_coeiffient);
@@ -2096,4 +2854,185 @@ lv_obj_add_event_cb(ui_TextAreaTecUnder, ui_event_TextArea_KeyboardMD, LV_EVENT_
 		}
 		
  
+}
+}
+
+/* Per-mode 0064 and lock-in settings (7118 only). */
+static lv_obj_t *s_mr_page;
+static lv_obj_t *s_mr_sw;
+static lv_obj_t *s_mr_freq[MODE_REG_CNT];
+static lv_obj_t *s_mr_lock[MODE_REG_CNT];
+
+static uint8_t freq_index_of(uint8_t tick)
+{
+    uint8_t i;
+
+    for (i = 0U; i < FREQ_OPT_CNT; i++)
+    {
+        if (s_freq_tick[i] == tick)
+        {
+            return i;
+        }
+    }
+    return 1U;
+}
+
+static void mode_reg_fill(void)
+{
+    uint8_t m;
+
+    if (s_mr_page == NULL)
+    {
+        return;
+    }
+    if (mode_reg_en_get() != 0U)
+    {
+        lv_obj_add_state(s_mr_sw, LV_STATE_CHECKED);
+    }
+    else
+    {
+        lv_obj_clear_state(s_mr_sw, LV_STATE_CHECKED);
+    }
+    for (m = 0U; m < MODE_REG_CNT; m++)
+    {
+        char buf[8];
+
+        lv_dropdown_set_selected(s_mr_freq[m], freq_index_of(mode_reg_pwm_get(m)));
+        snprintf(buf, sizeof(buf), "%u", (unsigned)mode_reg_lockin_get(m));
+        lv_label_set_text(s_mr_lock[m], buf);
+    }
+}
+
+static lv_obj_t *mr_btn(lv_obj_t *page, const char *txt, lv_coord_t x, lv_coord_t y,
+                        lv_event_cb_t cb, uint8_t m)
+{
+    lv_obj_t *btn = lv_btn_create(page);
+    lv_obj_t *lab = lv_label_create(btn);
+
+    lv_obj_set_size(btn, 40, 40);
+    lv_obj_set_pos(btn, x, y);
+    lv_label_set_text(lab, txt);
+    lv_obj_center(lab);
+    lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, (void *)(rt_ubase_t)m);
+    return btn;
+}
+
+static void mode_reg_lock_step(lv_event_t *e, int step)
+{
+    uint8_t m = (uint8_t)(rt_ubase_t)lv_event_get_user_data(e);
+    int v = atoi(lv_label_get_text(s_mr_lock[m])) + step;
+    char buf[8];
+
+    if (v < 1)
+    {
+        v = 1;
+    }
+    if (v > 6)
+    {
+        v = 6;
+    }
+    snprintf(buf, sizeof(buf), "%d", v);
+    lv_label_set_text(s_mr_lock[m], buf);
+}
+
+static void mode_reg_lock_dec(lv_event_t *e)
+{
+    mode_reg_lock_step(e, -1);
+}
+
+static void mode_reg_lock_inc(lv_event_t *e)
+{
+    mode_reg_lock_step(e, 1);
+}
+
+static void mode_reg_save_cb(lv_event_t *e)
+{
+    uint8_t lockin[MODE_REG_CNT];
+    uint8_t pwm[MODE_REG_CNT];
+    uint8_t m;
+    uint8_t en;
+
+    (void)e;
+    en = lv_obj_has_state(s_mr_sw, LV_STATE_CHECKED) ? 1U : 0U;
+    for (m = 0U; m < MODE_REG_CNT; m++)
+    {
+        uint16_t sel = lv_dropdown_get_selected(s_mr_freq[m]);
+
+        lockin[m] = (uint8_t)atoi(lv_label_get_text(s_mr_lock[m]));
+        pwm[m] = s_freq_tick[(sel < FREQ_OPT_CNT) ? sel : 1U];
+    }
+    if (mode_reg_save(en, lockin, pwm) != RT_EOK)
+    {
+        lv_msgbox("Mode reg save failed");
+        return;
+    }
+    mode_reg_fill();
+    /* Apply now without zeroing; zeroing happens on the next mode switch. */
+    ir_mode_reg_request(0U);
+    lv_msgbox(en ? "Mode reg saved, ON" : "Mode reg saved, OFF");
+}
+
+static void ui_mode_reg_page(void)
+{
+    static const char *const names[MODE_REG_CNT] = { "Quick", "Std", "Prec" };
+    lv_obj_t *lab;
+    uint8_t m;
+
+    s_mr_page = lv_tabview_add_tab(ui_TabView3, "ModeReg");
+    if (s_mr_page == NULL)
+    {
+        return;
+    }
+    lv_obj_clear_flag(s_mr_page, LV_OBJ_FLAG_SCROLLABLE);
+
+    lab = lv_label_create(s_mr_page);
+    lv_label_set_text(lab, "Use per-mode 0064 / lock-in");
+    lv_obj_set_pos(lab, 16, 14);
+    lv_obj_set_style_text_font(lab, &lv_font_montserrat_16, LV_PART_MAIN);
+    s_mr_sw = lv_switch_create(s_mr_page);
+    lv_obj_set_size(s_mr_sw, 56, 28);
+    lv_obj_set_pos(s_mr_sw, 300, 8);
+
+    lab = lv_label_create(s_mr_page);
+    lv_label_set_text(lab, "0064");
+    lv_obj_set_pos(lab, 110, 52);
+    lab = lv_label_create(s_mr_page);
+    lv_label_set_text(lab, "Lock-in");
+    lv_obj_set_pos(lab, 300, 52);
+
+    for (m = 0U; m < MODE_REG_CNT; m++)
+    {
+        lv_coord_t y = (lv_coord_t)(80 + (m * 62));
+
+        lab = lv_label_create(s_mr_page);
+        lv_label_set_text(lab, names[m]);
+        lv_obj_set_pos(lab, 16, y + 10);
+        lv_obj_set_style_text_font(lab, &lv_font_montserrat_18, LV_PART_MAIN);
+
+        s_mr_freq[m] = lv_dropdown_create(s_mr_page);
+        lv_dropdown_set_options(s_mr_freq[m], FREQ_OPTS);
+        lv_obj_set_size(s_mr_freq[m], 160, 40);
+        lv_obj_set_pos(s_mr_freq[m], 80, y);
+        lv_obj_set_style_text_font(s_mr_freq[m], &lv_font_montserrat_14, LV_PART_MAIN);
+        lv_obj_set_style_text_font(lv_dropdown_get_list(s_mr_freq[m]), &lv_font_montserrat_14, LV_PART_MAIN);
+
+        (void)mr_btn(s_mr_page, "-", 262, y, mode_reg_lock_dec, m);
+        s_mr_lock[m] = lv_label_create(s_mr_page);
+        lv_label_set_text(s_mr_lock[m], "2");
+        lv_obj_set_pos(s_mr_lock[m], 318, y + 10);
+        lv_obj_set_style_text_font(s_mr_lock[m], &lv_font_montserrat_18, LV_PART_MAIN);
+        (void)mr_btn(s_mr_page, "+", 346, y, mode_reg_lock_inc, m);
+    }
+
+    {
+        lv_obj_t *btn = lv_btn_create(s_mr_page);
+        lv_obj_t *bl = lv_label_create(btn);
+
+        lv_obj_set_size(btn, 110, 44);
+        lv_obj_set_pos(btn, 180, 272);
+        lv_label_set_text(bl, "Save");
+        lv_obj_center(bl);
+        lv_obj_add_event_cb(btn, mode_reg_save_cb, LV_EVENT_CLICKED, NULL);
+    }
+    mode_reg_fill();
 }
