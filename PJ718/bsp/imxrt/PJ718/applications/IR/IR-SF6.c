@@ -44,6 +44,11 @@ static ir_ops_t ir_ops;
 /* Auto range shared by main_page() polling and the displayed reading.
  * Only main_page() changes it; ir_ops.range_type is also set by other pages. */
 static range_type_t g_auto_range = _50_PPM;
+/* Display range follows the probe currently shown on the screen. */
+static range_type_t g_disp_range = _50_PPM;
+static float s_disp_hold = 0.0f;
+static uint8_t s_disp_hold_valid = 0U;
+static uint16_t s_disp_hold_rang = 50U;
 static uint8_t ir_sf6_debug = 0;
 static uint8_t ir_sf6_debug_raw = 0;
 static uint8_t show_ir2_info=1;
@@ -404,10 +409,10 @@ void set_range_type(range_type_t val)
 		ir_ops.range_type = val;
 }
 
-/* Get the range currently selected by automatic range switching. */
+/* Get the range currently shown on the measurement screen. */
 range_type_t get_auto_range(void)
 {
-    return g_auto_range;
+    return g_disp_range;
 }
 
 //设置50ppm传感器是否超量程 
@@ -499,6 +504,158 @@ MSH_CMD_EXPORT(use_read_data,use_random_data);
 
 
 extern float  correction_50_ppm_data[8][2];
+
+#define RANGE_UP_PPM    60.0f
+#define RANGE_DOWN_PPM  50.0f
+
+/* 50 ppm probe is unusable when over-range or reporting a negative value. */
+static uint8_t ir1_unusable(float conc, rt_bool_t oor)
+{
+    uint8_t bad;
+
+    bad = 0U;
+    if ((oor != RT_FALSE) || (conc < 0.0f))
+    {
+        bad = 1U;
+    }
+    return bad;
+}
+
+/* Switch up when the 50 ppm probe is high or no longer trustworthy. */
+static uint8_t range_need_up(float conc1, rt_bool_t oor1)
+{
+    uint8_t need;
+
+    need = 0U;
+    if (IR2_handler.is_IR_exist != RT_FALSE)
+    {
+        if ((ir1_unusable(conc1, oor1) != 0U) || (conc1 > RANGE_UP_PPM))
+        {
+            need = 1U;
+        }
+    }
+    return need;
+}
+
+/* Switch down only when both probes agree the gas is back in the low range.
+ * A saturated 50 ppm probe can read near 0, so OOR must block the down switch. */
+static uint8_t range_need_down(float conc1, rt_bool_t oor1, float conc2)
+{
+    uint8_t need;
+
+    need = 0U;
+    if ((ir1_unusable(conc1, oor1) == 0U) &&
+        (conc1 <= RANGE_UP_PPM) &&
+        (conc2 < RANGE_DOWN_PPM))
+    {
+        need = 1U;
+    }
+    return need;
+}
+
+/* Choose the probe shown on screen. Keep the previous probe until the target
+ * reading has left the noise floor and is no longer far behind. */
+static IR_Handler_t *disp_probe_select(void)
+{
+    IR_Handler_t *obj;
+    float conc1;
+    float conc2;
+    float floor_ppm;
+    uint8_t ir1_ok;
+    uint8_t ir2_ready;
+
+    obj = &IR1_handler;
+    obj->range = 50;
+    conc1 = IR1_handler.obtained_val.gas_concentration_float;
+    conc2 = IR2_handler.obtained_val.gas_concentration_float;
+    floor_ppm = get_disp_floor_ppm();
+    ir1_ok = (ir1_unusable(conc1, IR1_handler.obtained_val.is_out_of_range) == 0U) ? 1U : 0U;
+    ir2_ready = 0U;
+
+#ifdef IR2_ENABLE
+    if ((IR2_handler.is_IR_exist != RT_FALSE) && (conc2 >= floor_ppm) && (conc2 >= 0.0f))
+    {
+        ir2_ready = 1U;
+        if ((conc2 < RANGE_DOWN_PPM) && (ir1_ok != 0U) && (conc1 > conc2))
+        {
+            ir2_ready = 0U;
+        }
+    }
+
+    if (g_auto_range == _1000_PPM)
+    {
+        if (ir2_ready != 0U)
+        {
+            obj = &IR2_handler;
+            obj->range = 1000;
+            g_disp_range = _1000_PPM;
+        }
+        else if (ir1_ok != 0U)
+        {
+            obj = &IR1_handler;
+            obj->range = 50;
+            g_disp_range = _50_PPM;
+        }
+        else if (g_disp_range == _1000_PPM)
+        {
+            obj = &IR2_handler;
+            obj->range = 1000;
+        }
+        else
+        {
+            g_disp_range = _50_PPM;
+        }
+    }
+    else
+    {
+        g_disp_range = _50_PPM;
+    }
+#else
+    g_disp_range = _50_PPM;
+#endif
+    return obj;
+}
+
+/* Keep the last valid reading while a range change would otherwise flash 0. */
+static void disp_hold_apply(void)
+{
+    float floor_ppm;
+    float conc1;
+    float conc2;
+    uint8_t gas_present;
+
+    floor_ppm = get_disp_floor_ppm();
+    conc1 = IR1_handler.obtained_val.gas_concentration_float;
+    conc2 = IR2_handler.obtained_val.gas_concentration_float;
+    gas_present = 0U;
+    if ((ir1_unusable(conc1, IR1_handler.obtained_val.is_out_of_range) != 0U) ||
+        (conc1 > floor_ppm) ||
+        (conc2 > floor_ppm))
+    {
+        gas_present = 1U;
+    }
+
+    if ((gas_present != 0U) &&
+        (s_disp_hold_valid != 0U) &&
+        (s_disp_hold > floor_ppm) &&
+        ((float)data.con_res < floor_ppm))
+    {
+        data.con_res = (double)s_disp_hold;
+        data.rang = s_disp_hold_rang;
+        g_disp_range = (s_disp_hold_rang == 1000U) ? _1000_PPM : _50_PPM;
+        (void)snprintf(data.Gas_con, sizeof(data.Gas_con),
+                       (s_disp_hold_rang == 50U) ? "%.2f" : "%.1f",
+                       (double)s_disp_hold);
+    }
+    else
+    {
+        s_disp_hold = (float)data.con_res;
+        s_disp_hold_valid = 1U;
+        s_disp_hold_rang = data.rang;
+        g_disp_range = (data.rang == 1000U) ? _1000_PPM : _50_PPM;
+    }
+}
+
 /* Get the current reading from the sensor selected by main_page(). */
 mval_t* get_auto_gas_reading(rt_bool_t compensated_flag,uint8_t unit)
 {
@@ -518,15 +675,7 @@ mval_t* get_auto_gas_reading(rt_bool_t compensated_flag,uint8_t unit)
       char val_temp[32] = {0};
 			IR_Handler_t* ir_obj;
 
-			ir_obj = &IR1_handler;
-			ir_obj->range = 50;
-#ifdef IR2_ENABLE
-			if (g_auto_range == _1000_PPM)
-			{
-					ir_obj = &IR2_handler;
-					ir_obj->range = 1000;
-			}
-#endif
+			ir_obj = disp_probe_select();
 	    if(compensated_flag)
 		  {
 						  switch(unit)
@@ -663,6 +812,7 @@ mval_t* get_auto_gas_reading(rt_bool_t compensated_flag,uint8_t unit)
 										        break;
 								}
 						  data.rang = ir_obj->range;
+						  disp_hold_apply();
 						  return &data;
 		  }
 	    else
@@ -956,6 +1106,7 @@ mval_t* get_auto_gas_reading(rt_bool_t compensated_flag,uint8_t unit)
 												break;
 					}
 					data.rang = ir_obj->range;
+					disp_hold_apply();
 					return &data;
 			}
 		  return NULL; 
@@ -964,7 +1115,7 @@ mval_t* get_auto_gas_reading(rt_bool_t compensated_flag,uint8_t unit)
 //单位
 char* get_sf6_unit(void)
 {
-			if(IR1_handler.is_IR_exist && (g_auto_range == _50_PPM))
+			if(IR1_handler.is_IR_exist && (g_disp_range == _50_PPM))
 			{
 				  if(rt_strlen(IR1_handler.obtained_val.gas_conc_ch)==0)
 					{
@@ -973,7 +1124,7 @@ char* get_sf6_unit(void)
 			    return IR1_handler.obtained_val.gas_conc_ch;
 			}
 #ifdef IR2_ENABLE
-			else if (IR2_handler.is_IR_exist && (g_auto_range == _1000_PPM))
+			else if (IR2_handler.is_IR_exist && (g_disp_range == _1000_PPM))
 			{
 				  if(rt_strlen(IR2_handler.obtained_val.gas_conc_ch)==0)
 					{
@@ -2197,9 +2348,6 @@ static void mode_reg_service(void)
     }
 }
 
-#define RANGE_UP_PPM    60.0f
-#define RANGE_DOWN_PPM  50.0f
-
 /* Poll one probe for concentration and status. */
 static void poll_probe(IR_Handler_t *ir_obj)
 {
@@ -2210,51 +2358,6 @@ static void poll_probe(IR_Handler_t *ir_obj)
         get_set_ir_data(GET_SENSOR_STA, ir_obj, RT_NULL);
         rt_thread_mdelay(10);
     }
-}
-
-/* 50 ppm probe is unusable when over-range or reporting a negative value. */
-static uint8_t ir1_unusable(float conc, rt_bool_t oor)
-{
-    uint8_t bad;
-
-    bad = 0U;
-    if ((oor != RT_FALSE) || (conc < 0.0f))
-    {
-        bad = 1U;
-    }
-    return bad;
-}
-
-/* Switch up when the 50 ppm probe is high or no longer trustworthy. */
-static uint8_t range_need_up(float conc1, rt_bool_t oor1)
-{
-    uint8_t need;
-
-    need = 0U;
-    if (IR2_handler.is_IR_exist != RT_FALSE)
-    {
-        if ((ir1_unusable(conc1, oor1) != 0U) || (conc1 > RANGE_UP_PPM))
-        {
-            need = 1U;
-        }
-    }
-    return need;
-}
-
-/* Switch down only when both probes agree the gas is back in the low range.
- * A saturated 50 ppm probe can read near 0, so OOR must block the down switch. */
-static uint8_t range_need_down(float conc1, rt_bool_t oor1, float conc2)
-{
-    uint8_t need;
-
-    need = 0U;
-    if ((ir1_unusable(conc1, oor1) == 0U) &&
-        (conc1 <= RANGE_UP_PPM) &&
-        (conc2 < RANGE_DOWN_PPM))
-    {
-        need = 1U;
-    }
-    return need;
 }
 
 void main_page(range_type_t range_t, char *user_data)
