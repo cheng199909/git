@@ -14707,13 +14707,13 @@ namespace Sf6.Wpf
             tSpan = double.NaN;
             sec = 0;
             n = 0;
-            switch (LodMeasure(out n, out sec, out mean, out sigma, out tSpan, out why) ? 1 : 0)
+            switch (LodMeasure(LodSrcName(), out n, out sec, out mean, out sigma, out tSpan, out why) ? 1 : 0)
             {
                 case 0:
-                    LodText = "测量下限  " + why;
+                    LodText = "测量下限  " + LodSrcName() + "  " + why;
                     break;
                 default:
-                    LodText = LodResultText(n, sec, mean, sigma, tSpan);
+                    LodText = LodResultText(LodSrcName(), n, sec, mean, sigma, tSpan);
                     break;
             }
             PaintLod();
@@ -14721,7 +14721,22 @@ namespace Sf6.Wpf
             Hub.Hub_RecOp("噪声", "测基线", CurTab());
         }
 
-        private bool LodMeasure(out int n, out double sec, out double mean, out double sigma,
+        private string LodSrcName()
+        {
+            string s;
+            s = "浓度";
+            switch ((CmbLodSrc == null) || (CmbLodSrc.SelectedIndex != 1) ? 1 : 0)
+            {
+                case 1:
+                    break;
+                default:
+                    s = "C";
+                    break;
+            }
+            return s;
+        }
+
+        private bool LodMeasure(string src, out int n, out double sec, out double mean, out double sigma,
             out double tSpan, out string why)
         {
             DateTime[] ts;
@@ -14735,10 +14750,10 @@ namespace Sf6.Wpf
             tSpan = double.NaN;
             why = "";
             ok = 0;
-            switch (LodCopy(out ts, out conc, out temp) ? 1 : 0)
+            switch (LodCopy(src, out ts, out conc, out temp) ? 1 : 0)
             {
                 case 0:
-                    why = "点数不足";
+                    why = (src == "C") ? "C 点数不足，请先抓零点" : "点数不足";
                     return false;
                 default:
                     break;
@@ -14746,7 +14761,7 @@ namespace Sf6.Wpf
             switch (LodWindow(ts, conc, temp, out n, out sec, out mean, out sigma, out tSpan) ? 1 : 0)
             {
                 case 0:
-                    why = "点数不足";
+                    why = (src == "C") ? "C 点数不足，请先抓零点" : "点数不足";
                     break;
                 default:
                     switch ((tSpan > LodTempSpan) ? 1 : 0)
@@ -14766,9 +14781,10 @@ namespace Sf6.Wpf
             return ok == 1;
         }
 
-        private bool LodCopy(out DateTime[] ts, out double[] conc, out double[] temp)
+        private bool LodCopy(string src, out DateTime[] ts, out double[] conc, out double[] temp)
         {
             t_MonitorBuf m;
+            RingBuffer<double> xs;
             int i;
             int n;
             ts = null;
@@ -14778,8 +14794,17 @@ namespace Sf6.Wpf
             lock (Hub.State.DataLock)
             {
                 n = (m.TimeStamps == null) ? 0 : m.TimeStamps.Count;
-                switch ((n < 1) || (m.Concentration == null) || (m.Temperature == null)
-                    || (m.Concentration.Count != n) || (m.Temperature.Count != n) ? 1 : 0)
+                xs = m.Concentration;
+                switch (src == "C" ? 1 : 0)
+                {
+                    case 1:
+                        xs = (m.ChEn && m.ChToFa) ? m.CStar : m.FaC;
+                        break;
+                    default:
+                        break;
+                }
+                switch ((n < 1) || (xs == null) || (m.Temperature == null)
+                    || (xs.Count != n) || (m.Temperature.Count != n) ? 1 : 0)
                 {
                     case 1:
                         return false;
@@ -14792,7 +14817,7 @@ namespace Sf6.Wpf
                 for (i = 0; i < n; i++)
                 {
                     ts[i] = m.TimeStamps[i];
-                    conc[i] = m.Concentration[i];
+                    conc[i] = xs[i];
                     temp[i] = m.Temperature[i];
                 }
             }
@@ -14880,11 +14905,11 @@ namespace Sf6.Wpf
             return true;
         }
 
-        private static string LodResultText(int n, double sec, double mean, double sigma, double tSpan)
+        private static string LodResultText(string src, int n, double sec, double mean, double sigma, double tSpan)
         {
             string st;
             st = (Math.Abs(mean) > LodZeroMean) ? "基线未回零" : "已算出";
-            return "测量下限  " + st
+            return "测量下限  " + src + "  " + st
                 + "\n点数 " + n.ToString(CultureInfo.InvariantCulture)
                 + "  时长 " + sec.ToString("0", CultureInfo.InvariantCulture) + " s"
                 + "  温度变化 " + tSpan.ToString("0.00", CultureInfo.InvariantCulture) + " ℃"

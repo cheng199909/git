@@ -1491,11 +1491,19 @@
                                                         ToolTip="通满量程气稳定后点此。记下测量幅值和标气 ppm。测量 %FS 用零气测量幅值减满度测量幅值。"/>
                                             </WrapPanel>
                                             <TextBlock Text="测量下限" FontWeight="Bold" Margin="0,12,0,4"/>
-                                            <TextBlock Text="通零气，温度走平后点测基线。用最近 60 秒浓度示值算标准差 σ。检出限 = 3σ，测量下限 = 10σ。结果只留在上位机，不写探头。"
+                                            <TextBlock Text="通零气，温度走平后点测基线。可用探头浓度，也可用抓零点后的上位机 C。取最近 60 秒算标准差 σ。检出限 = 3σ，测量下限 = 10σ。结果只留在上位机，不写探头。"
                                                        Margin="4,0,4,6" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+                                            <DockPanel Margin="0,0,0,8">
+                                                <Label Content="读数" Width="72"/>
+                                                <ComboBox x:Name="CmbLodSrc" SelectedIndex="0"
+                                                          ToolTip="浓度是探头示值。C 是抓零点后上位机算出的浓度。">
+                                                    <ComboBoxItem Content="浓度"/>
+                                                    <ComboBoxItem Content="C"/>
+                                                </ComboBox>
+                                            </DockPanel>
                                             <Button x:Name="BtnLodBase" Content="测基线" Style="{StaticResource OkBtn}"
                                                     Click="BtnLodBase_Click" HorizontalAlignment="Left" Margin="2,1"
-                                                    ToolTip="用当前浓度示值计算 σ、3σ 和 10σ。温度未稳或点数不足时不算。"/>
+                                                    ToolTip="按所选读数计算 σ、3σ 和 10σ。温度未稳或点数不足时不算。"/>
                                             <TextBlock x:Name="LblLodSet" Text="未测基线" TextWrapping="Wrap"
                                                        Foreground="{StaticResource Muted}" Margin="4,6,4,0"/>
                                         </StackPanel>
