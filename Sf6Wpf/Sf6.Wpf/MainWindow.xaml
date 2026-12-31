@@ -355,7 +355,7 @@
                                             <Button Content="保存寄存器" Style="{StaticResource NeutralBtn}" Click="BtnRegPackSave_Click"/>
                                             <Button Content="导入寄存器" Style="{StaticResource NeutralBtn}" Click="BtnRegPackLoad_Click"/>
                                         </WrapPanel>
-                                        <TextBlock Text="默认只勾浓度。要写其他组先勾上，再点写入可写项。"
+                                        <TextBlock Text="保存寄存器时，浓度算法保持寄存器每次都全部保存。写入仍按勾选组，默认只勾浓度。"
                                                    TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="4,4,4,0"/>
                                     </StackPanel>
                                 </Border>

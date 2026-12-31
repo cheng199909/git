@@ -5722,7 +5722,7 @@ namespace Sf6.Wpf
             t_RegFileItem it;
             int i;
             int n;
-            rows = RegWriteList();
+            rows = RegSaveList();
             file = new t_RegFile();
             n = 0;
             for (i = 0; i < rows.Length; i++)
@@ -5763,8 +5763,9 @@ namespace Sf6.Wpf
             {
                 case 1:
                     File.WriteAllText(dlg.FileName, JsonSerializer.Serialize(file, PackOpt()), Encoding.UTF8);
-                    Log("已保存可写寄存器 " + dlg.FileName + "  共 " + n.ToString(CultureInfo.InvariantCulture));
-                    Hub.Hub_RecOp("写寄存器", "保存可写项", CurTab());
+                    Log("已保存寄存器 " + dlg.FileName + "  共 " + n.ToString(CultureInfo.InvariantCulture)
+                        + " 项，浓度算法保持寄存器已全部写入");
+                    Hub.Hub_RecOp("写寄存器", "保存寄存器", CurTab());
                     Tip("已保存 " + n.ToString(CultureInfo.InvariantCulture) + " 项: " + dlg.FileName);
                     break;
                 default:
@@ -10724,6 +10725,121 @@ namespace Sf6.Wpf
                     break;
             }
             return xs.ToArray();
+        }
+
+        /* 保存时浓度算法保持寄存器始终全收，不跟当前公式和勾选走。 */
+        private t_RegW[] RegSaveList()
+        {
+            List<t_RegW> xs;
+            t_RegW[] extra;
+            int i;
+            int k;
+            int dup;
+            xs = new List<t_RegW>();
+            AddAllConcRegs(xs);
+            extra = RegWriteList();
+            for (i = 0; i < extra.Length; i++)
+            {
+                dup = 0;
+                for (k = 0; k < xs.Count; k++)
+                {
+                    switch (xs[k].Addr == extra[i].Addr ? 1 : 0)
+                    {
+                        case 1:
+                            dup = 1;
+                            break;
+                        default:
+                            break;
+                    }
+                }
+                switch (dup)
+                {
+                    case 0:
+                        xs.Add(extra[i]);
+                        break;
+                    default:
+                        break;
+                }
+            }
+            return xs.ToArray();
+        }
+
+        private void AddAllConcRegs(List<t_RegW> xs)
+        {
+            switch (xs != null ? 1 : 0)
+            {
+                case 0:
+                    return;
+                default:
+                    break;
+            }
+            AddSaveKey(xs, "span");
+            AddSaveKey(xs, "cmodel");
+            AddSaveKey(xs, "fitt0");
+            AddSaveKey(xs, "zerobias");
+            AddSaveKey(xs, "seglow");
+            AddSaveKey(xs, "segth");
+            switch (NewRegOn() ? 1 : 0)
+            {
+                case 1:
+                    AddF32Pair(xs, TxtCalInvSpan, ModbusRegisterMap.CalInvSpanHAddr, "纯反演Span");
+                    AddF32Pair(xs, TxtCalInvB, ModbusRegisterMap.CalInvBHAddr, "纯反演b");
+                    AddF32Pair(xs, TxtCalInvC, ModbusRegisterMap.CalInvCHAddr, "纯反演c");
+                    AddF32Pair(xs, TxtPolyA, ModbusRegisterMap.CalPolyAHAddr, "拟合a");
+                    AddF32Pair(xs, TxtPolyB, ModbusRegisterMap.CalPolyBHAddr, "拟合b");
+                    AddF32Pair(xs, TxtPolyC, ModbusRegisterMap.CalPolyCHAddr, "拟合c");
+                    AddF32Pair(xs, TxtCalHiSpan, ModbusRegisterMap.CalHiSpanHAddr, "高段Span");
+                    AddF32Pair(xs, TxtCalHiB, ModbusRegisterMap.CalHiBHAddr, "高段b");
+                    AddF32Pair(xs, TxtCalHiC, ModbusRegisterMap.CalHiCHAddr, "高段c");
+                    AddF32Pair(xs, TxtCalLoSpan, ModbusRegisterMap.CalLoSpanHAddr, "低段Span");
+                    AddF32Pair(xs, TxtCalLoB, ModbusRegisterMap.CalLoBHAddr, "低段b");
+                    AddF32Pair(xs, TxtCalLoC, ModbusRegisterMap.CalLoCHAddr, "低段c");
+                    AddF32Pair(xs, TxtDriftA0, ModbusRegisterMap.Fa2tA0HAddr, "温漂α0");
+                    AddF32Pair(xs, TxtDriftA1, ModbusRegisterMap.Fa2tA1HAddr, "温漂α1");
+                    AddF32Pair(xs, TxtDriftA2, ModbusRegisterMap.Fa2tA2HAddr, "温漂α2");
+                    AddF32Pair(xs, TxtDriftB0, ModbusRegisterMap.Fa2tB0HAddr, "温漂β0");
+                    AddF32Pair(xs, TxtDriftB1, ModbusRegisterMap.Fa2tB1HAddr, "温漂β1");
+                    break;
+                default:
+                    AddSaveKey(xs, "ctrim");
+                    AddSaveKey(xs, "fitalpha");
+                    AddSaveKey(xs, "fitgain");
+                    AddOptPair(xs, TxtPolyA, ModbusRegisterMap.ConcTrimScale,
+                        ModbusRegisterMap.PolyAHAddr, ModbusRegisterMap.PolyALAddr, "拟合a");
+                    AddOptPair(xs, TxtPolyB, ModbusRegisterMap.ConcTrimScale,
+                        ModbusRegisterMap.PolyBHAddr, ModbusRegisterMap.PolyBLAddr, "拟合b");
+                    AddOptPair(xs, TxtPolyC, ModbusRegisterMap.ConcTrimScale,
+                        ModbusRegisterMap.PolyCHAddr, ModbusRegisterMap.PolyCLAddr, "拟合c");
+                    AddOptPair(xs, TxtDriftA0, ModbusRegisterMap.DriftScale,
+                        ModbusRegisterMap.DriftA0HAddr, ModbusRegisterMap.DriftA0LAddr, "温漂α0");
+                    AddOptPair(xs, TxtDriftA1, ModbusRegisterMap.DriftScale,
+                        ModbusRegisterMap.DriftA1HAddr, ModbusRegisterMap.DriftA1LAddr, "温漂α1");
+                    AddOptPair(xs, TxtDriftA2, ModbusRegisterMap.DriftScale,
+                        ModbusRegisterMap.DriftA2HAddr, ModbusRegisterMap.DriftA2LAddr, "温漂α2");
+                    AddOptPair(xs, TxtDriftB0, ModbusRegisterMap.DriftScale,
+                        ModbusRegisterMap.DriftB0HAddr, ModbusRegisterMap.DriftB0LAddr, "温漂β0");
+                    AddOptPair(xs, TxtDriftB1, ModbusRegisterMap.DriftScale,
+                        ModbusRegisterMap.DriftB1HAddr, ModbusRegisterMap.DriftB1LAddr, "温漂β1");
+                    AddSaveKey(xs, "segglo");
+                    AddSaveKey(xs, "segghi");
+                    break;
+            }
+        }
+
+        private void AddSaveKey(List<t_RegW> xs, string key)
+        {
+            t_RegW row;
+            int ok;
+            row = new t_RegW();
+            ok = TryRegWriteOne(key, out row);
+            switch ((xs != null) && (ok == 1) ? 1 : 0)
+            {
+                case 1:
+                    xs.Add(row);
+                    break;
+                default:
+                    break;
+            }
         }
 
         private static bool WrOn(CheckBox box)
