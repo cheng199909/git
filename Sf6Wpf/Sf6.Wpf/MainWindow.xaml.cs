@@ -14695,45 +14695,38 @@ namespace Sf6.Wpf
 
         private void BtnLodBase_Click(object sender, RoutedEventArgs e)
         {
+            LodText = LodOne("浓度") + "\n\n" + LodOne("C");
+            PaintLod();
+            Tip(LodText.Replace("\n", "  "));
+            Hub.Hub_RecOp("噪声", "测基线", CurTab());
+        }
+
+        private string LodOne(string src)
+        {
             string why;
             double mean;
             double sigma;
             double tSpan;
             double sec;
             int n;
+            string text;
             why = "";
             mean = double.NaN;
             sigma = double.NaN;
             tSpan = double.NaN;
             sec = 0;
             n = 0;
-            switch (LodMeasure(LodSrcName(), out n, out sec, out mean, out sigma, out tSpan, out why) ? 1 : 0)
+            text = "";
+            switch (LodMeasure(src, out n, out sec, out mean, out sigma, out tSpan, out why) ? 1 : 0)
             {
                 case 0:
-                    LodText = "测量下限  " + LodSrcName() + "  " + why;
+                    text = "测量下限  " + src + "  " + why;
                     break;
                 default:
-                    LodText = LodResultText(LodSrcName(), n, sec, mean, sigma, tSpan);
+                    text = LodResultText(src, n, sec, mean, sigma, tSpan);
                     break;
             }
-            PaintLod();
-            Tip(LodText.Replace("\n", "  "));
-            Hub.Hub_RecOp("噪声", "测基线", CurTab());
-        }
-
-        private string LodSrcName()
-        {
-            string s;
-            s = "浓度";
-            switch ((CmbLodSrc == null) || (CmbLodSrc.SelectedIndex != 1) ? 1 : 0)
-            {
-                case 1:
-                    break;
-                default:
-                    s = "C";
-                    break;
-            }
-            return s;
+            return text;
         }
 
         private bool LodMeasure(string src, out int n, out double sec, out double mean, out double sigma,
