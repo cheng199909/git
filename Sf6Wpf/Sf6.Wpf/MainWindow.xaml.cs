@@ -310,6 +310,12 @@ namespace Sf6.Wpf
         private string NoiseKey = "";
         private int NoiseSrcMute;
         private readonly List<string> NoiseSrcPick = new List<string>();
+        private string LodText = "";
+        private const double LodWinSec = 60.0;
+        private const int LodMinN = 60;
+        private const double LodMinSpanSec = 30.0;
+        private const double LodTempSpan = 0.30;
+        private const double LodZeroMean = 0.50;
         private System.Collections.ObjectModel.ObservableCollection<t_RecRow> RecRows;
 
         private sealed class t_LogLn
@@ -14548,14 +14554,7 @@ namespace Sf6.Wpf
                 default:
                     break;
             }
-            switch (BoxNoise == null ? 1 : 0)
-            {
-                case 0:
-                    BoxNoise.Visibility = v;
-                    break;
-                default:
-                    break;
-            }
+            ShowNoiseBox();
             switch (LblNoise == null ? 1 : 0)
             {
                 case 0:
@@ -14566,7 +14565,46 @@ namespace Sf6.Wpf
             }
             NextNoise = DateTime.MinValue;
             PaintNoise();
+            PaintLod();
             PaintNoiseBtn();
+        }
+
+        private void ShowNoiseBox()
+        {
+            int on;
+            on = (((ChkNoise != null) && (ChkNoise.IsChecked == true))
+                || !string.IsNullOrEmpty(LodText)) ? 1 : 0;
+            switch (BoxNoise == null ? 1 : 0)
+            {
+                case 0:
+                    BoxNoise.Visibility = (on == 1) ? Visibility.Visible : Visibility.Collapsed;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void PaintLod()
+        {
+            string s;
+            s = LodText ?? "";
+            switch (LblLod == null ? 1 : 0)
+            {
+                case 0:
+                    LblLod.Text = s;
+                    break;
+                default:
+                    break;
+            }
+            switch (LblLodSet == null ? 1 : 0)
+            {
+                case 0:
+                    LblLodSet.Text = string.IsNullOrEmpty(s) ? "未测基线" : s;
+                    break;
+                default:
+                    break;
+            }
+            ShowNoiseBox();
         }
 
         private void PaintNoiseBtn()
@@ -14653,6 +14691,207 @@ namespace Sf6.Wpf
                 + "  标气 " + gas.ToString("0.###", CultureInfo.InvariantCulture) + " ppm");
             Log("噪声满度幅值 测量=" + x.ToString("0.0", CultureInfo.InvariantCulture)
                 + " 标气=" + gas.ToString("0.###", CultureInfo.InvariantCulture) + " ppm");
+        }
+
+        private void BtnLodBase_Click(object sender, RoutedEventArgs e)
+        {
+            string why;
+            double mean;
+            double sigma;
+            double tSpan;
+            double sec;
+            int n;
+            why = "";
+            mean = double.NaN;
+            sigma = double.NaN;
+            tSpan = double.NaN;
+            sec = 0;
+            n = 0;
+            switch (LodMeasure(out n, out sec, out mean, out sigma, out tSpan, out why) ? 1 : 0)
+            {
+                case 0:
+                    LodText = "测量下限  " + why;
+                    break;
+                default:
+                    LodText = LodResultText(n, sec, mean, sigma, tSpan);
+                    break;
+            }
+            PaintLod();
+            Tip(LodText.Replace("\n", "  "));
+            Hub.Hub_RecOp("噪声", "测基线", CurTab());
+        }
+
+        private bool LodMeasure(out int n, out double sec, out double mean, out double sigma,
+            out double tSpan, out string why)
+        {
+            DateTime[] ts;
+            double[] conc;
+            double[] temp;
+            int ok;
+            n = 0;
+            sec = 0;
+            mean = double.NaN;
+            sigma = double.NaN;
+            tSpan = double.NaN;
+            why = "";
+            ok = 0;
+            switch (LodCopy(out ts, out conc, out temp) ? 1 : 0)
+            {
+                case 0:
+                    why = "点数不足";
+                    return false;
+                default:
+                    break;
+            }
+            switch (LodWindow(ts, conc, temp, out n, out sec, out mean, out sigma, out tSpan) ? 1 : 0)
+            {
+                case 0:
+                    why = "点数不足";
+                    break;
+                default:
+                    switch ((tSpan > LodTempSpan) ? 1 : 0)
+                    {
+                        case 1:
+                            why = "温度未稳  变化 "
+                                + tSpan.ToString("0.00", CultureInfo.InvariantCulture)
+                                + " ℃，需不超过 "
+                                + LodTempSpan.ToString("0.00", CultureInfo.InvariantCulture) + " ℃";
+                            break;
+                        default:
+                            ok = 1;
+                            break;
+                    }
+                    break;
+            }
+            return ok == 1;
+        }
+
+        private bool LodCopy(out DateTime[] ts, out double[] conc, out double[] temp)
+        {
+            t_MonitorBuf m;
+            int i;
+            int n;
+            ts = null;
+            conc = null;
+            temp = null;
+            m = Hub.State.Monitor;
+            lock (Hub.State.DataLock)
+            {
+                n = (m.TimeStamps == null) ? 0 : m.TimeStamps.Count;
+                switch ((n < 1) || (m.Concentration == null) || (m.Temperature == null)
+                    || (m.Concentration.Count != n) || (m.Temperature.Count != n) ? 1 : 0)
+                {
+                    case 1:
+                        return false;
+                    default:
+                        break;
+                }
+                ts = new DateTime[n];
+                conc = new double[n];
+                temp = new double[n];
+                for (i = 0; i < n; i++)
+                {
+                    ts[i] = m.TimeStamps[i];
+                    conc[i] = m.Concentration[i];
+                    temp[i] = m.Temperature[i];
+                }
+            }
+            return true;
+        }
+
+        private bool LodWindow(DateTime[] ts, double[] conc, double[] temp,
+            out int n, out double sec, out double mean, out double sigma, out double tSpan)
+        {
+            int i;
+            int i0;
+            int used;
+            double sum;
+            double sum2;
+            double tMin;
+            double tMax;
+            double v;
+            DateTime cut;
+            n = 0;
+            sec = 0;
+            mean = double.NaN;
+            sigma = double.NaN;
+            tSpan = double.NaN;
+            switch ((ts == null) || (ts.Length < LodMinN) ? 1 : 0)
+            {
+                case 1:
+                    return false;
+                default:
+                    break;
+            }
+            cut = ts[ts.Length - 1].AddSeconds(-LodWinSec);
+            i0 = 0;
+            for (i = 0; i < ts.Length; i++)
+            {
+                switch ((ts[i] >= cut) ? 1 : 0)
+                {
+                    case 1:
+                        i0 = i;
+                        i = ts.Length;
+                        break;
+                    default:
+                        break;
+                }
+            }
+            sum = 0;
+            sum2 = 0;
+            used = 0;
+            tMin = double.PositiveInfinity;
+            tMax = double.NegativeInfinity;
+            for (i = i0; i < ts.Length; i++)
+            {
+                v = conc[i];
+                switch ((!double.IsNaN(v) && !double.IsInfinity(v)) ? 1 : 0)
+                {
+                    case 1:
+                        sum = sum + v;
+                        sum2 = sum2 + (v * v);
+                        used = used + 1;
+                        break;
+                    default:
+                        break;
+                }
+                switch ((!double.IsNaN(temp[i]) && !double.IsInfinity(temp[i])) ? 1 : 0)
+                {
+                    case 1:
+                        tMin = (temp[i] < tMin) ? temp[i] : tMin;
+                        tMax = (temp[i] > tMax) ? temp[i] : tMax;
+                        break;
+                    default:
+                        break;
+                }
+            }
+            n = used;
+            sec = (ts[ts.Length - 1] - ts[i0]).TotalSeconds;
+            switch ((used < LodMinN) || (sec < LodMinSpanSec) || double.IsInfinity(tMin) ? 1 : 0)
+            {
+                case 1:
+                    return false;
+                default:
+                    break;
+            }
+            mean = sum / used;
+            sigma = Math.Sqrt(Math.Max(0.0, (sum2 - (sum * sum / used)) / (used - 1)));
+            tSpan = tMax - tMin;
+            return true;
+        }
+
+        private static string LodResultText(int n, double sec, double mean, double sigma, double tSpan)
+        {
+            string st;
+            st = (Math.Abs(mean) > LodZeroMean) ? "基线未回零" : "已算出";
+            return "测量下限  " + st
+                + "\n点数 " + n.ToString(CultureInfo.InvariantCulture)
+                + "  时长 " + sec.ToString("0", CultureInfo.InvariantCulture) + " s"
+                + "  温度变化 " + tSpan.ToString("0.00", CultureInfo.InvariantCulture) + " ℃"
+                + "\n均值 " + mean.ToString("0.00", CultureInfo.InvariantCulture) + " ppm"
+                + "  σ " + sigma.ToString("0.00", CultureInfo.InvariantCulture) + " ppm"
+                + "\n检出限 3σ  " + (3.0 * sigma).ToString("0.00", CultureInfo.InvariantCulture) + " ppm"
+                + "\n测量下限 10σ  " + (10.0 * sigma).ToString("0.00", CultureInfo.InvariantCulture) + " ppm";
         }
 
         private bool TakeNoiseAmp(out double x, out double y)
